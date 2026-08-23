@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -117,13 +118,42 @@ func (h *Handler) ListInstanceAdminIssues(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
+	ownerUserID := strings.TrimSpace(r.URL.Query().Get("owner_user_id"))
+	agentID := strings.TrimSpace(r.URL.Query().Get("agent_id"))
+	runtimeID := strings.TrimSpace(r.URL.Query().Get("runtime_id"))
+	for name, value := range map[string]string{"owner_user_id": ownerUserID, "agent_id": agentID, "runtime_id": runtimeID} {
+		if value != "" {
+			if _, ok := parseUUIDOrBadRequest(w, value, name); !ok {
+				return
+			}
+		}
+	}
+	dateFrom := strings.TrimSpace(r.URL.Query().Get("date_from"))
+	dateTo := strings.TrimSpace(r.URL.Query().Get("date_to"))
+	taskDate := strings.TrimSpace(r.URL.Query().Get("task_date"))
+	for name, value := range map[string]string{"date_from": dateFrom, "date_to": dateTo, "task_date": taskDate} {
+		if value != "" {
+			if _, err := time.Parse("2006-01-02", value); err != nil {
+				writeError(w, http.StatusBadRequest, name+" must use YYYY-MM-DD")
+				return
+			}
+		}
+	}
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	taskStatus := strings.TrimSpace(r.URL.Query().Get("task_status"))
 	query := `WITH RECURSIVE
 matches AS (
   SELECT i.id, i.parent_issue_id
   FROM issue i JOIN workspace w ON w.id=i.workspace_id
   WHERE ($1::text='' OR i.title ILIKE '%'||$1||'%' OR (w.issue_prefix||'-'||i.number::text) ILIKE '%'||$1||'%')
     AND ($2::text='' OR i.workspace_id=$2::uuid) AND ($3::text='' OR i.status=$3)
+    AND ($4::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft JOIN agent fa ON fa.id=ft.agent_id WHERE ft.issue_id=i.id AND fa.owner_id=$4::uuid))
+    AND ($5::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft WHERE ft.issue_id=i.id AND ft.agent_id=$5::uuid))
+    AND ($6::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft WHERE ft.issue_id=i.id AND ft.runtime_id=$6::uuid))
+    AND ($7::text='' OR i.created_at >= $7::date)
+    AND ($8::text='' OR i.created_at < $8::date + interval '1 day')
+    AND ($9::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft WHERE ft.issue_id=i.id AND ft.created_at >= $9::date AND ft.created_at < $9::date + interval '1 day'))
+    AND ($10::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft WHERE ft.issue_id=i.id AND (($10='active' AND ft.status IN ('queued','dispatched','running','waiting_local_directory')) OR ($10<>'active' AND ft.status=$10))))
 ),
 visible AS (
   SELECT id,parent_issue_id FROM matches
@@ -160,7 +190,7 @@ FROM issue i JOIN visible v ON v.id=i.id JOIN workspace w ON w.id=i.workspace_id
 LEFT JOIN hierarchy h ON h.id=i.id LEFT JOIN agent a ON i.assignee_type='agent' AND a.id=i.assignee_id
 LEFT JOIN direct_stats ds ON ds.issue_id=i.id LEFT JOIN subtree_stats ss ON ss.root_id=i.id LEFT JOIN first_done fd ON fd.issue_id=i.id
 ORDER BY w.name,i.created_at,i.number`
-	rows, err := h.DB.Query(r.Context(), query, search, workspaceID, status)
+	rows, err := h.DB.Query(r.Context(), query, search, workspaceID, status, ownerUserID, agentID, runtimeID, dateFrom, dateTo, taskDate, taskStatus)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list issues")
 		return

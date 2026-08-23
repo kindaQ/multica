@@ -13,7 +13,6 @@ import { Activity, ArrowLeft, Bot, Boxes, CircleGauge, ClipboardList, LogOut, Sh
 
 const items = [
   [paths.admin.overview(), "总览", CircleGauge],
-  [paths.admin.tasks(), "Task", Activity],
   [paths.admin.users(), "账号", Users],
   [paths.admin.workspaces(), "Workspace", Boxes],
   [paths.admin.issues(), "Issue", ClipboardList],

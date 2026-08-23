@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseWithFallback } from "../api/schema";
-import { InstanceAdminDimensionSchema, InstanceAdminTasksSchema, InstanceOverviewSchema, InstanceUsersSchema } from "./schemas";
+import { InstanceAdminDimensionSchema, InstanceOverviewSchema, InstanceUsersSchema } from "./schemas";
 
 describe("instance admin API schemas", () => {
   it("defaults additive fields without dropping valid overview data", () => {
@@ -34,9 +34,7 @@ describe("instance admin API schemas", () => {
     expect(parsed).toBe(fallback);
   });
 
-  it("falls back when task analytics responses are malformed", () => {
-    const tasksFallback = { tasks: [], total: 0 };
-    expect(parseWithFallback({tasks:[{id:7}]},InstanceAdminTasksSchema,tasksFallback,{endpoint:"test"})).toBe(tasksFallback);
+  it("falls back when dimension analytics responses are malformed", () => {
     const dimensionFallback = null;
     expect(parseWithFallback({entity:{id:"x",dimension:"unknown"}},InstanceAdminDimensionSchema.nullable(),dimensionFallback,{endpoint:"test"})).toBeNull();
   });

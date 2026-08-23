@@ -431,9 +431,7 @@ SELECT u.id, u.name, u.email, u.avatar_url, u.created_at, u.updated_at,
        count(DISTINCT m.workspace_id)::bigint AS workspace_count,
        count(DISTINCT a.id)::bigint AS agent_count,
        (SELECT count(*) FROM agent_task_queue owner_task JOIN agent owner_agent ON owner_agent.id=owner_task.agent_id WHERE owner_agent.owner_id=u.id)::bigint AS task_count,
-       (SELECT count(*) FROM agent_task_queue initiated_task WHERE initiated_task.initiator_user_id=u.id)::bigint AS initiated_task_count,
        COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue owner_task ON owner_task.id=tu.task_id JOIN agent owner_agent ON owner_agent.id=owner_task.agent_id WHERE owner_agent.owner_id=u.id),0)::bigint AS token_count,
-       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue initiated_task ON initiated_task.id=tu.task_id WHERE initiated_task.initiator_user_id=u.id),0)::bigint AS initiated_token_count,
        EXISTS (SELECT 1 FROM instance_admin ia WHERE ia.user_id = u.id AND ia.status = 'active') AS is_instance_admin
 FROM "user" u
 LEFT JOIN member m ON m.user_id = u.id
@@ -451,19 +449,17 @@ type ListInstanceUsersParams struct {
 }
 
 type ListInstanceUsersRow struct {
-	ID                  pgtype.UUID        `json:"id"`
-	Name                string             `json:"name"`
-	Email               string             `json:"email"`
-	AvatarUrl           pgtype.Text        `json:"avatar_url"`
-	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
-	WorkspaceCount      int64              `json:"workspace_count"`
-	AgentCount          int64              `json:"agent_count"`
-	TaskCount           int64              `json:"task_count"`
-	InitiatedTaskCount  int64              `json:"initiated_task_count"`
-	TokenCount          int64              `json:"token_count"`
-	InitiatedTokenCount int64              `json:"initiated_token_count"`
-	IsInstanceAdmin     bool               `json:"is_instance_admin"`
+	ID              pgtype.UUID        `json:"id"`
+	Name            string             `json:"name"`
+	Email           string             `json:"email"`
+	AvatarUrl       pgtype.Text        `json:"avatar_url"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	WorkspaceCount  int64              `json:"workspace_count"`
+	AgentCount      int64              `json:"agent_count"`
+	TaskCount       int64              `json:"task_count"`
+	TokenCount      int64              `json:"token_count"`
+	IsInstanceAdmin bool               `json:"is_instance_admin"`
 }
 
 func (q *Queries) ListInstanceUsers(ctx context.Context, arg ListInstanceUsersParams) ([]ListInstanceUsersRow, error) {
@@ -485,9 +481,7 @@ func (q *Queries) ListInstanceUsers(ctx context.Context, arg ListInstanceUsersPa
 			&i.WorkspaceCount,
 			&i.AgentCount,
 			&i.TaskCount,
-			&i.InitiatedTaskCount,
 			&i.TokenCount,
-			&i.InitiatedTokenCount,
 			&i.IsInstanceAdmin,
 		); err != nil {
 			return nil, err

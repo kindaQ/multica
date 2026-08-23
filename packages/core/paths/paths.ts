@@ -66,8 +66,6 @@ export const paths = {
   authCallback: () => "/auth/callback",
   admin: {
     overview: () => "/admin/overview",
-    tasks: () => "/admin/tasks",
-    task: (id: string) => `/admin/tasks/${encode(id)}`,
     users: () => "/admin/users",
     user: (id: string) => `/admin/users/${encode(id)}`,
     workspaces: () => "/admin/workspaces",

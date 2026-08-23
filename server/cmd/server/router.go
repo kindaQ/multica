@@ -917,8 +917,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// backed instance administrator allowlist.
 		r.Route("/api/admin", func(r chi.Router) {
 			r.Get("/overview", h.GetInstanceAdminOverview)
-			r.Get("/tasks", h.ListInstanceAdminTasks)
-			r.Get("/tasks/{id}", h.GetInstanceAdminTask)
 			r.Get("/users", h.ListInstanceAdminUsers)
 			r.Get("/users/{id}", h.GetInstanceAdminDimension)
 			r.Get("/workspaces", h.ListInstanceAdminWorkspaces)

@@ -90,9 +90,7 @@ SELECT u.id, u.name, u.email, u.avatar_url, u.created_at, u.updated_at,
        count(DISTINCT m.workspace_id)::bigint AS workspace_count,
        count(DISTINCT a.id)::bigint AS agent_count,
        (SELECT count(*) FROM agent_task_queue owner_task JOIN agent owner_agent ON owner_agent.id=owner_task.agent_id WHERE owner_agent.owner_id=u.id)::bigint AS task_count,
-       (SELECT count(*) FROM agent_task_queue initiated_task WHERE initiated_task.initiator_user_id=u.id)::bigint AS initiated_task_count,
        COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue owner_task ON owner_task.id=tu.task_id JOIN agent owner_agent ON owner_agent.id=owner_task.agent_id WHERE owner_agent.owner_id=u.id),0)::bigint AS token_count,
-       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue initiated_task ON initiated_task.id=tu.task_id WHERE initiated_task.initiator_user_id=u.id),0)::bigint AS initiated_token_count,
        EXISTS (SELECT 1 FROM instance_admin ia WHERE ia.user_id = u.id AND ia.status = 'active') AS is_instance_admin
 FROM "user" u
 LEFT JOIN member m ON m.user_id = u.id
