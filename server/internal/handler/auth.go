@@ -65,6 +65,7 @@ type UserResponse struct {
 	ProfileDescription      string          `json:"profile_description"`
 	CreatedAt               string          `json:"created_at"`
 	UpdatedAt               string          `json:"updated_at"`
+	IsInstanceAdmin         bool            `json:"is_instance_admin"`
 }
 
 // MaxProfileDescriptionLen caps the user-supplied profile_description body.
@@ -73,7 +74,7 @@ type UserResponse struct {
 // doesn't move the needle on prompt cost.
 const MaxProfileDescriptionLen = 2000
 
-func (h *Handler) userToResponse(u db.User) UserResponse {
+func (h *Handler) userToResponse(ctx context.Context, u db.User) UserResponse {
 	// JSONB column is []byte with DEFAULT '{}', so it's never nil at the DB
 	// level. Defensive coalesce just in case a future ALTER makes the column
 	// nullable and some row comes back with no default applied.
@@ -81,6 +82,18 @@ func (h *Handler) userToResponse(u db.User) UserResponse {
 	if len(q) == 0 {
 		q = []byte("{}")
 	}
+	isInstanceAdmin := false
+	if _, err := h.Queries.ActivateInstanceAdminByEmail(ctx, db.ActivateInstanceAdminByEmailParams{
+		UserID: u.ID,
+		Email:  u.Email,
+	}); err != nil {
+		slog.Warn("failed to activate instance administrator", "user_id", uuidToString(u.ID), "error", err)
+	} else if active, err := h.Queries.IsInstanceAdmin(ctx, u.ID); err != nil {
+		slog.Warn("failed to resolve instance administrator", "user_id", uuidToString(u.ID), "error", err)
+	} else {
+		isInstanceAdmin = active
+	}
+
 	return UserResponse{
 		ID:                      uuidToString(u.ID),
 		Name:                    u.Name,
@@ -94,6 +107,7 @@ func (h *Handler) userToResponse(u db.User) UserResponse {
 		ProfileDescription:      u.ProfileDescription,
 		CreatedAt:               timestampToString(u.CreatedAt),
 		UpdatedAt:               timestampToString(u.UpdatedAt),
+		IsInstanceAdmin:         isInstanceAdmin,
 	}
 }
 
@@ -171,7 +185,7 @@ func (h *Handler) findOrCreateUser(ctx context.Context, email string) (user db.U
 		return db.User{}, false, err
 	}
 
-	if err := h.checkSignupAllowed(email, isNew); err != nil {
+	if err := h.checkSignupAllowedForContext(ctx, email, isNew); err != nil {
 		return db.User{}, false, err
 	}
 
@@ -191,6 +205,19 @@ func (h *Handler) findOrCreateUser(ctx context.Context, email string) (user db.U
 		return db.User{}, false, err
 	}
 	return created, true, nil
+}
+
+func (h *Handler) checkSignupAllowedForContext(ctx context.Context, email string, isNewUser bool) error {
+	if isNewUser {
+		isAdminEmail, err := h.Queries.IsInstanceAdminEmail(ctx, email)
+		if err != nil {
+			return err
+		}
+		if isAdminEmail {
+			return nil
+		}
+	}
+	return h.checkSignupAllowed(email, isNewUser)
 }
 
 // signupSourceFromRequest reads the attribution cookie the web frontend
@@ -288,7 +315,7 @@ func (h *Handler) SendCode(w http.ResponseWriter, r *http.Request) {
 		}
 		// User does not exist → treat as new user
 		isNewUser := true
-		if err := h.checkSignupAllowed(email, isNewUser); err != nil {
+		if err := h.checkSignupAllowedForContext(r.Context(), email, isNewUser); err != nil {
 			var signupErr SignupError
 			if errors.As(err, &signupErr) {
 				writeError(w, http.StatusForbidden, signupErr.Error())
@@ -300,7 +327,7 @@ func (h *Handler) SendCode(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// User already exists → always allowed to login
 		isNewUser := false
-		if err := h.checkSignupAllowed(email, isNewUser); err != nil {
+		if err := h.checkSignupAllowedForContext(r.Context(), email, isNewUser); err != nil {
 			// This should rarely happen, but handle it anyway
 			var signupErr SignupError
 			if errors.As(err, &signupErr) {
@@ -416,7 +443,7 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 	slog.Info("user logged in", append(logger.RequestAttrs(r), "user_id", uuidToString(user.ID), "email", user.Email)...)
 	writeJSON(w, http.StatusOK, LoginResponse{
 		Token: tokenString,
-		User:  h.userToResponse(user),
+		User:  h.userToResponse(r.Context(), user),
 	})
 }
 
@@ -432,7 +459,7 @@ func (h *Handler) GetMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.userToResponse(user))
+	writeJSON(w, http.StatusOK, h.userToResponse(r.Context(), user))
 }
 
 type UpdateMeRequest struct {
@@ -610,7 +637,7 @@ func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 	slog.Info("user logged in via google", append(logger.RequestAttrs(r), "user_id", uuidToString(user.ID), "email", user.Email)...)
 	writeJSON(w, http.StatusOK, LoginResponse{
 		Token: tokenString,
-		User:  h.userToResponse(user),
+		User:  h.userToResponse(r.Context(), user),
 	})
 }
 
@@ -722,5 +749,5 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.userToResponse(updatedUser))
+	writeJSON(w, http.StatusOK, h.userToResponse(r.Context(), updatedUser))
 }

@@ -20,6 +20,9 @@ function makeWs(slug: string): Workspace {
 }
 
 describe("resolvePostAuthDestination", () => {
+  it("instance administrator → /admin/overview without onboarding or workspace", () => {
+    expect(resolvePostAuthDestination([], false, true)).toBe(paths.admin.overview());
+  });
   it("!onboarded → /onboarding (even with a workspace)", () => {
     // V3 invariant: onboarded_at is the single source of truth for
     // workspace access. A user holding workspaces but flagged !onboarded

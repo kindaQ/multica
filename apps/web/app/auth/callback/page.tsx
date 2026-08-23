@@ -106,6 +106,11 @@ function CallbackContent() {
             return;
           }
 
+          if (loggedInUser.is_instance_admin === true) {
+            router.push(paths.admin.overview());
+            return;
+          }
+
           // 2. Un-onboarded users may have pending invitations on their
           //    email even when no `next=` was carried (came from a fresh
           //    login on multica.ai instead of clicking the email link,
@@ -135,7 +140,7 @@ function CallbackContent() {
           //    backfill for onboarded users with no recorded source is
           //    handled by `<SourceBackfillModal />` inside the dashboard
           //    shell — not a route detour, so we route straight to dest.
-          router.push(resolvePostAuthDestination(wsList, onboarded));
+          router.push(resolvePostAuthDestination(wsList, onboarded, loggedInUser.is_instance_admin));
         })
         .catch((err) => {
           setError(err instanceof Error ? err.message : "Login failed");

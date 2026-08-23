@@ -685,6 +685,15 @@ type InboxItem struct {
 	Details       []byte             `json:"details"`
 }
 
+type InstanceAdmin struct {
+	Email           string             `json:"email"`
+	UserID          pgtype.UUID        `json:"user_id"`
+	Status          string             `json:"status"`
+	GrantedByUserID pgtype.UUID        `json:"granted_by_user_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ActivatedAt     pgtype.Timestamptz `json:"activated_at"`
+}
+
 type Issue struct {
 	ID                 pgtype.UUID        `json:"id"`
 	WorkspaceID        pgtype.UUID        `json:"workspace_id"`

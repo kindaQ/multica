@@ -173,6 +173,25 @@ import type {
   CreateBillingPortalSessionResponse,
 } from "../types";
 import type { OnboardingCompletionPath } from "../onboarding/types";
+import type {
+  InstanceAdmin,
+  InstanceAgent,
+  InstanceIssue,
+  InstanceOverview,
+  InstanceRuntime,
+  InstanceUser,
+  InstanceWorkspace,
+} from "../admin/types";
+import {
+  InstanceAdminMutationSchema,
+  InstanceAdminsSchema,
+  InstanceAgentsSchema,
+  InstanceIssuesSchema,
+  InstanceOverviewSchema,
+  InstanceRuntimesSchema,
+  InstanceUsersSchema,
+  InstanceWorkspacesSchema,
+} from "../admin/schemas";
 import type { CreateFeedbackResponse, FeedbackKind } from "../feedback/types";
 import type {
   CloudRuntimeNode,
@@ -595,6 +614,61 @@ export class ApiClient {
     return parseWithFallback(raw, UserSchema, EMPTY_USER, {
       endpoint: "GET /api/me",
     });
+  }
+
+  // Instance administration (global, not workspace-scoped).
+  async getInstanceOverview(): Promise<InstanceOverview> {
+    const raw = await this.fetch<unknown>("/api/admin/overview");
+    return parseWithFallback(raw, InstanceOverviewSchema, {
+      counts: { user_count: 0, workspace_count: 0, issue_count: 0, agent_count: 0, runtime_count: 0, task_count: 0, active_task_count: 0, completed_task_count: 0, failed_task_count: 0, token_count: 0 },
+      trend: [],
+    }, { endpoint: "GET /api/admin/overview" });
+  }
+
+  private instanceAdminSearchPath(resource: string, search: string, offset: number): string {
+    const params = new URLSearchParams({ limit: "100", offset: String(offset) });
+    if (search.trim()) params.set("search", search.trim());
+    return `/api/admin/${resource}?${params}`;
+  }
+
+  async listInstanceUsers(search = "", offset = 0): Promise<InstanceUser[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("users", search, offset));
+    return parseWithFallback(raw, InstanceUsersSchema, { users: [] }, { endpoint: "GET /api/admin/users" }).users;
+  }
+
+  async listInstanceWorkspaces(search = "", offset = 0): Promise<InstanceWorkspace[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("workspaces", search, offset));
+    return parseWithFallback(raw, InstanceWorkspacesSchema, { workspaces: [] }, { endpoint: "GET /api/admin/workspaces" }).workspaces;
+  }
+
+  async listInstanceIssues(search = "", offset = 0): Promise<InstanceIssue[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("issues", search, offset));
+    return parseWithFallback(raw, InstanceIssuesSchema, { issues: [] }, { endpoint: "GET /api/admin/issues" }).issues;
+  }
+
+  async listInstanceAgents(search = "", offset = 0): Promise<InstanceAgent[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("agents", search, offset));
+    return parseWithFallback(raw, InstanceAgentsSchema, { agents: [] }, { endpoint: "GET /api/admin/agents" }).agents;
+  }
+
+  async listInstanceRuntimes(search = "", offset = 0): Promise<InstanceRuntime[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("runtimes", search, offset));
+    return parseWithFallback(raw, InstanceRuntimesSchema, { runtimes: [] }, { endpoint: "GET /api/admin/runtimes" }).runtimes;
+  }
+
+  async listInstanceAdmins(): Promise<InstanceAdmin[]> {
+    const raw = await this.fetch<unknown>("/api/admin/admins");
+    return parseWithFallback(raw, InstanceAdminsSchema, { admins: [] }, { endpoint: "GET /api/admin/admins" }).admins;
+  }
+
+  async grantInstanceAdmin(email: string): Promise<InstanceAdmin> {
+    const raw = await this.fetch<unknown>("/api/admin/admins", { method: "POST", body: JSON.stringify({ email }) });
+    const fallback: InstanceAdmin = { email, user_id: null, user_name: "", avatar_url: null, status: "pending", created_at: "", activated_at: null };
+    return parseWithFallback(raw, InstanceAdminMutationSchema, { admin: fallback }, { endpoint: "POST /api/admin/admins" }).admin;
+  }
+
+  async revokeInstanceAdmin(email: string): Promise<void> {
+    await this.fetch(`/api/admin/admins/${encodeURIComponent(email)}`, { method: "DELETE" });
   }
 
   async markOnboardingComplete(payload?: {

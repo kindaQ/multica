@@ -1801,6 +1801,7 @@ export const UserSchema = z.object({
   timezone: z.string().nullable().default(null),
   created_at: z.string().default(""),
   updated_at: z.string().default(""),
+  is_instance_admin: z.boolean().default(false),
 }).loose();
 
 export const EMPTY_USER: User = {
@@ -1816,6 +1817,7 @@ export const EMPTY_USER: User = {
   timezone: null,
   created_at: "",
   updated_at: "",
+  is_instance_admin: false,
 };
 
 // ---------------------------------------------------------------------------

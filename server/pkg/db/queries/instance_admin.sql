@@ -1,0 +1,177 @@
+-- name: ActivateInstanceAdminByEmail :execrows
+UPDATE instance_admin
+SET user_id = @user_id,
+    status = 'active',
+    activated_at = COALESCE(activated_at, now())
+WHERE email = lower(btrim(@email))
+  AND (user_id IS NULL OR user_id = @user_id);
+
+-- name: IsInstanceAdmin :one
+SELECT EXISTS (
+    SELECT 1
+    FROM instance_admin
+    WHERE user_id = @user_id
+      AND status = 'active'
+);
+
+-- name: IsInstanceAdminEmail :one
+SELECT EXISTS (
+    SELECT 1
+    FROM instance_admin
+    WHERE email = lower(btrim(@email))
+);
+
+-- name: ListInstanceAdmins :many
+SELECT ia.email,
+       ia.user_id,
+       ia.status,
+       ia.created_at,
+       ia.activated_at,
+       COALESCE(u.name, '') AS user_name,
+       u.avatar_url
+FROM instance_admin ia
+LEFT JOIN "user" u ON u.id = ia.user_id
+ORDER BY ia.created_at ASC, ia.email ASC;
+
+-- name: GrantInstanceAdmin :one
+INSERT INTO instance_admin (email, user_id, status, granted_by_user_id, activated_at)
+VALUES (
+    lower(btrim(@email)),
+    (SELECT id FROM "user" WHERE lower(email) = lower(btrim(@email)) ORDER BY created_at ASC LIMIT 1),
+    CASE WHEN EXISTS (SELECT 1 FROM "user" WHERE lower(email) = lower(btrim(@email)))
+         THEN 'active' ELSE 'pending' END,
+    @granted_by_user_id,
+    CASE WHEN EXISTS (SELECT 1 FROM "user" WHERE lower(email) = lower(btrim(@email)))
+         THEN now() ELSE NULL END
+)
+ON CONFLICT (email) DO UPDATE
+SET user_id = EXCLUDED.user_id,
+    status = EXCLUDED.status,
+    granted_by_user_id = EXCLUDED.granted_by_user_id,
+    activated_at = EXCLUDED.activated_at
+RETURNING email, user_id, status, created_at, activated_at;
+
+-- name: RevokeInstanceAdmin :one
+DELETE FROM instance_admin
+WHERE email = lower(btrim(@email))
+  AND (
+      status = 'pending'
+      OR (SELECT count(*) FROM instance_admin WHERE status = 'active') > 1
+  )
+RETURNING email;
+
+-- name: GetInstanceOverviewCounts :one
+SELECT
+    (SELECT count(*) FROM "user") AS user_count,
+    (SELECT count(*) FROM workspace) AS workspace_count,
+    (SELECT count(*) FROM issue) AS issue_count,
+    (SELECT count(*) FROM agent WHERE archived_at IS NULL) AS agent_count,
+    (SELECT count(*) FROM agent_runtime) AS runtime_count,
+    (SELECT count(*) FROM agent_task_queue) AS task_count,
+    (SELECT count(*) FROM agent_task_queue WHERE status IN ('queued', 'dispatched', 'running', 'waiting_local_directory')) AS active_task_count,
+    (SELECT count(*) FROM agent_task_queue WHERE status = 'completed') AS completed_task_count,
+    (SELECT count(*) FROM agent_task_queue WHERE status = 'failed') AS failed_task_count,
+    COALESCE((SELECT sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) FROM task_usage), 0)::bigint AS token_count;
+
+-- name: ListInstanceTaskTrend :many
+SELECT d.day::date AS day,
+       count(DISTINCT t.id)::bigint AS task_count,
+       count(DISTINCT t.id) FILTER (WHERE t.status = 'completed')::bigint AS completed_count,
+       count(DISTINCT t.id) FILTER (WHERE t.status = 'failed')::bigint AS failed_count,
+       COALESCE(sum(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0)::bigint AS token_count
+FROM generate_series(current_date - 29, current_date, interval '1 day') d(day)
+LEFT JOIN agent_task_queue t ON t.created_at >= d.day AND t.created_at < d.day + interval '1 day'
+LEFT JOIN task_usage u ON u.task_id = t.id
+GROUP BY d.day
+ORDER BY d.day ASC;
+
+-- name: ListInstanceUsers :many
+SELECT u.id, u.name, u.email, u.avatar_url, u.created_at, u.updated_at,
+       count(DISTINCT m.workspace_id)::bigint AS workspace_count,
+       count(DISTINCT a.id)::bigint AS agent_count,
+       count(DISTINCT t.id)::bigint AS task_count,
+       EXISTS (SELECT 1 FROM instance_admin ia WHERE ia.user_id = u.id AND ia.status = 'active') AS is_instance_admin
+FROM "user" u
+LEFT JOIN member m ON m.user_id = u.id
+LEFT JOIN agent a ON a.owner_id = u.id AND a.archived_at IS NULL
+LEFT JOIN agent_task_queue t ON t.initiator_user_id = u.id
+WHERE @search::text = '' OR u.name ILIKE '%' || @search || '%' OR u.email ILIKE '%' || @search || '%'
+GROUP BY u.id
+ORDER BY u.created_at DESC
+LIMIT @page_limit OFFSET @page_offset;
+
+-- name: ListInstanceWorkspaces :many
+SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
+       count(DISTINCT m.user_id)::bigint AS member_count,
+       count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
+       count(DISTINCT i.id)::bigint AS issue_count,
+       count(DISTINCT ar.id)::bigint AS runtime_count,
+       count(DISTINCT t.id)::bigint AS task_count
+FROM workspace w
+LEFT JOIN member m ON m.workspace_id = w.id
+LEFT JOIN agent a ON a.workspace_id = w.id
+LEFT JOIN issue i ON i.workspace_id = w.id
+LEFT JOIN agent_runtime ar ON ar.workspace_id = w.id
+LEFT JOIN agent_task_queue t ON t.issue_id = i.id
+WHERE @search::text = '' OR w.name ILIKE '%' || @search || '%' OR w.slug ILIKE '%' || @search || '%'
+GROUP BY w.id
+ORDER BY w.updated_at DESC
+LIMIT @page_limit OFFSET @page_offset;
+
+-- name: ListInstanceIssues :many
+SELECT i.id, i.number, i.title, i.status, i.priority, i.created_at, i.updated_at,
+       w.id AS workspace_id, w.name AS workspace_name, w.slug AS workspace_slug,
+       a.id AS agent_id, COALESCE(a.name, '') AS agent_name,
+       count(DISTINCT t.id)::bigint AS task_count
+FROM issue i
+JOIN workspace w ON w.id = i.workspace_id
+LEFT JOIN agent a ON i.assignee_type = 'agent' AND a.id = i.assignee_id
+LEFT JOIN agent_task_queue t ON t.issue_id = i.id
+WHERE @search::text = '' OR i.title ILIKE '%' || @search || '%' OR (w.issue_prefix || '-' || i.number::text) ILIKE '%' || @search || '%'
+GROUP BY i.id, w.id, a.id
+ORDER BY i.updated_at DESC
+LIMIT @page_limit OFFSET @page_offset;
+
+-- name: ListInstanceAgents :many
+SELECT a.id, a.name, a.status, a.runtime_mode, a.created_at, a.updated_at,
+       w.id AS workspace_id, w.name AS workspace_name, w.slug AS workspace_slug,
+       u.id AS owner_id, COALESCE(u.name, '') AS owner_name,
+       ar.id AS runtime_id, ar.name AS runtime_name,
+       count(DISTINCT t.id)::bigint AS task_count,
+       count(DISTINCT t.id) FILTER (WHERE t.status = 'completed')::bigint AS completed_task_count,
+       ARRAY(
+           SELECT count(day_task.id)::bigint
+           FROM generate_series(current_date - 29, current_date, interval '1 day') d(day)
+           LEFT JOIN agent_task_queue day_task
+             ON day_task.agent_id = a.id
+            AND day_task.created_at >= d.day
+            AND day_task.created_at < d.day + interval '1 day'
+           GROUP BY d.day
+           ORDER BY d.day
+       )::bigint[] AS activity_30d
+FROM agent a
+JOIN workspace w ON w.id = a.workspace_id
+LEFT JOIN "user" u ON u.id = a.owner_id
+JOIN agent_runtime ar ON ar.id = a.runtime_id
+LEFT JOIN agent_task_queue t ON t.agent_id = a.id
+WHERE a.archived_at IS NULL
+  AND (@search::text = '' OR a.name ILIKE '%' || @search || '%' OR w.name ILIKE '%' || @search || '%')
+GROUP BY a.id, w.id, u.id, ar.id
+ORDER BY a.updated_at DESC
+LIMIT @page_limit OFFSET @page_offset;
+
+-- name: ListInstanceRuntimes :many
+SELECT ar.id, ar.name, ar.provider, ar.runtime_mode, ar.status, ar.last_seen_at, ar.created_at, ar.updated_at,
+       w.id AS workspace_id, w.name AS workspace_name, w.slug AS workspace_slug,
+       u.id AS owner_id, COALESCE(u.name, '') AS owner_name,
+       count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
+       count(DISTINCT t.id)::bigint AS task_count
+FROM agent_runtime ar
+JOIN workspace w ON w.id = ar.workspace_id
+LEFT JOIN "user" u ON u.id = ar.owner_id
+LEFT JOIN agent a ON a.runtime_id = ar.id
+LEFT JOIN agent_task_queue t ON t.runtime_id = ar.id
+WHERE @search::text = '' OR ar.name ILIKE '%' || @search || '%' OR w.name ILIKE '%' || @search || '%'
+GROUP BY ar.id, w.id, u.id
+ORDER BY ar.updated_at DESC
+LIMIT @page_limit OFFSET @page_offset;

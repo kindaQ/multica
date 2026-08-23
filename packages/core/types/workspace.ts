@@ -61,6 +61,8 @@ export interface User {
   timezone: string | null;
   created_at: string;
   updated_at: string;
+  /** Instance-wide administrator, independent of workspace membership. */
+  is_instance_admin?: boolean;
 }
 
 export interface MemberWithUser {

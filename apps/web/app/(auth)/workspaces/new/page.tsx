@@ -19,9 +19,10 @@ export default function Page() {
 
   useEffect(() => {
     if (!isLoading && !user) router.replace(paths.login());
+    if (user?.is_instance_admin === true) router.replace(paths.admin.overview());
   }, [isLoading, user, router]);
 
-  if (isLoading || !user) return null;
+  if (isLoading || !user || user.is_instance_admin === true) return null;
 
   // Back goes to the root path — the workspace layout redirects from
   // there to the user's default workspace. Only show Back when there's

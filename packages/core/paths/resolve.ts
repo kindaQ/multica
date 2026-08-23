@@ -30,7 +30,11 @@ import { paths } from "./paths";
 export function resolvePostAuthDestination(
   workspaces: Workspace[],
   hasOnboarded: boolean,
+  isInstanceAdmin = false,
 ): string {
+  if (isInstanceAdmin) {
+    return paths.admin.overview();
+  }
   if (!hasOnboarded) {
     return paths.onboarding();
   }

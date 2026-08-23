@@ -24,15 +24,17 @@ export function resolveDashboardCtaHref({
   isWorkspaceListFetched,
   workspaces,
   hasOnboarded,
+  isInstanceAdmin = false,
 }: {
   isAuthenticated: boolean;
   isWorkspaceListFetched: boolean;
   workspaces: Workspace[] | undefined;
   hasOnboarded: boolean;
+  isInstanceAdmin?: boolean;
 }): string {
   if (!isAuthenticated) return paths.login();
   if (!isWorkspaceListFetched || !workspaces) return LOADING_FALLBACK_HREF;
-  return resolvePostAuthDestination(workspaces, hasOnboarded);
+  return resolvePostAuthDestination(workspaces, hasOnboarded, isInstanceAdmin);
 }
 
 /**
@@ -64,5 +66,6 @@ export function useDashboardCtaHref(): string {
     isWorkspaceListFetched: isFetched,
     workspaces: data,
     hasOnboarded,
+    isInstanceAdmin: user?.is_instance_admin === true,
   });
 }

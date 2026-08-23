@@ -912,6 +912,21 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/api/feedback", h.CreateFeedback)
 		r.With(handler.RequireHumanActor).Post("/api/client-usage", h.UpsertClientUsage)
 
+		// Instance administration is global and intentionally does not require
+		// workspace context. Every handler independently enforces the database-
+		// backed instance administrator allowlist.
+		r.Route("/api/admin", func(r chi.Router) {
+			r.Get("/overview", h.GetInstanceAdminOverview)
+			r.Get("/users", h.ListInstanceAdminUsers)
+			r.Get("/workspaces", h.ListInstanceAdminWorkspaces)
+			r.Get("/issues", h.ListInstanceAdminIssues)
+			r.Get("/agents", h.ListInstanceAdminAgents)
+			r.Get("/runtimes", h.ListInstanceAdminRuntimes)
+			r.Get("/admins", h.ListInstanceAdmins)
+			r.Post("/admins", h.GrantInstanceAdmin)
+			r.Delete("/admins/{email}", h.RevokeInstanceAdmin)
+		})
+
 		// Note (MUL-4309): the generic OpenAI-compatible passthrough endpoints
 		// (POST /api/llm/v1/chat/completions[/stream]) were intentionally
 		// removed. Exposing a general LLM proxy backed by the deployment's own

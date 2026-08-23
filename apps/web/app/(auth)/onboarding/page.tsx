@@ -49,6 +49,10 @@ export default function OnboardingPage() {
       return;
     }
     if (!workspacesFetched) return;
+    if (user.is_instance_admin === true) {
+      router.replace(paths.admin.overview());
+      return;
+    }
     if (completingRef.current) return;
     // Bounce out only when onboarding genuinely doesn't apply: the user is
     // already onboarded. We deliberately don't bounce on `workspaces.length`
@@ -62,7 +66,7 @@ export default function OnboardingPage() {
     }
   }, [isLoading, user, hasOnboarded, workspacesFetched, workspaces, router]);
 
-  if (isLoading || !user || hasOnboarded) return null;
+  if (isLoading || !user || hasOnboarded || user.is_instance_admin === true) return null;
 
   // Layout: page owns its own scroll (root layout sets `body {
   // overflow: hidden }` for the app-shell convention). OnboardingFlow

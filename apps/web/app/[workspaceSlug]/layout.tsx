@@ -39,7 +39,7 @@ export default function WorkspaceLayout({
   // /onboarding bounce out to their workspace. Together those two effects
   // make `onboarded_at` the single source of truth for "may access /<slug>/*".
   useEffect(() => {
-    if (user && user.onboarded_at == null) {
+    if (user && user.is_instance_admin !== true && user.onboarded_at == null) {
       router.replace(paths.onboarding());
     }
   }, [user, router]);

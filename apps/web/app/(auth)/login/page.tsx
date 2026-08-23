@@ -41,7 +41,9 @@ async function resolveLoggedInDestination(
   qc: QueryClient,
   hasOnboarded: boolean,
   workspaces: Workspace[],
+  isInstanceAdmin: boolean,
 ): Promise<string> {
+  if (isInstanceAdmin) return paths.admin.overview();
   if (!hasOnboarded) {
     try {
       const invites = await api.listMyInvitations();
@@ -53,7 +55,7 @@ async function resolveLoggedInDestination(
       // fall through
     }
   }
-  return resolvePostAuthDestination(workspaces, hasOnboarded);
+  return resolvePostAuthDestination(workspaces, hasOnboarded, isInstanceAdmin);
 }
 
 function LoginPageContent() {
@@ -132,9 +134,9 @@ function LoginPageContent() {
     void qc
       .ensureQueryData(workspaceListOptions())
       .catch(() => [] as Workspace[])
-      .then((list) => resolveLoggedInDestination(qc, hasOnboarded, list))
+      .then((list) => resolveLoggedInDestination(qc, hasOnboarded, list, user.is_instance_admin === true))
       .then((dest) => router.replace(dest));
-  }, [isLoading, user, router, nextUrl, cliCallbackRaw, isDesktopHandoff, hasOnboarded, qc]);
+  }, [isLoading, user, router, nextUrl, cliCallbackRaw, isDesktopHandoff, hasOnboarded, qc, t]);
 
   const handleSuccess = async () => {
     // Read the latest user snapshot directly — the closure's `hasOnboarded`
@@ -146,7 +148,7 @@ function LoginPageContent() {
       return;
     }
     const list = qc.getQueryData<Workspace[]>(workspaceKeys.list()) ?? [];
-    router.push(await resolveLoggedInDestination(qc, onboarded, list));
+    router.push(await resolveLoggedInDestination(qc, onboarded, list, currentUser?.is_instance_admin === true));
   };
 
   // Build Google OAuth state: encode platform, next URL, and CLI callback
