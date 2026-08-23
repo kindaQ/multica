@@ -23,6 +23,9 @@ describe("resolvePostAuthDestination", () => {
   it("instance administrator → /admin/overview without onboarding or workspace", () => {
     expect(resolvePostAuthDestination([], false, true)).toBe(paths.admin.overview());
   });
+  it("instance administrator with a workspace lands in the workspace", () => {
+    expect(resolvePostAuthDestination([makeWs("acme")], true, true)).toBe(paths.workspace("acme").issues());
+  });
   it("!onboarded → /onboarding (even with a workspace)", () => {
     // V3 invariant: onboarded_at is the single source of truth for
     // workspace access. A user holding workspaces but flagged !onboarded

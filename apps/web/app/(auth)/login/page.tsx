@@ -43,7 +43,6 @@ async function resolveLoggedInDestination(
   workspaces: Workspace[],
   isInstanceAdmin: boolean,
 ): Promise<string> {
-  if (isInstanceAdmin) return paths.admin.overview();
   if (!hasOnboarded) {
     try {
       const invites = await api.listMyInvitations();

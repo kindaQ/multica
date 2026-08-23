@@ -48,6 +48,7 @@
     "invitation_join": "참가",
     "invitation_decline": "거절",
     "log_out": "로그아웃",
+    "admin_dashboard": "관리 대시보드",
     "new_issue": "새 이슈",
     "new_issue_shortcut": "C",
     "pinned_label": "고정됨",

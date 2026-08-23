@@ -32,7 +32,10 @@ export function resolvePostAuthDestination(
   hasOnboarded: boolean,
   isInstanceAdmin = false,
 ): string {
-  if (isInstanceAdmin) {
+  // An administrator who also participates in normal work should land in
+  // their workspace like any other member. The admin console remains a
+  // privileged destination, not a mode that replaces the product.
+  if (isInstanceAdmin && workspaces.length === 0) {
     return paths.admin.overview();
   }
   if (!hasOnboarded) {

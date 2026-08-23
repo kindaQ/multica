@@ -48,6 +48,7 @@
     "invitation_join": "加入",
     "invitation_decline": "拒绝",
     "log_out": "退出登录",
+    "admin_dashboard": "管理看板",
     "new_issue": "新建 issue",
     "new_issue_shortcut": "C",
     "pinned_label": "固定",

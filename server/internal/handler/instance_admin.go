@@ -85,7 +85,12 @@ func (h *Handler) GetInstanceAdminOverview(w http.ResponseWriter, r *http.Reques
 			"token_count":     point.TokenCount,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"counts": counts, "trend": points})
+	issueTrend, err := h.listInstanceIssueTrend(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load issue activity")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"counts": counts, "trend": points, "issue_trend": issueTrend})
 }
 
 func (h *Handler) ListInstanceAdminUsers(w http.ResponseWriter, r *http.Request) {
@@ -105,13 +110,81 @@ func (h *Handler) ListInstanceAdminIssues(w http.ResponseWriter, r *http.Request
 	if _, ok := h.requireInstanceAdmin(w, r); !ok {
 		return
 	}
-	search, limit, offset := instanceAdminPage(r)
-	rows, err := h.Queries.ListInstanceIssues(r.Context(), db.ListInstanceIssuesParams{Search: search, PageLimit: limit, PageOffset: offset})
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	workspaceID := strings.TrimSpace(r.URL.Query().Get("workspace_id"))
+	if workspaceID != "" {
+		if _, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace_id"); !ok {
+			return
+		}
+	}
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	query := `WITH RECURSIVE
+matches AS (
+  SELECT i.id, i.parent_issue_id
+  FROM issue i JOIN workspace w ON w.id=i.workspace_id
+  WHERE ($1::text='' OR i.title ILIKE '%'||$1||'%' OR (w.issue_prefix||'-'||i.number::text) ILIKE '%'||$1||'%')
+    AND ($2::text='' OR i.workspace_id=$2::uuid) AND ($3::text='' OR i.status=$3)
+),
+visible AS (
+  SELECT id,parent_issue_id FROM matches
+  UNION
+  SELECT parent.id,parent.parent_issue_id FROM issue parent JOIN visible child ON child.parent_issue_id=parent.id
+),
+hierarchy AS (
+  SELECT i.id,i.parent_issue_id,0 AS depth FROM issue i WHERE i.parent_issue_id IS NULL
+  UNION ALL
+  SELECT child.id,child.parent_issue_id,parent.depth+1 FROM issue child JOIN hierarchy parent ON child.parent_issue_id=parent.id
+),
+descendants AS (
+  SELECT i.id AS root_id,i.id AS issue_id FROM issue i
+  UNION ALL
+  SELECT d.root_id,child.id FROM descendants d JOIN issue child ON child.parent_issue_id=d.issue_id
+),
+task_tokens AS (
+  SELECT t.id,t.issue_id,COALESCE(sum(u.input_tokens+u.output_tokens+u.cache_read_tokens+u.cache_write_tokens),0)::bigint AS tokens
+  FROM agent_task_queue t LEFT JOIN task_usage u ON u.task_id=t.id GROUP BY t.id,t.issue_id
+),
+direct_stats AS (SELECT issue_id,count(*)::bigint task_count,COALESCE(sum(tokens),0)::bigint tokens FROM task_tokens GROUP BY issue_id),
+subtree_stats AS (
+  SELECT d.root_id,count(tt.id)::bigint task_count,COALESCE(sum(tt.tokens),0)::bigint tokens
+  FROM descendants d LEFT JOIN task_tokens tt ON tt.issue_id=d.issue_id GROUP BY d.root_id
+),
+first_done AS (
+  SELECT issue_id,min(created_at) AS completed_at FROM activity_log
+  WHERE action='status_changed' AND details->>'to'='done' GROUP BY issue_id
+)
+SELECT i.id,i.parent_issue_id,COALESCE(h.depth,0),i.number,i.title,i.status,i.priority,i.created_at,i.updated_at,fd.completed_at,
+       w.id,w.name,w.slug,w.issue_prefix,a.id,COALESCE(a.name,''),
+       COALESCE(ds.task_count,0),COALESCE(ds.tokens,0),COALESCE(ss.task_count,0),COALESCE(ss.tokens,0)
+FROM issue i JOIN visible v ON v.id=i.id JOIN workspace w ON w.id=i.workspace_id
+LEFT JOIN hierarchy h ON h.id=i.id LEFT JOIN agent a ON i.assignee_type='agent' AND a.id=i.assignee_id
+LEFT JOIN direct_stats ds ON ds.issue_id=i.id LEFT JOIN subtree_stats ss ON ss.root_id=i.id LEFT JOIN first_done fd ON fd.issue_id=i.id
+ORDER BY w.name,i.created_at,i.number`
+	rows, err := h.DB.Query(r.Context(), query, search, workspaceID, status)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list issues")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"issues": rows})
+	defer rows.Close()
+	issues := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, parentID, workspace, agentID pgtype.UUID
+		var depth int32
+		var number int32
+		var title, issueStatus, priority, workspaceName, slug, prefix, agentName string
+		var createdAt, updatedAt, completedAt pgtype.Timestamptz
+		var directTasks, directTokens, subtreeTasks, subtreeTokens int64
+		if err := rows.Scan(&id, &parentID, &depth, &number, &title, &issueStatus, &priority, &createdAt, &updatedAt, &completedAt, &workspace, &workspaceName, &slug, &prefix, &agentID, &agentName, &directTasks, &directTokens, &subtreeTasks, &subtreeTokens); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to read issues")
+			return
+		}
+		issues = append(issues, map[string]any{"id": uuidToString(id), "parent_issue_id": uuidToPtr(parentID), "depth": depth, "number": number, "key": prefix + "-" + strconv.Itoa(int(number)), "title": title, "status": issueStatus, "priority": priority, "created_at": timestampToString(createdAt), "updated_at": timestampToString(updatedAt), "completed_at": timestampToPtr(completedAt), "workspace_id": uuidToString(workspace), "workspace_name": workspaceName, "workspace_slug": slug, "agent_id": uuidToPtr(agentID), "agent_name": agentName, "direct_task_count": directTasks, "direct_token_count": directTokens, "subtree_task_count": subtreeTasks, "subtree_token_count": subtreeTokens})
+	}
+	if err := rows.Err(); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to read issues")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"issues": issues})
 }
 
 func (h *Handler) ListInstanceAdminWorkspaces(w http.ResponseWriter, r *http.Request) {

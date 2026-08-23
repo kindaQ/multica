@@ -23,6 +23,7 @@ import {
   Plus,
   Check,
   SquarePen,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import { WorkspaceAvatar } from "../workspace/workspace-avatar";
@@ -636,6 +637,12 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
                   )}
                   <DropdownMenuSeparator />
                   <DropdownMenuGroup>
+                    {user?.is_instance_admin === true && (
+                      <DropdownMenuItem render={<AppLink href={paths.admin.overview()} />}>
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        {t(($) => $.sidebar.admin_dashboard)}
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem variant="destructive" onClick={logout}>
                       <LogOut className="h-3.5 w-3.5" />
                       {t(($) => $.sidebar.log_out)}

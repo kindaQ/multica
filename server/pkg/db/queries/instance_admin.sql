@@ -89,12 +89,14 @@ ORDER BY d.day ASC;
 SELECT u.id, u.name, u.email, u.avatar_url, u.created_at, u.updated_at,
        count(DISTINCT m.workspace_id)::bigint AS workspace_count,
        count(DISTINCT a.id)::bigint AS agent_count,
-       count(DISTINCT t.id)::bigint AS task_count,
+       (SELECT count(*) FROM agent_task_queue owner_task JOIN agent owner_agent ON owner_agent.id=owner_task.agent_id WHERE owner_agent.owner_id=u.id)::bigint AS task_count,
+       (SELECT count(*) FROM agent_task_queue initiated_task WHERE initiated_task.initiator_user_id=u.id)::bigint AS initiated_task_count,
+       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue owner_task ON owner_task.id=tu.task_id JOIN agent owner_agent ON owner_agent.id=owner_task.agent_id WHERE owner_agent.owner_id=u.id),0)::bigint AS token_count,
+       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue initiated_task ON initiated_task.id=tu.task_id WHERE initiated_task.initiator_user_id=u.id),0)::bigint AS initiated_token_count,
        EXISTS (SELECT 1 FROM instance_admin ia WHERE ia.user_id = u.id AND ia.status = 'active') AS is_instance_admin
 FROM "user" u
 LEFT JOIN member m ON m.user_id = u.id
 LEFT JOIN agent a ON a.owner_id = u.id AND a.archived_at IS NULL
-LEFT JOIN agent_task_queue t ON t.initiator_user_id = u.id
 WHERE @search::text = '' OR u.name ILIKE '%' || @search || '%' OR u.email ILIKE '%' || @search || '%'
 GROUP BY u.id
 ORDER BY u.created_at DESC
@@ -106,7 +108,8 @@ SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
        count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
        count(DISTINCT i.id)::bigint AS issue_count,
        count(DISTINCT ar.id)::bigint AS runtime_count,
-       count(DISTINCT t.id)::bigint AS task_count
+       count(DISTINCT t.id)::bigint AS task_count,
+       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue wt ON wt.id=tu.task_id JOIN issue wi ON wi.id=wt.issue_id WHERE wi.workspace_id=w.id),0)::bigint AS token_count
 FROM workspace w
 LEFT JOIN member m ON m.workspace_id = w.id
 LEFT JOIN agent a ON a.workspace_id = w.id
@@ -118,20 +121,6 @@ GROUP BY w.id
 ORDER BY w.updated_at DESC
 LIMIT @page_limit OFFSET @page_offset;
 
--- name: ListInstanceIssues :many
-SELECT i.id, i.number, i.title, i.status, i.priority, i.created_at, i.updated_at,
-       w.id AS workspace_id, w.name AS workspace_name, w.slug AS workspace_slug,
-       a.id AS agent_id, COALESCE(a.name, '') AS agent_name,
-       count(DISTINCT t.id)::bigint AS task_count
-FROM issue i
-JOIN workspace w ON w.id = i.workspace_id
-LEFT JOIN agent a ON i.assignee_type = 'agent' AND a.id = i.assignee_id
-LEFT JOIN agent_task_queue t ON t.issue_id = i.id
-WHERE @search::text = '' OR i.title ILIKE '%' || @search || '%' OR (w.issue_prefix || '-' || i.number::text) ILIKE '%' || @search || '%'
-GROUP BY i.id, w.id, a.id
-ORDER BY i.updated_at DESC
-LIMIT @page_limit OFFSET @page_offset;
-
 -- name: ListInstanceAgents :many
 SELECT a.id, a.name, a.status, a.runtime_mode, a.created_at, a.updated_at,
        w.id AS workspace_id, w.name AS workspace_name, w.slug AS workspace_slug,
@@ -139,6 +128,7 @@ SELECT a.id, a.name, a.status, a.runtime_mode, a.created_at, a.updated_at,
        ar.id AS runtime_id, ar.name AS runtime_name,
        count(DISTINCT t.id)::bigint AS task_count,
        count(DISTINCT t.id) FILTER (WHERE t.status = 'completed')::bigint AS completed_task_count,
+       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue at ON at.id=tu.task_id WHERE at.agent_id=a.id),0)::bigint AS token_count,
        ARRAY(
            SELECT count(day_task.id)::bigint
            FROM generate_series(current_date - 29, current_date, interval '1 day') d(day)
@@ -165,7 +155,8 @@ SELECT ar.id, ar.name, ar.provider, ar.runtime_mode, ar.status, ar.last_seen_at,
        w.id AS workspace_id, w.name AS workspace_name, w.slug AS workspace_slug,
        u.id AS owner_id, COALESCE(u.name, '') AS owner_name,
        count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
-       count(DISTINCT t.id)::bigint AS task_count
+       count(DISTINCT t.id)::bigint AS task_count,
+       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue rt ON rt.id=tu.task_id WHERE rt.runtime_id=ar.id),0)::bigint AS token_count
 FROM agent_runtime ar
 JOIN workspace w ON w.id = ar.workspace_id
 LEFT JOIN "user" u ON u.id = ar.owner_id

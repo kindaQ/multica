@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@multica/core/auth";
 import { paths } from "@multica/core/paths";
+import { workspaceListOptions } from "@multica/core/workspace";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { Activity, Bot, Boxes, CircleGauge, ClipboardList, LogOut, ShieldCheck, Users } from "lucide-react";
+import { Activity, ArrowLeft, Bot, Boxes, CircleGauge, ClipboardList, LogOut, ShieldCheck, Users } from "lucide-react";
 
 const items = [
   [paths.admin.overview(), "总览", CircleGauge],
+  [paths.admin.tasks(), "Task", Activity],
   [paths.admin.users(), "账号", Users],
   [paths.admin.workspaces(), "Workspace", Boxes],
   [paths.admin.issues(), "Issue", ClipboardList],
@@ -25,6 +28,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((s) => s.user);
   const loading = useAuthStore((s) => s.isLoading);
   const logout = useAuthStore((s) => s.logout);
+  const {data:workspaces=[]}=useQuery(workspaceListOptions());
+  const workspaceHref=workspaces[0]?paths.workspace(workspaces[0].slug).issues():null;
 
   useEffect(() => {
     if (!loading && !user) router.replace(paths.login());
@@ -44,14 +49,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
         <nav className="space-y-1">
           {items.map(([href, label, Icon]) => {
-            const active = pathname === href;
+            const active = pathname === href || pathname.startsWith(`${href}/`);
             return <Link key={href} href={href} className={cn("flex h-10 items-center gap-3 rounded-lg px-3 text-body text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", active && "bg-muted font-medium text-foreground hover:text-foreground")}><Icon className="size-4" />{label}</Link>;
           })}
         </nav>
         <div className="mt-auto rounded-xl bg-muted/60 p-3">
           <div className="truncate text-body font-medium">{user.name || user.email}</div>
           <div className="truncate text-caption text-muted-foreground">{user.email}</div>
-          <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => { logout(); router.replace(paths.login()); }}><LogOut className="size-4" />退出登录</Button>
+          {workspaceHref&&<Button variant="ghost" size="sm" className="mt-2 w-full justify-start" render={<Link href={workspaceHref}/> }><ArrowLeft className="size-4"/>返回工作区</Button>}
+          <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => { logout(); router.replace(paths.login()); }}><LogOut className="size-4" />退出登录</Button>
         </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto"><div className="mx-auto max-w-[1500px] px-8 py-8">{children}</div></main>

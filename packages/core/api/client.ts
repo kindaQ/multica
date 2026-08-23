@@ -181,6 +181,10 @@ import type {
   InstanceRuntime,
   InstanceUser,
   InstanceWorkspace,
+  InstanceAdminTask,
+  InstanceAdminTaskFilters,
+  InstanceAdminTaskList,
+  InstanceAdminDimensionDetail,
 } from "../admin/types";
 import {
   InstanceAdminMutationSchema,
@@ -191,6 +195,9 @@ import {
   InstanceRuntimesSchema,
   InstanceUsersSchema,
   InstanceWorkspacesSchema,
+  InstanceAdminTasksSchema,
+  InstanceAdminTaskResponseSchema,
+  InstanceAdminDimensionSchema,
 } from "../admin/schemas";
 import type { CreateFeedbackResponse, FeedbackKind } from "../feedback/types";
 import type {
@@ -622,6 +629,7 @@ export class ApiClient {
     return parseWithFallback(raw, InstanceOverviewSchema, {
       counts: { user_count: 0, workspace_count: 0, issue_count: 0, agent_count: 0, runtime_count: 0, task_count: 0, active_task_count: 0, completed_task_count: 0, failed_task_count: 0, token_count: 0 },
       trend: [],
+      issue_trend: [],
     }, { endpoint: "GET /api/admin/overview" });
   }
 
@@ -641,8 +649,9 @@ export class ApiClient {
     return parseWithFallback(raw, InstanceWorkspacesSchema, { workspaces: [] }, { endpoint: "GET /api/admin/workspaces" }).workspaces;
   }
 
-  async listInstanceIssues(search = "", offset = 0): Promise<InstanceIssue[]> {
-    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("issues", search, offset));
+  async listInstanceIssues(search = "", offset = 0, workspaceId="",status=""): Promise<InstanceIssue[]> {
+    const base=this.instanceAdminSearchPath("issues", search, offset);const params=new URLSearchParams(base.split("?")[1]);if(workspaceId)params.set("workspace_id",workspaceId);if(status)params.set("status",status);
+    const raw = await this.fetch<unknown>(`/api/admin/issues?${params}`);
     return parseWithFallback(raw, InstanceIssuesSchema, { issues: [] }, { endpoint: "GET /api/admin/issues" }).issues;
   }
 
@@ -659,6 +668,26 @@ export class ApiClient {
   async listInstanceAdmins(): Promise<InstanceAdmin[]> {
     const raw = await this.fetch<unknown>("/api/admin/admins");
     return parseWithFallback(raw, InstanceAdminsSchema, { admins: [] }, { endpoint: "GET /api/admin/admins" }).admins;
+  }
+
+  async listInstanceAdminTasks(filters: InstanceAdminTaskFilters = {}): Promise<InstanceAdminTaskList> {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => { if (value !== undefined && value !== "") params.set(key, String(value)); });
+    const raw = await this.fetch<unknown>(`/api/admin/tasks${params.size ? `?${params}` : ""}`);
+    return parseWithFallback(raw, InstanceAdminTasksSchema, { tasks: [], total: 0 }, { endpoint: "GET /api/admin/tasks" });
+  }
+
+  async getInstanceAdminTask(id: string): Promise<InstanceAdminTask | null> {
+    const raw = await this.fetch<unknown>(`/api/admin/tasks/${encodeURIComponent(id)}`);
+    return parseWithFallback(raw, InstanceAdminTaskResponseSchema, {task:null}, { endpoint: "GET /api/admin/tasks/:id" }).task;
+  }
+
+  async getInstanceAdminDimension(resource: "users"|"workspaces"|"issues"|"agents"|"runtimes", id: string, options?: { mode?: "owner"|"initiated"; include_child_issues?: boolean }): Promise<InstanceAdminDimensionDetail | null> {
+    const params = new URLSearchParams();
+    if (options?.mode) params.set("mode", options.mode);
+    if (options?.include_child_issues !== undefined) params.set("include_child_issues", String(options.include_child_issues));
+    const raw = await this.fetch<unknown>(`/api/admin/${resource}/${encodeURIComponent(id)}${params.size ? `?${params}` : ""}`);
+    return parseWithFallback(raw, InstanceAdminDimensionSchema.nullable(), null, { endpoint: `GET /api/admin/${resource}/:id` });
   }
 
   async grantInstanceAdmin(email: string): Promise<InstanceAdmin> {

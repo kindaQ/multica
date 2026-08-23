@@ -212,6 +212,7 @@ SELECT a.id, a.name, a.status, a.runtime_mode, a.created_at, a.updated_at,
        ar.id AS runtime_id, ar.name AS runtime_name,
        count(DISTINCT t.id)::bigint AS task_count,
        count(DISTINCT t.id) FILTER (WHERE t.status = 'completed')::bigint AS completed_task_count,
+       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue at ON at.id=tu.task_id WHERE at.agent_id=a.id),0)::bigint AS token_count,
        ARRAY(
            SELECT count(day_task.id)::bigint
            FROM generate_series(current_date - 29, current_date, interval '1 day') d(day)
@@ -256,6 +257,7 @@ type ListInstanceAgentsRow struct {
 	RuntimeName        string             `json:"runtime_name"`
 	TaskCount          int64              `json:"task_count"`
 	CompletedTaskCount int64              `json:"completed_task_count"`
+	TokenCount         int64              `json:"token_count"`
 	Activity30d        []int64            `json:"activity_30d"`
 }
 
@@ -284,78 +286,8 @@ func (q *Queries) ListInstanceAgents(ctx context.Context, arg ListInstanceAgents
 			&i.RuntimeName,
 			&i.TaskCount,
 			&i.CompletedTaskCount,
+			&i.TokenCount,
 			&i.Activity30d,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listInstanceIssues = `-- name: ListInstanceIssues :many
-SELECT i.id, i.number, i.title, i.status, i.priority, i.created_at, i.updated_at,
-       w.id AS workspace_id, w.name AS workspace_name, w.slug AS workspace_slug,
-       a.id AS agent_id, COALESCE(a.name, '') AS agent_name,
-       count(DISTINCT t.id)::bigint AS task_count
-FROM issue i
-JOIN workspace w ON w.id = i.workspace_id
-LEFT JOIN agent a ON i.assignee_type = 'agent' AND a.id = i.assignee_id
-LEFT JOIN agent_task_queue t ON t.issue_id = i.id
-WHERE $1::text = '' OR i.title ILIKE '%' || $1 || '%' OR (w.issue_prefix || '-' || i.number::text) ILIKE '%' || $1 || '%'
-GROUP BY i.id, w.id, a.id
-ORDER BY i.updated_at DESC
-LIMIT $3 OFFSET $2
-`
-
-type ListInstanceIssuesParams struct {
-	Search     string `json:"search"`
-	PageOffset int32  `json:"page_offset"`
-	PageLimit  int32  `json:"page_limit"`
-}
-
-type ListInstanceIssuesRow struct {
-	ID            pgtype.UUID        `json:"id"`
-	Number        int32              `json:"number"`
-	Title         string             `json:"title"`
-	Status        string             `json:"status"`
-	Priority      string             `json:"priority"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
-	WorkspaceName string             `json:"workspace_name"`
-	WorkspaceSlug string             `json:"workspace_slug"`
-	AgentID       pgtype.UUID        `json:"agent_id"`
-	AgentName     string             `json:"agent_name"`
-	TaskCount     int64              `json:"task_count"`
-}
-
-func (q *Queries) ListInstanceIssues(ctx context.Context, arg ListInstanceIssuesParams) ([]ListInstanceIssuesRow, error) {
-	rows, err := q.db.Query(ctx, listInstanceIssues, arg.Search, arg.PageOffset, arg.PageLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListInstanceIssuesRow{}
-	for rows.Next() {
-		var i ListInstanceIssuesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Number,
-			&i.Title,
-			&i.Status,
-			&i.Priority,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.WorkspaceID,
-			&i.WorkspaceName,
-			&i.WorkspaceSlug,
-			&i.AgentID,
-			&i.AgentName,
-			&i.TaskCount,
 		); err != nil {
 			return nil, err
 		}
@@ -372,7 +304,8 @@ SELECT ar.id, ar.name, ar.provider, ar.runtime_mode, ar.status, ar.last_seen_at,
        w.id AS workspace_id, w.name AS workspace_name, w.slug AS workspace_slug,
        u.id AS owner_id, COALESCE(u.name, '') AS owner_name,
        count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
-       count(DISTINCT t.id)::bigint AS task_count
+       count(DISTINCT t.id)::bigint AS task_count,
+       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue rt ON rt.id=tu.task_id WHERE rt.runtime_id=ar.id),0)::bigint AS token_count
 FROM agent_runtime ar
 JOIN workspace w ON w.id = ar.workspace_id
 LEFT JOIN "user" u ON u.id = ar.owner_id
@@ -406,6 +339,7 @@ type ListInstanceRuntimesRow struct {
 	OwnerName     string             `json:"owner_name"`
 	AgentCount    int64              `json:"agent_count"`
 	TaskCount     int64              `json:"task_count"`
+	TokenCount    int64              `json:"token_count"`
 }
 
 func (q *Queries) ListInstanceRuntimes(ctx context.Context, arg ListInstanceRuntimesParams) ([]ListInstanceRuntimesRow, error) {
@@ -433,6 +367,7 @@ func (q *Queries) ListInstanceRuntimes(ctx context.Context, arg ListInstanceRunt
 			&i.OwnerName,
 			&i.AgentCount,
 			&i.TaskCount,
+			&i.TokenCount,
 		); err != nil {
 			return nil, err
 		}
@@ -495,12 +430,14 @@ const listInstanceUsers = `-- name: ListInstanceUsers :many
 SELECT u.id, u.name, u.email, u.avatar_url, u.created_at, u.updated_at,
        count(DISTINCT m.workspace_id)::bigint AS workspace_count,
        count(DISTINCT a.id)::bigint AS agent_count,
-       count(DISTINCT t.id)::bigint AS task_count,
+       (SELECT count(*) FROM agent_task_queue owner_task JOIN agent owner_agent ON owner_agent.id=owner_task.agent_id WHERE owner_agent.owner_id=u.id)::bigint AS task_count,
+       (SELECT count(*) FROM agent_task_queue initiated_task WHERE initiated_task.initiator_user_id=u.id)::bigint AS initiated_task_count,
+       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue owner_task ON owner_task.id=tu.task_id JOIN agent owner_agent ON owner_agent.id=owner_task.agent_id WHERE owner_agent.owner_id=u.id),0)::bigint AS token_count,
+       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue initiated_task ON initiated_task.id=tu.task_id WHERE initiated_task.initiator_user_id=u.id),0)::bigint AS initiated_token_count,
        EXISTS (SELECT 1 FROM instance_admin ia WHERE ia.user_id = u.id AND ia.status = 'active') AS is_instance_admin
 FROM "user" u
 LEFT JOIN member m ON m.user_id = u.id
 LEFT JOIN agent a ON a.owner_id = u.id AND a.archived_at IS NULL
-LEFT JOIN agent_task_queue t ON t.initiator_user_id = u.id
 WHERE $1::text = '' OR u.name ILIKE '%' || $1 || '%' OR u.email ILIKE '%' || $1 || '%'
 GROUP BY u.id
 ORDER BY u.created_at DESC
@@ -514,16 +451,19 @@ type ListInstanceUsersParams struct {
 }
 
 type ListInstanceUsersRow struct {
-	ID              pgtype.UUID        `json:"id"`
-	Name            string             `json:"name"`
-	Email           string             `json:"email"`
-	AvatarUrl       pgtype.Text        `json:"avatar_url"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	WorkspaceCount  int64              `json:"workspace_count"`
-	AgentCount      int64              `json:"agent_count"`
-	TaskCount       int64              `json:"task_count"`
-	IsInstanceAdmin bool               `json:"is_instance_admin"`
+	ID                  pgtype.UUID        `json:"id"`
+	Name                string             `json:"name"`
+	Email               string             `json:"email"`
+	AvatarUrl           pgtype.Text        `json:"avatar_url"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	WorkspaceCount      int64              `json:"workspace_count"`
+	AgentCount          int64              `json:"agent_count"`
+	TaskCount           int64              `json:"task_count"`
+	InitiatedTaskCount  int64              `json:"initiated_task_count"`
+	TokenCount          int64              `json:"token_count"`
+	InitiatedTokenCount int64              `json:"initiated_token_count"`
+	IsInstanceAdmin     bool               `json:"is_instance_admin"`
 }
 
 func (q *Queries) ListInstanceUsers(ctx context.Context, arg ListInstanceUsersParams) ([]ListInstanceUsersRow, error) {
@@ -545,6 +485,9 @@ func (q *Queries) ListInstanceUsers(ctx context.Context, arg ListInstanceUsersPa
 			&i.WorkspaceCount,
 			&i.AgentCount,
 			&i.TaskCount,
+			&i.InitiatedTaskCount,
+			&i.TokenCount,
+			&i.InitiatedTokenCount,
 			&i.IsInstanceAdmin,
 		); err != nil {
 			return nil, err
@@ -563,7 +506,8 @@ SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
        count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
        count(DISTINCT i.id)::bigint AS issue_count,
        count(DISTINCT ar.id)::bigint AS runtime_count,
-       count(DISTINCT t.id)::bigint AS task_count
+       count(DISTINCT t.id)::bigint AS task_count,
+       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue wt ON wt.id=tu.task_id JOIN issue wi ON wi.id=wt.issue_id WHERE wi.workspace_id=w.id),0)::bigint AS token_count
 FROM workspace w
 LEFT JOIN member m ON m.workspace_id = w.id
 LEFT JOIN agent a ON a.workspace_id = w.id
@@ -594,6 +538,7 @@ type ListInstanceWorkspacesRow struct {
 	IssueCount   int64              `json:"issue_count"`
 	RuntimeCount int64              `json:"runtime_count"`
 	TaskCount    int64              `json:"task_count"`
+	TokenCount   int64              `json:"token_count"`
 }
 
 func (q *Queries) ListInstanceWorkspaces(ctx context.Context, arg ListInstanceWorkspacesParams) ([]ListInstanceWorkspacesRow, error) {
@@ -617,6 +562,7 @@ func (q *Queries) ListInstanceWorkspaces(ctx context.Context, arg ListInstanceWo
 			&i.IssueCount,
 			&i.RuntimeCount,
 			&i.TaskCount,
+			&i.TokenCount,
 		); err != nil {
 			return nil, err
 		}
