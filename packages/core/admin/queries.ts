@@ -6,7 +6,7 @@ export const instanceAdminKeys = {
   all: ["instance-admin"] as const,
   overview: () => [...instanceAdminKeys.all, "overview"] as const,
   users: (search = "", offset = 0) => [...instanceAdminKeys.all, "users", search, offset] as const,
-  workspaces: (search = "", offset = 0, limit = 100, sortBy = "") => [...instanceAdminKeys.all, "workspaces", search, offset, limit, sortBy] as const,
+  workspaces: (search = "", offset = 0, limit = 100, sortBy = "", userId = "") => [...instanceAdminKeys.all, "workspaces", search, offset, limit, sortBy, userId] as const,
   issues: (filters: InstanceIssueFilters) => [...instanceAdminKeys.all, "issues", filters] as const,
   agents: (search = "", offset = 0, taskStatus = "") => [...instanceAdminKeys.all, "agents", search, offset, taskStatus] as const,
   runtimes: (search = "", offset = 0) => [...instanceAdminKeys.all, "runtimes", search, offset] as const,
@@ -18,7 +18,7 @@ export const instanceAdminKeys = {
 
 export const instanceOverviewOptions = () => queryOptions({ queryKey: instanceAdminKeys.overview(), queryFn: () => api.getInstanceOverview() });
 export const instanceUsersOptions = (search = "", offset = 0) => queryOptions({ queryKey: instanceAdminKeys.users(search, offset), queryFn: () => api.listInstanceUsers(search, offset) });
-export const instanceWorkspacesOptions = (search = "", offset = 0, limit = 100, sortBy: "" | "issues" | "tokens" = "") => queryOptions({ queryKey: instanceAdminKeys.workspaces(search, offset, limit, sortBy), queryFn: () => api.listInstanceWorkspaces(search, offset, limit, sortBy) });
+export const instanceWorkspacesOptions = (search = "", offset = 0, limit = 100, sortBy: "" | "issues" | "tokens" = "", userId = "") => queryOptions({ queryKey: instanceAdminKeys.workspaces(search, offset, limit, sortBy, userId), queryFn: () => api.listInstanceWorkspaces(search, offset, limit, sortBy, userId) });
 export const instanceIssuesOptions = (filters: InstanceIssueFilters = {}) => queryOptions({ queryKey: instanceAdminKeys.issues(filters), queryFn: () => api.listInstanceIssues(filters) });
 export const instanceAgentsOptions = (search = "", offset = 0, taskStatus = "") => queryOptions({ queryKey: instanceAdminKeys.agents(search, offset, taskStatus), queryFn: () => api.listInstanceAgents(search, offset, taskStatus) });
 export const instanceRuntimesOptions = (search = "", offset = 0) => queryOptions({ queryKey: instanceAdminKeys.runtimes(search, offset), queryFn: () => api.listInstanceRuntimes(search, offset) });

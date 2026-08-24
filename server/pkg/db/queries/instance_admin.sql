@@ -106,6 +106,9 @@ LIMIT @page_limit OFFSET @page_offset;
 -- name: ListInstanceWorkspaces :many
 WITH workspace_metrics AS (
     SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
+           (SELECT owner_user.id FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1) AS owner_id,
+           COALESCE((SELECT owner_user.name FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1),'') AS owner_name,
+           COALESCE((SELECT owner_user.email FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1),'') AS owner_email,
            count(DISTINCT m.user_id)::bigint AS member_count,
            count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
            count(DISTINCT i.id)::bigint AS issue_count,
@@ -118,7 +121,8 @@ WITH workspace_metrics AS (
     LEFT JOIN issue i ON i.workspace_id = w.id
     LEFT JOIN agent_runtime ar ON ar.workspace_id = w.id
     LEFT JOIN agent_task_queue t ON t.issue_id = i.id
-    WHERE @search::text = '' OR w.name ILIKE '%' || @search || '%' OR w.slug ILIKE '%' || @search || '%'
+    WHERE (@search::text = '' OR w.name ILIKE '%' || @search || '%' OR w.slug ILIKE '%' || @search || '%')
+      AND (@user_id::text = '' OR EXISTS (SELECT 1 FROM member filtered_member WHERE filtered_member.workspace_id=w.id AND filtered_member.user_id=@user_id::uuid))
     GROUP BY w.id
 )
 SELECT * FROM workspace_metrics

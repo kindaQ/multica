@@ -511,6 +511,9 @@ func (q *Queries) ListInstanceUsers(ctx context.Context, arg ListInstanceUsersPa
 const listInstanceWorkspaces = `-- name: ListInstanceWorkspaces :many
 WITH workspace_metrics AS (
     SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
+           (SELECT owner_user.id FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1) AS owner_id,
+           COALESCE((SELECT owner_user.name FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1),'') AS owner_name,
+           COALESCE((SELECT owner_user.email FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1),'') AS owner_email,
            count(DISTINCT m.user_id)::bigint AS member_count,
            count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
            count(DISTINCT i.id)::bigint AS issue_count,
@@ -523,18 +526,20 @@ WITH workspace_metrics AS (
     LEFT JOIN issue i ON i.workspace_id = w.id
     LEFT JOIN agent_runtime ar ON ar.workspace_id = w.id
     LEFT JOIN agent_task_queue t ON t.issue_id = i.id
-    WHERE $1::text = '' OR w.name ILIKE '%' || $1 || '%' OR w.slug ILIKE '%' || $1 || '%'
+    WHERE ($1::text = '' OR w.name ILIKE '%' || $1 || '%' OR w.slug ILIKE '%' || $1 || '%')
+      AND ($2::text = '' OR EXISTS (SELECT 1 FROM member filtered_member WHERE filtered_member.workspace_id=w.id AND filtered_member.user_id=$2::uuid))
     GROUP BY w.id
 )
 SELECT * FROM workspace_metrics
-ORDER BY CASE WHEN $2::text = 'issues' THEN issue_count END DESC,
-         CASE WHEN $2::text = 'tokens' THEN token_count END DESC,
+ORDER BY CASE WHEN $3::text = 'issues' THEN issue_count END DESC,
+         CASE WHEN $3::text = 'tokens' THEN token_count END DESC,
          updated_at DESC
-LIMIT $4 OFFSET $3
+LIMIT $5 OFFSET $4
 `
 
 type ListInstanceWorkspacesParams struct {
 	Search     string `json:"search"`
+	UserID     string `json:"user_id"`
 	SortBy     string `json:"sort_by"`
 	PageOffset int32  `json:"page_offset"`
 	PageLimit  int32  `json:"page_limit"`
@@ -547,6 +552,9 @@ type ListInstanceWorkspacesRow struct {
 	IssuePrefix  string             `json:"issue_prefix"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	OwnerID      pgtype.UUID        `json:"owner_id"`
+	OwnerName    string             `json:"owner_name"`
+	OwnerEmail   string             `json:"owner_email"`
 	MemberCount  int64              `json:"member_count"`
 	AgentCount   int64              `json:"agent_count"`
 	IssueCount   int64              `json:"issue_count"`
@@ -556,7 +564,7 @@ type ListInstanceWorkspacesRow struct {
 }
 
 func (q *Queries) ListInstanceWorkspaces(ctx context.Context, arg ListInstanceWorkspacesParams) ([]ListInstanceWorkspacesRow, error) {
-	rows, err := q.db.Query(ctx, listInstanceWorkspaces, arg.Search, arg.SortBy, arg.PageOffset, arg.PageLimit)
+	rows, err := q.db.Query(ctx, listInstanceWorkspaces, arg.Search, arg.UserID, arg.SortBy, arg.PageOffset, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -571,6 +579,9 @@ func (q *Queries) ListInstanceWorkspaces(ctx context.Context, arg ListInstanceWo
 			&i.IssuePrefix,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.OwnerID,
+			&i.OwnerName,
+			&i.OwnerEmail,
 			&i.MemberCount,
 			&i.AgentCount,
 			&i.IssueCount,

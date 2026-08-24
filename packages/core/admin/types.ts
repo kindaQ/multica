@@ -80,6 +80,9 @@ export interface InstanceWorkspace {
   issue_prefix: string;
   created_at: string;
   updated_at: string;
+  owner_id: string | null;
+  owner_name: string;
+  owner_email: string;
   member_count: number;
   agent_count: number;
   issue_count: number;
