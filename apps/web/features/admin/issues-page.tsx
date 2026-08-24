@@ -80,16 +80,15 @@ export function AdminIssuesPage() {
       <div className="flex gap-2"><Button type="button" variant="ghost" onClick={()=>{const next={...draft,date_from:"",date_to:""};setDraft(next);applyFilters(next);}}>全部时间</Button><Button type="submit" variant="outline">查询</Button></div>
     </form></CardContent></Card>
     <Card><CardContent className="overflow-x-auto px-0"><Table>
-      <TableHeader><TableRow><TableHead className="px-4">Issue</TableHead><TableHead>状态</TableHead><TableHead>执行 Agent</TableHead><TableHead>直接 Task / Token</TableHead><TableHead>子树 Task / Token</TableHead><TableHead>创建 / 完成</TableHead></TableRow></TableHeader>
-      <TableBody>{query.isLoading ? <TableRow><TableCell colSpan={6} className="h-28 text-center">正在加载…</TableCell></TableRow> : visible.length === 0 ? <TableRow><TableCell colSpan={6} className="h-28 text-center text-muted-foreground">暂无数据</TableCell></TableRow> : visible.map(({ row, depth, children }) => <TableRow key={row.id}>
+      <TableHeader><TableRow><TableHead className="px-4">Issue</TableHead><TableHead>状态</TableHead><TableHead>执行 Agent</TableHead><TableHead>Task / Token</TableHead><TableHead>创建 / 完成</TableHead></TableRow></TableHeader>
+      <TableBody>{query.isLoading ? <TableRow><TableCell colSpan={5} className="h-28 text-center">正在加载…</TableCell></TableRow> : visible.length === 0 ? <TableRow><TableCell colSpan={5} className="h-28 text-center text-muted-foreground">暂无数据</TableCell></TableRow> : visible.map(({ row, depth, children }) => <TableRow key={row.id}>
         <TableCell className="px-4"><div className="flex items-start" style={{ paddingLeft: `${depth * 20}px` }}>
           {children ? <button className="mr-1 mt-0.5 rounded p-0.5 hover:bg-muted" onClick={() => setCollapsed((old) => { const next = new Set(old); if (next.has(row.id)) next.delete(row.id); else next.add(row.id); return next; })} aria-label={collapsed.has(row.id) ? "展开" : "折叠"}>{collapsed.has(row.id) ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}</button> : <span className="mr-1 w-5" />}
           <div className="max-w-[420px]"><Link href={paths.admin.issue(row.id)} className="font-medium hover:underline">{row.key} {row.title}</Link><div className="text-caption text-muted-foreground">{row.workspace_name}</div></div>
         </div></TableCell>
         <TableCell><AdminStatus value={row.status} /></TableCell>
         <TableCell>{row.agent_id ? <Link href={paths.admin.agent(row.agent_id)} className="hover:underline">{row.agent_name}</Link> : "—"}</TableCell>
-        <TableCell>{row.direct_task_count.toLocaleString()} / {row.direct_token_count.toLocaleString()}</TableCell>
-        <TableCell className="font-medium">{row.subtree_task_count.toLocaleString()} / {row.subtree_token_count.toLocaleString()}</TableCell>
+        <TableCell><Link href={`${paths.admin.issue(row.id)}#tasks`} className="font-medium hover:underline">{row.direct_task_count.toLocaleString()} / {row.direct_token_count.toLocaleString()}</Link></TableCell>
         <TableCell><AdminDate value={row.created_at} /><div className="text-caption"><AdminDate value={row.completed_at} /></div></TableCell>
       </TableRow>)}</TableBody>
     </Table></CardContent></Card>

@@ -183,6 +183,8 @@ import type {
   InstanceWorkspace,
   InstanceIssueFilters,
   InstanceAdminDimensionDetail,
+  InstanceIssueTask,
+  InstanceIssueTaskDetail,
 } from "../admin/types";
 import {
   InstanceAdminMutationSchema,
@@ -194,6 +196,8 @@ import {
   InstanceUsersSchema,
   InstanceWorkspacesSchema,
   InstanceAdminDimensionSchema,
+  InstanceIssueTasksSchema,
+  InstanceIssueTaskDetailSchema,
 } from "../admin/schemas";
 import type { CreateFeedbackResponse, FeedbackKind } from "../feedback/types";
 import type {
@@ -626,6 +630,11 @@ export class ApiClient {
       counts: { user_count: 0, workspace_count: 0, issue_count: 0, agent_count: 0, runtime_count: 0, task_count: 0, active_task_count: 0, completed_task_count: 0, failed_task_count: 0, token_count: 0 },
       trend: [],
       issue_trend: [],
+      tool_analytics: {
+        summary: { call_count: 0, result_count: 0, task_count: 0, failed_task_count: 0, failed_task_rate: 0, unique_tool_count: 0 },
+        top_tools: [],
+        trend: [],
+      },
     }, { endpoint: "GET /api/admin/overview" });
   }
 
@@ -650,6 +659,16 @@ export class ApiClient {
     Object.entries(filters).forEach(([key, value]) => { if (value) params.set(key, value); });
     const raw = await this.fetch<unknown>(`/api/admin/issues${params.size ? `?${params}` : ""}`);
     return parseWithFallback(raw, InstanceIssuesSchema, { issues: [] }, { endpoint: "GET /api/admin/issues" }).issues;
+  }
+
+  async listInstanceIssueTasks(issueId: string): Promise<InstanceIssueTask[]> {
+    const raw = await this.fetch<unknown>(`/api/admin/issues/${encodeURIComponent(issueId)}/tasks`);
+    return parseWithFallback(raw, InstanceIssueTasksSchema, { tasks: [] }, { endpoint: "GET /api/admin/issues/:id/tasks" }).tasks;
+  }
+
+  async getInstanceIssueTask(issueId: string, taskId: string): Promise<InstanceIssueTaskDetail | null> {
+    const raw = await this.fetch<unknown>(`/api/admin/issues/${encodeURIComponent(issueId)}/tasks/${encodeURIComponent(taskId)}`);
+    return parseWithFallback(raw, InstanceIssueTaskDetailSchema.nullable(), null, { endpoint: "GET /api/admin/issues/:id/tasks/:taskId" });
   }
 
   async listInstanceAgents(search = "", offset = 0): Promise<InstanceAgent[]> {

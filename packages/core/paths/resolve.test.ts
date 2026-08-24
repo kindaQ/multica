@@ -20,6 +20,10 @@ function makeWs(slug: string): Workspace {
 }
 
 describe("resolvePostAuthDestination", () => {
+  it("builds nested admin issue task drilldown paths", () => {
+    expect(paths.admin.issueTask("issue/1", "task 2")).toBe("/admin/issues/issue%2F1/tasks/task%202");
+    expect(paths.admin.issueTaskTools("issue/1", "task 2")).toBe("/admin/issues/issue%2F1/tasks/task%202/tools");
+  });
   it("instance administrator → /admin/overview without onboarding or workspace", () => {
     expect(resolvePostAuthDestination([], false, true)).toBe(paths.admin.overview());
   });

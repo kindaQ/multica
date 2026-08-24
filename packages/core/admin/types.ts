@@ -23,9 +23,38 @@ export interface InstanceOverview {
   counts: InstanceOverviewCounts;
   trend: InstanceTaskTrendPoint[];
   issue_trend: InstanceIssueTrendPoint[];
+  tool_analytics: InstanceToolAnalytics;
 }
 
 export interface InstanceIssueTrendPoint { day: string; created_count: number; completed_count: number; }
+
+export interface InstanceToolSummary {
+  call_count: number;
+  result_count: number;
+  task_count: number;
+  failed_task_count: number;
+  failed_task_rate: number;
+  unique_tool_count: number;
+}
+
+export interface InstanceTopTool {
+  tool: string;
+  call_count: number;
+  task_count: number;
+  failed_task_count: number;
+}
+
+export interface InstanceToolTrendPoint {
+  day: string;
+  call_count: number;
+  failed_task_call_count: number;
+}
+
+export interface InstanceToolAnalytics {
+  summary: InstanceToolSummary;
+  top_tools: InstanceTopTool[];
+  trend: InstanceToolTrendPoint[];
+}
 
 export interface InstanceUser {
   id: string;
@@ -129,6 +158,60 @@ export interface InstanceIssueFilters {
   task_date?: string;
   date_from?: string;
   date_to?: string;
+}
+
+export interface InstanceIssueTask {
+  id: string;
+  issue_id: string;
+  status: string;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  duration_ms: number;
+  agent_id: string;
+  agent_name: string;
+  runtime_id: string;
+  runtime_name: string;
+  owner_name: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  token_count: number;
+  providers: string;
+  models: string;
+  tool_call_count: number;
+  tool_result_count: number;
+  error: string;
+  failure_reason: string;
+}
+
+export interface InstanceTaskUsage {
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks: number;
+}
+
+export interface InstanceTaskToolMetric { tool: string; call_count: number; result_count: number; }
+
+export interface InstanceTaskToolMessage {
+  seq: number;
+  type: "tool_use" | "tool_result";
+  tool: string;
+  input: unknown;
+  output: string;
+  created_at: string;
+}
+
+export interface InstanceIssueTaskDetail {
+  task: InstanceIssueTask;
+  usage: InstanceTaskUsage[];
+  tool_metrics: InstanceTaskToolMetric[];
+  tool_messages: InstanceTaskToolMessage[];
 }
 export interface InstanceAdminUsageSummary {
   task_count: number; completed_task_count: number; failed_task_count: number; input_tokens: number; output_tokens: number;

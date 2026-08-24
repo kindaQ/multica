@@ -923,6 +923,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			r.Get("/workspaces/{id}", h.GetInstanceAdminDimension)
 			r.Get("/issues", h.ListInstanceAdminIssues)
 			r.Get("/issues/{id}", h.GetInstanceAdminDimension)
+			r.Get("/issues/{id}/tasks", h.ListInstanceAdminIssueTasks)
+			r.Get("/issues/{id}/tasks/{taskId}", h.GetInstanceAdminIssueTask)
 			r.Get("/agents", h.ListInstanceAdminAgents)
 			r.Get("/agents/{id}", h.GetInstanceAdminDimension)
 			r.Get("/runtimes", h.ListInstanceAdminRuntimes)

@@ -37,6 +37,88 @@ GROUP BY d.day ORDER BY d.day`)
 	return result, rows.Err()
 }
 
+func (h *Handler) getInstanceToolAnalytics(r *http.Request) (map[string]any, error) {
+	var callCount, resultCount, taskCount, failedTaskCount, uniqueToolCount int64
+	err := h.DB.QueryRow(r.Context(), `
+SELECT count(*) FILTER (WHERE tm.type='tool_use')::bigint,
+       count(*) FILTER (WHERE tm.type='tool_result')::bigint,
+       count(DISTINCT tm.task_id) FILTER (WHERE tm.type='tool_use')::bigint,
+       count(DISTINCT tm.task_id) FILTER (WHERE tm.type='tool_use' AND t.status='failed')::bigint,
+       count(DISTINCT NULLIF(tm.tool,'')) FILTER (WHERE tm.type='tool_use')::bigint
+FROM task_message tm
+JOIN agent_task_queue t ON t.id=tm.task_id`).Scan(&callCount, &resultCount, &taskCount, &failedTaskCount, &uniqueToolCount)
+	if err != nil {
+		return nil, err
+	}
+
+	topRows, err := h.DB.Query(r.Context(), `
+SELECT COALESCE(NULLIF(tm.tool,''),'未命名工具') AS tool,
+       count(*)::bigint AS call_count,
+       count(DISTINCT tm.task_id)::bigint AS task_count,
+       count(DISTINCT tm.task_id) FILTER (WHERE t.status='failed')::bigint AS failed_task_count
+FROM task_message tm
+JOIN agent_task_queue t ON t.id=tm.task_id
+WHERE tm.type='tool_use'
+GROUP BY COALESCE(NULLIF(tm.tool,''),'未命名工具')
+ORDER BY call_count DESC, tool ASC
+LIMIT 10`)
+	if err != nil {
+		return nil, err
+	}
+	defer topRows.Close()
+	topTools := make([]map[string]any, 0, 10)
+	for topRows.Next() {
+		var tool string
+		var calls, tasks, failedTasks int64
+		if err := topRows.Scan(&tool, &calls, &tasks, &failedTasks); err != nil {
+			return nil, err
+		}
+		topTools = append(topTools, map[string]any{"tool": tool, "call_count": calls, "task_count": tasks, "failed_task_count": failedTasks})
+	}
+	if err := topRows.Err(); err != nil {
+		return nil, err
+	}
+
+	trendRows, err := h.DB.Query(r.Context(), `
+SELECT d.day::date,
+       count(tm.id)::bigint AS call_count,
+       count(tm.id) FILTER (WHERE t.status='failed')::bigint AS failed_task_call_count
+FROM generate_series(current_date-29,current_date,interval '1 day') d(day)
+LEFT JOIN task_message tm ON tm.type='tool_use' AND tm.created_at>=d.day AND tm.created_at<d.day+interval '1 day'
+LEFT JOIN agent_task_queue t ON t.id=tm.task_id
+GROUP BY d.day
+ORDER BY d.day`)
+	if err != nil {
+		return nil, err
+	}
+	defer trendRows.Close()
+	trend := make([]map[string]any, 0, 30)
+	for trendRows.Next() {
+		var day pgtype.Date
+		var calls, failedCalls int64
+		if err := trendRows.Scan(&day, &calls, &failedCalls); err != nil {
+			return nil, err
+		}
+		trend = append(trend, map[string]any{"day": day.Time.Format("2006-01-02"), "call_count": calls, "failed_task_call_count": failedCalls})
+	}
+	if err := trendRows.Err(); err != nil {
+		return nil, err
+	}
+
+	failureRate := float64(0)
+	if taskCount > 0 {
+		failureRate = float64(failedTaskCount) / float64(taskCount)
+	}
+	return map[string]any{
+		"summary": map[string]any{
+			"call_count": callCount, "result_count": resultCount, "task_count": taskCount,
+			"failed_task_count": failedTaskCount, "failed_task_rate": failureRate, "unique_tool_count": uniqueToolCount,
+		},
+		"top_tools": topTools,
+		"trend":     trend,
+	}, nil
+}
+
 type adminTaskScope struct {
 	WorkspaceID, OwnerUserID, IssueID, AgentID, RuntimeID string
 	IncludeChildIssues                                    bool

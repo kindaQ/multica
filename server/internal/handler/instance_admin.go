@@ -91,7 +91,12 @@ func (h *Handler) GetInstanceAdminOverview(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "failed to load issue activity")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"counts": counts, "trend": points, "issue_trend": issueTrend})
+	toolAnalytics, err := h.getInstanceToolAnalytics(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load tool activity")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"counts": counts, "trend": points, "issue_trend": issueTrend, "tool_analytics": toolAnalytics})
 }
 
 func (h *Handler) ListInstanceAdminUsers(w http.ResponseWriter, r *http.Request) {

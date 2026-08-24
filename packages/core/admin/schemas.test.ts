@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseWithFallback } from "../api/schema";
-import { InstanceAdminDimensionSchema, InstanceOverviewSchema, InstanceUsersSchema } from "./schemas";
+import { InstanceAdminDimensionSchema, InstanceIssueTaskDetailSchema, InstanceIssueTasksSchema, InstanceOverviewSchema, InstanceUsersSchema } from "./schemas";
 
 describe("instance admin API schemas", () => {
   it("defaults additive fields without dropping valid overview data", () => {
@@ -20,6 +20,8 @@ describe("instance admin API schemas", () => {
     });
     expect(parsed.trend).toEqual([]);
     expect(parsed.issue_trend).toEqual([]);
+    expect(parsed.tool_analytics.summary.call_count).toBe(0);
+    expect(parsed.tool_analytics.top_tools).toEqual([]);
     expect(parsed.counts.task_count).toBe(5);
   });
 
@@ -37,5 +39,12 @@ describe("instance admin API schemas", () => {
   it("falls back when dimension analytics responses are malformed", () => {
     const dimensionFallback = null;
     expect(parseWithFallback({entity:{id:"x",dimension:"unknown"}},InstanceAdminDimensionSchema.nullable(),dimensionFallback,{endpoint:"test"})).toBeNull();
+  });
+
+  it("parses issue task drilldown payloads and rejects malformed task ids", () => {
+    const task = { id: "task-1", issue_id: "issue-1", agent_id: "agent-1", runtime_id: "runtime-1" };
+    expect(InstanceIssueTasksSchema.parse({ tasks: [task] }).tasks[0]?.tool_call_count).toBe(0);
+    expect(InstanceIssueTaskDetailSchema.parse({ task, usage: [], tool_metrics: [], tool_messages: [] }).task.duration_ms).toBe(0);
+    expect(InstanceIssueTasksSchema.safeParse({ tasks: [{ ...task, id: 7 }] }).success).toBe(false);
   });
 });
