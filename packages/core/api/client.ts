@@ -635,6 +635,7 @@ export class ApiClient {
         top_tools: [],
         trend: [],
       },
+      recent_tasks: [],
     }, { endpoint: "GET /api/admin/overview" });
   }
 

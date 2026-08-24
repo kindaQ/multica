@@ -42,6 +42,13 @@ export const InstanceOverviewSchema = z.object({
     top_tools: [],
     trend: [],
   }),
+  recent_tasks: z.array(z.object({
+    id: z.string(), issue_id: z.string(), issue_number: count, issue_key: z.string().default(""), issue_title: z.string().default(""), issue_status: z.string().default(""),
+    workspace_id: z.string(), workspace_name: z.string().default(""), workspace_slug: z.string().default(""), status: z.string().default(""),
+    created_at: z.string().default(""), started_at: z.string().nullable().default(null), completed_at: z.string().nullable().default(null), duration_ms: count,
+    agent_id: z.string(), agent_name: z.string().default(""), runtime_id: z.string(), runtime_name: z.string().default(""), token_count: count, tool_call_count: count,
+    error: z.string().default(""), failure_reason: z.string().default(""),
+  })).default([]),
 });
 
 const common = {

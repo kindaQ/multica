@@ -96,7 +96,26 @@ func (h *Handler) GetInstanceAdminOverview(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "failed to load tool activity")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"counts": counts, "trend": points, "issue_trend": issueTrend, "tool_analytics": toolAnalytics})
+	recentRows, err := h.Queries.ListInstanceRecentTasks(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load recent tasks")
+		return
+	}
+	recentTasks := make([]map[string]any, 0, len(recentRows))
+	for _, task := range recentRows {
+		recentTasks = append(recentTasks, map[string]any{
+			"id": uuidToString(task.ID), "issue_id": uuidToString(task.IssueID), "issue_number": task.IssueNumber,
+			"issue_key": task.IssueKey, "issue_title": task.IssueTitle, "issue_status": task.IssueStatus,
+			"workspace_id": uuidToString(task.WorkspaceID), "workspace_name": task.WorkspaceName, "workspace_slug": task.WorkspaceSlug,
+			"status": task.Status, "created_at": timestampToString(task.CreatedAt), "started_at": timestampToPtr(task.StartedAt),
+			"completed_at": timestampToPtr(task.CompletedAt), "duration_ms": task.DurationMs,
+			"agent_id": uuidToString(task.AgentID), "agent_name": task.AgentName,
+			"runtime_id": uuidToString(task.RuntimeID), "runtime_name": task.RuntimeName,
+			"token_count": task.TokenCount, "tool_call_count": task.ToolCallCount,
+			"error": task.Error, "failure_reason": task.FailureReason,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"counts": counts, "trend": points, "issue_trend": issueTrend, "tool_analytics": toolAnalytics, "recent_tasks": recentTasks})
 }
 
 func (h *Handler) ListInstanceAdminUsers(w http.ResponseWriter, r *http.Request) {
