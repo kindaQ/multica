@@ -627,7 +627,7 @@ export class ApiClient {
   async getInstanceOverview(): Promise<InstanceOverview> {
     const raw = await this.fetch<unknown>("/api/admin/overview");
     return parseWithFallback(raw, InstanceOverviewSchema, {
-      counts: { user_count: 0, workspace_count: 0, issue_count: 0, agent_count: 0, runtime_count: 0, task_count: 0, active_task_count: 0, completed_task_count: 0, failed_task_count: 0, token_count: 0 },
+      counts: { user_count: 0, workspace_count: 0, issue_count: 0, agent_count: 0, runtime_count: 0, task_count: 0, active_task_count: 0, running_task_count: 0, running_agent_count: 0, running_issue_count: 0, completed_task_count: 0, failed_task_count: 0, token_count: 0 },
       trend: [],
       issue_trend: [],
       tool_analytics: {
@@ -638,9 +638,10 @@ export class ApiClient {
     }, { endpoint: "GET /api/admin/overview" });
   }
 
-  private instanceAdminSearchPath(resource: string, search: string, offset: number): string {
+  private instanceAdminSearchPath(resource: string, search: string, offset: number, taskStatus = ""): string {
     const params = new URLSearchParams({ limit: "100", offset: String(offset) });
     if (search.trim()) params.set("search", search.trim());
+    if (taskStatus) params.set("task_status", taskStatus);
     return `/api/admin/${resource}?${params}`;
   }
 
@@ -671,8 +672,8 @@ export class ApiClient {
     return parseWithFallback(raw, InstanceIssueTaskDetailSchema.nullable(), null, { endpoint: "GET /api/admin/issues/:id/tasks/:taskId" });
   }
 
-  async listInstanceAgents(search = "", offset = 0): Promise<InstanceAgent[]> {
-    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("agents", search, offset));
+  async listInstanceAgents(search = "", offset = 0, taskStatus = ""): Promise<InstanceAgent[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("agents", search, offset, taskStatus));
     return parseWithFallback(raw, InstanceAgentsSchema, { agents: [] }, { endpoint: "GET /api/admin/agents" }).agents;
   }
 

@@ -240,7 +240,12 @@ func (h *Handler) ListInstanceAdminAgents(w http.ResponseWriter, r *http.Request
 		return
 	}
 	search, limit, offset := instanceAdminPage(r)
-	rows, err := h.Queries.ListInstanceAgents(r.Context(), db.ListInstanceAgentsParams{Search: search, PageLimit: limit, PageOffset: offset})
+	taskStatus := strings.TrimSpace(r.URL.Query().Get("task_status"))
+	if taskStatus != "" && taskStatus != "running" {
+		writeError(w, http.StatusBadRequest, "task_status must be running")
+		return
+	}
+	rows, err := h.Queries.ListInstanceAgents(r.Context(), db.ListInstanceAgentsParams{Search: search, TaskStatus: taskStatus, PageLimit: limit, PageOffset: offset})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list agents")
 		return

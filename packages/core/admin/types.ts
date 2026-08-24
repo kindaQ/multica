@@ -6,6 +6,9 @@ export interface InstanceOverviewCounts {
   runtime_count: number;
   task_count: number;
   active_task_count: number;
+  running_task_count: number;
+  running_agent_count: number;
+  running_issue_count: number;
   completed_task_count: number;
   failed_task_count: number;
   token_count: number;

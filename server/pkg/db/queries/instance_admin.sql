@@ -69,6 +69,9 @@ SELECT
     (SELECT count(*) FROM agent_runtime) AS runtime_count,
     (SELECT count(*) FROM agent_task_queue) AS task_count,
     (SELECT count(*) FROM agent_task_queue WHERE status IN ('queued', 'dispatched', 'running', 'waiting_local_directory')) AS active_task_count,
+    (SELECT count(*) FROM agent_task_queue WHERE status = 'running') AS running_task_count,
+    (SELECT count(DISTINCT agent_id) FROM agent_task_queue WHERE status = 'running') AS running_agent_count,
+    (SELECT count(DISTINCT issue_id) FROM agent_task_queue WHERE status = 'running') AS running_issue_count,
     (SELECT count(*) FROM agent_task_queue WHERE status = 'completed') AS completed_task_count,
     (SELECT count(*) FROM agent_task_queue WHERE status = 'failed') AS failed_task_count,
     COALESCE((SELECT sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) FROM task_usage), 0)::bigint AS token_count;
@@ -144,6 +147,10 @@ JOIN agent_runtime ar ON ar.id = a.runtime_id
 LEFT JOIN agent_task_queue t ON t.agent_id = a.id
 WHERE a.archived_at IS NULL
   AND (@search::text = '' OR a.name ILIKE '%' || @search || '%' OR w.name ILIKE '%' || @search || '%')
+  AND (@task_status::text = '' OR EXISTS (
+      SELECT 1 FROM agent_task_queue filtered_task
+      WHERE filtered_task.agent_id = a.id AND filtered_task.status = @task_status
+  ))
 GROUP BY a.id, w.id, u.id, ar.id
 ORDER BY a.updated_at DESC
 LIMIT @page_limit OFFSET @page_offset;

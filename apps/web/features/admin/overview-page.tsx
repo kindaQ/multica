@@ -28,11 +28,14 @@ export function AdminOverviewPage() {
     ["历史任务", c?.task_count ?? 0, Activity, paths.admin.issues(), "执行记录"],
     ["累计 Token", c?.token_count ?? 0, Coins, paths.admin.issues(), "资源消耗"],
   ];
+  const runningIssuesHref = `${paths.admin.issues()}?task_status=running`;
   const statusRows: Array<[string, number, string, LucideIcon]> = [
-    ["正在执行", c?.active_task_count ?? 0, "active", Activity],
-    ["已完成", c?.completed_task_count ?? 0, "completed", CheckCircle2],
-    ["失败", c?.failed_task_count ?? 0, "failed", AlertTriangle],
-    ["累计 Token", c?.token_count ?? 0, "", Coins],
+    ["运行中 Agent", c?.running_agent_count ?? 0, `${paths.admin.agents()}?task_status=running`, Bot],
+    ["运行中 Issue", c?.running_issue_count ?? 0, runningIssuesHref, ClipboardList],
+    ["运行中 Task", c?.running_task_count ?? 0, runningIssuesHref, Activity],
+    ["已完成 Task", c?.completed_task_count ?? 0, `${paths.admin.issues()}?task_status=completed`, CheckCircle2],
+    ["失败 Task", c?.failed_task_count ?? 0, `${paths.admin.issues()}?task_status=failed`, AlertTriangle],
+    ["累计 Token", c?.token_count ?? 0, paths.admin.issues(), Coins],
   ];
 
   return <>
@@ -61,8 +64,8 @@ export function AdminOverviewPage() {
       </Card>
 
       <Card className="overflow-hidden border-border/80 shadow-sm">
-        <CardHeader className="border-b border-border/60 bg-muted/20 pb-4"><div className="mb-1 flex items-center gap-2 text-micro font-semibold uppercase tracking-[0.12em] text-brand"><Activity className="size-3.5" />实时摘要</div><CardTitle>任务状态</CardTitle><CardDescription className="mt-1">点击状态查看对应 Issue</CardDescription></CardHeader>
-        <CardContent className="space-y-1.5 pt-4">{statusRows.map(([label, value, status, Icon]) => <Link key={label} href={`${paths.admin.issues()}${status ? `?task_status=${status}` : ""}`} className="group flex items-center justify-between rounded-xl px-3 py-3 transition-colors hover:bg-surface-hover"><span className="flex items-center gap-2.5 text-body text-muted-foreground"><span className="flex size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground"><Icon className="size-4" /></span>{label}</span><span className="flex items-center gap-1 font-heading text-title-lg font-semibold">{compact.format(value)}<ArrowUpRight className="size-3 text-faint-foreground transition-transform group-hover:translate-x-0.5" /></span></Link>)}</CardContent>
+        <CardHeader className="border-b border-border/60 bg-muted/20 pb-4"><div className="mb-1 flex items-center gap-2 text-micro font-semibold uppercase tracking-[0.12em] text-brand"><Activity className="size-3.5" />实时摘要</div><CardTitle>当前运行状态</CardTitle><CardDescription className="mt-1">运行中只统计 status=running 的 Task；点击 Agent 或 Issue 可继续下钻</CardDescription></CardHeader>
+        <CardContent className="space-y-1.5 pt-4">{statusRows.map(([label, value, href, Icon]) => <Link key={label} href={href} className="group flex items-center justify-between rounded-xl px-3 py-3 transition-colors hover:bg-surface-hover"><span className="flex items-center gap-2.5 text-body text-muted-foreground"><span className="flex size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground"><Icon className="size-4" /></span>{label}</span><span className="flex items-center gap-1 font-heading text-title-lg font-semibold">{compact.format(value)}<ArrowUpRight className="size-3 text-faint-foreground transition-transform group-hover:translate-x-0.5" /></span></Link>)}</CardContent>
       </Card>
     </div>
 

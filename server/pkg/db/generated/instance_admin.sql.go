@@ -42,6 +42,9 @@ SELECT
     (SELECT count(*) FROM agent_runtime) AS runtime_count,
     (SELECT count(*) FROM agent_task_queue) AS task_count,
     (SELECT count(*) FROM agent_task_queue WHERE status IN ('queued', 'dispatched', 'running', 'waiting_local_directory')) AS active_task_count,
+    (SELECT count(*) FROM agent_task_queue WHERE status = 'running') AS running_task_count,
+    (SELECT count(DISTINCT agent_id) FROM agent_task_queue WHERE status = 'running') AS running_agent_count,
+    (SELECT count(DISTINCT issue_id) FROM agent_task_queue WHERE status = 'running') AS running_issue_count,
     (SELECT count(*) FROM agent_task_queue WHERE status = 'completed') AS completed_task_count,
     (SELECT count(*) FROM agent_task_queue WHERE status = 'failed') AS failed_task_count,
     COALESCE((SELECT sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) FROM task_usage), 0)::bigint AS token_count
@@ -55,6 +58,9 @@ type GetInstanceOverviewCountsRow struct {
 	RuntimeCount       int64 `json:"runtime_count"`
 	TaskCount          int64 `json:"task_count"`
 	ActiveTaskCount    int64 `json:"active_task_count"`
+	RunningTaskCount   int64 `json:"running_task_count"`
+	RunningAgentCount  int64 `json:"running_agent_count"`
+	RunningIssueCount  int64 `json:"running_issue_count"`
 	CompletedTaskCount int64 `json:"completed_task_count"`
 	FailedTaskCount    int64 `json:"failed_task_count"`
 	TokenCount         int64 `json:"token_count"`
@@ -71,6 +77,9 @@ func (q *Queries) GetInstanceOverviewCounts(ctx context.Context) (GetInstanceOve
 		&i.RuntimeCount,
 		&i.TaskCount,
 		&i.ActiveTaskCount,
+		&i.RunningTaskCount,
+		&i.RunningAgentCount,
+		&i.RunningIssueCount,
 		&i.CompletedTaskCount,
 		&i.FailedTaskCount,
 		&i.TokenCount,
@@ -230,13 +239,18 @@ JOIN agent_runtime ar ON ar.id = a.runtime_id
 LEFT JOIN agent_task_queue t ON t.agent_id = a.id
 WHERE a.archived_at IS NULL
   AND ($1::text = '' OR a.name ILIKE '%' || $1 || '%' OR w.name ILIKE '%' || $1 || '%')
+  AND ($2::text = '' OR EXISTS (
+      SELECT 1 FROM agent_task_queue filtered_task
+      WHERE filtered_task.agent_id = a.id AND filtered_task.status = $2
+  ))
 GROUP BY a.id, w.id, u.id, ar.id
 ORDER BY a.updated_at DESC
-LIMIT $3 OFFSET $2
+LIMIT $4 OFFSET $3
 `
 
 type ListInstanceAgentsParams struct {
 	Search     string `json:"search"`
+	TaskStatus string `json:"task_status"`
 	PageOffset int32  `json:"page_offset"`
 	PageLimit  int32  `json:"page_limit"`
 }
@@ -262,7 +276,7 @@ type ListInstanceAgentsRow struct {
 }
 
 func (q *Queries) ListInstanceAgents(ctx context.Context, arg ListInstanceAgentsParams) ([]ListInstanceAgentsRow, error) {
-	rows, err := q.db.Query(ctx, listInstanceAgents, arg.Search, arg.PageOffset, arg.PageLimit)
+	rows, err := q.db.Query(ctx, listInstanceAgents, arg.Search, arg.TaskStatus, arg.PageOffset, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}
