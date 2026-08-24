@@ -638,10 +638,11 @@ export class ApiClient {
     }, { endpoint: "GET /api/admin/overview" });
   }
 
-  private instanceAdminSearchPath(resource: string, search: string, offset: number, taskStatus = ""): string {
-    const params = new URLSearchParams({ limit: "100", offset: String(offset) });
+  private instanceAdminSearchPath(resource: string, search: string, offset: number, taskStatus = "", limit = 100, sortBy = ""): string {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (search.trim()) params.set("search", search.trim());
     if (taskStatus) params.set("task_status", taskStatus);
+    if (sortBy) params.set("sort_by", sortBy);
     return `/api/admin/${resource}?${params}`;
   }
 
@@ -650,8 +651,8 @@ export class ApiClient {
     return parseWithFallback(raw, InstanceUsersSchema, { users: [] }, { endpoint: "GET /api/admin/users" }).users;
   }
 
-  async listInstanceWorkspaces(search = "", offset = 0): Promise<InstanceWorkspace[]> {
-    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("workspaces", search, offset));
+  async listInstanceWorkspaces(search = "", offset = 0, limit = 100, sortBy: "" | "issues" | "tokens" = ""): Promise<InstanceWorkspace[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("workspaces", search, offset, "", limit, sortBy));
     return parseWithFallback(raw, InstanceWorkspacesSchema, { workspaces: [] }, { endpoint: "GET /api/admin/workspaces" }).workspaces;
   }
 

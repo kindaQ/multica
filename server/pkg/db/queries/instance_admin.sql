@@ -104,22 +104,27 @@ ORDER BY u.created_at DESC
 LIMIT @page_limit OFFSET @page_offset;
 
 -- name: ListInstanceWorkspaces :many
-SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
-       count(DISTINCT m.user_id)::bigint AS member_count,
-       count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
-       count(DISTINCT i.id)::bigint AS issue_count,
-       count(DISTINCT ar.id)::bigint AS runtime_count,
-       count(DISTINCT t.id)::bigint AS task_count,
-       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue wt ON wt.id=tu.task_id JOIN issue wi ON wi.id=wt.issue_id WHERE wi.workspace_id=w.id),0)::bigint AS token_count
-FROM workspace w
-LEFT JOIN member m ON m.workspace_id = w.id
-LEFT JOIN agent a ON a.workspace_id = w.id
-LEFT JOIN issue i ON i.workspace_id = w.id
-LEFT JOIN agent_runtime ar ON ar.workspace_id = w.id
-LEFT JOIN agent_task_queue t ON t.issue_id = i.id
-WHERE @search::text = '' OR w.name ILIKE '%' || @search || '%' OR w.slug ILIKE '%' || @search || '%'
-GROUP BY w.id
-ORDER BY w.updated_at DESC
+WITH workspace_metrics AS (
+    SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
+           count(DISTINCT m.user_id)::bigint AS member_count,
+           count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
+           count(DISTINCT i.id)::bigint AS issue_count,
+           count(DISTINCT ar.id)::bigint AS runtime_count,
+           count(DISTINCT t.id)::bigint AS task_count,
+           COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue wt ON wt.id=tu.task_id JOIN issue wi ON wi.id=wt.issue_id WHERE wi.workspace_id=w.id),0)::bigint AS token_count
+    FROM workspace w
+    LEFT JOIN member m ON m.workspace_id = w.id
+    LEFT JOIN agent a ON a.workspace_id = w.id
+    LEFT JOIN issue i ON i.workspace_id = w.id
+    LEFT JOIN agent_runtime ar ON ar.workspace_id = w.id
+    LEFT JOIN agent_task_queue t ON t.issue_id = i.id
+    WHERE @search::text = '' OR w.name ILIKE '%' || @search || '%' OR w.slug ILIKE '%' || @search || '%'
+    GROUP BY w.id
+)
+SELECT * FROM workspace_metrics
+ORDER BY CASE WHEN @sort_by::text = 'issues' THEN issue_count END DESC,
+         CASE WHEN @sort_by::text = 'tokens' THEN token_count END DESC,
+         updated_at DESC
 LIMIT @page_limit OFFSET @page_offset;
 
 -- name: ListInstanceAgents :many

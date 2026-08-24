@@ -70,7 +70,7 @@ export function AdminIssuesPage() {
   };
 
   return <>
-    <AdminPageHeader title="Issue" description="按父子关系查看 Issue；Task 和 Token 归属于执行 Agent 的 Owner。" />
+    <AdminPageHeader title="Issue" />
     <Card className="mb-5"><CardContent><form className="grid gap-3 lg:grid-cols-[minmax(220px,1.4fr)_minmax(170px,1fr)_minmax(170px,1fr)_150px_150px_auto]" onSubmit={(event) => { event.preventDefault(); applyFilters(); }}>
       <div className="relative"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={draft.search} onChange={(event) => setDraft({...draft,search:event.target.value})} className="pl-9" placeholder="搜索编号或标题" /></div>
       <select className="h-9 rounded-md border border-input bg-background px-3 text-body" value={draft.workspace_id} onChange={event=>setDraft({...draft,workspace_id:event.target.value})}><option value="">全部 Workspace</option>{(workspaces.data??[]).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select>

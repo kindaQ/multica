@@ -227,7 +227,12 @@ func (h *Handler) ListInstanceAdminWorkspaces(w http.ResponseWriter, r *http.Req
 		return
 	}
 	search, limit, offset := instanceAdminPage(r)
-	rows, err := h.Queries.ListInstanceWorkspaces(r.Context(), db.ListInstanceWorkspacesParams{Search: search, PageLimit: limit, PageOffset: offset})
+	sortBy := strings.TrimSpace(r.URL.Query().Get("sort_by"))
+	if sortBy != "" && sortBy != "issues" && sortBy != "tokens" {
+		writeError(w, http.StatusBadRequest, "sort_by must be issues or tokens")
+		return
+	}
+	rows, err := h.Queries.ListInstanceWorkspaces(r.Context(), db.ListInstanceWorkspacesParams{Search: search, SortBy: sortBy, PageLimit: limit, PageOffset: offset})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list workspaces")
 		return

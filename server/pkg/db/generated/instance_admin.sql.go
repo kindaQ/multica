@@ -509,27 +509,33 @@ func (q *Queries) ListInstanceUsers(ctx context.Context, arg ListInstanceUsersPa
 }
 
 const listInstanceWorkspaces = `-- name: ListInstanceWorkspaces :many
-SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
-       count(DISTINCT m.user_id)::bigint AS member_count,
-       count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
-       count(DISTINCT i.id)::bigint AS issue_count,
-       count(DISTINCT ar.id)::bigint AS runtime_count,
-       count(DISTINCT t.id)::bigint AS task_count,
-       COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue wt ON wt.id=tu.task_id JOIN issue wi ON wi.id=wt.issue_id WHERE wi.workspace_id=w.id),0)::bigint AS token_count
-FROM workspace w
-LEFT JOIN member m ON m.workspace_id = w.id
-LEFT JOIN agent a ON a.workspace_id = w.id
-LEFT JOIN issue i ON i.workspace_id = w.id
-LEFT JOIN agent_runtime ar ON ar.workspace_id = w.id
-LEFT JOIN agent_task_queue t ON t.issue_id = i.id
-WHERE $1::text = '' OR w.name ILIKE '%' || $1 || '%' OR w.slug ILIKE '%' || $1 || '%'
-GROUP BY w.id
-ORDER BY w.updated_at DESC
-LIMIT $3 OFFSET $2
+WITH workspace_metrics AS (
+    SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
+           count(DISTINCT m.user_id)::bigint AS member_count,
+           count(DISTINCT a.id) FILTER (WHERE a.archived_at IS NULL)::bigint AS agent_count,
+           count(DISTINCT i.id)::bigint AS issue_count,
+           count(DISTINCT ar.id)::bigint AS runtime_count,
+           count(DISTINCT t.id)::bigint AS task_count,
+           COALESCE((SELECT sum(tu.input_tokens+tu.output_tokens+tu.cache_read_tokens+tu.cache_write_tokens) FROM task_usage tu JOIN agent_task_queue wt ON wt.id=tu.task_id JOIN issue wi ON wi.id=wt.issue_id WHERE wi.workspace_id=w.id),0)::bigint AS token_count
+    FROM workspace w
+    LEFT JOIN member m ON m.workspace_id = w.id
+    LEFT JOIN agent a ON a.workspace_id = w.id
+    LEFT JOIN issue i ON i.workspace_id = w.id
+    LEFT JOIN agent_runtime ar ON ar.workspace_id = w.id
+    LEFT JOIN agent_task_queue t ON t.issue_id = i.id
+    WHERE $1::text = '' OR w.name ILIKE '%' || $1 || '%' OR w.slug ILIKE '%' || $1 || '%'
+    GROUP BY w.id
+)
+SELECT * FROM workspace_metrics
+ORDER BY CASE WHEN $2::text = 'issues' THEN issue_count END DESC,
+         CASE WHEN $2::text = 'tokens' THEN token_count END DESC,
+         updated_at DESC
+LIMIT $4 OFFSET $3
 `
 
 type ListInstanceWorkspacesParams struct {
 	Search     string `json:"search"`
+	SortBy     string `json:"sort_by"`
 	PageOffset int32  `json:"page_offset"`
 	PageLimit  int32  `json:"page_limit"`
 }
@@ -550,7 +556,7 @@ type ListInstanceWorkspacesRow struct {
 }
 
 func (q *Queries) ListInstanceWorkspaces(ctx context.Context, arg ListInstanceWorkspacesParams) ([]ListInstanceWorkspacesRow, error) {
-	rows, err := q.db.Query(ctx, listInstanceWorkspaces, arg.Search, arg.PageOffset, arg.PageLimit)
+	rows, err := q.db.Query(ctx, listInstanceWorkspaces, arg.Search, arg.SortBy, arg.PageOffset, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}

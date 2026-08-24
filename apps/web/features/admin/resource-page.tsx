@@ -6,22 +6,18 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent } from "@multica/ui/components/ui/card";
 import { Input } from "@multica/ui/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@multica/ui/components/ui/table";
-import { ChevronLeft, ChevronRight, Database, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { AdminPageHeader } from "./page-header";
 
 export interface AdminColumn<T> { key: string; label: string; render: (row: T) => ReactNode; }
 
-export function AdminResourcePage<T extends { id: string }>({ title, description, rows, columns, loading, search, onSearch, page, onPage }: {
-  title: string; description: string; rows: T[]; columns: AdminColumn<T>[]; loading: boolean; search: string; onSearch: (value: string) => void; page?: number; onPage?: (page: number) => void;
+export function AdminResourcePage<T extends { id: string }>({ title, rows, columns, loading, search, onSearch, page, onPage }: {
+  title: string; rows: T[]; columns: AdminColumn<T>[]; loading: boolean; search: string; onSearch: (value: string) => void; page?: number; onPage?: (page: number) => void;
 }) {
   const [draft, setDraft] = useState(search);
   return <>
-    <AdminPageHeader title={title} description={description} action={<form className="flex w-full min-w-0 gap-2 sm:w-80" onSubmit={(e) => { e.preventDefault(); onSearch(draft); }}><div className="relative min-w-0 flex-1"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="搜索资源" className="h-9 border-border/80 bg-background pl-9" /></div><Button type="submit" variant="outline" size="sm" className="h-9 shrink-0">查询</Button></form>} />
+    <AdminPageHeader title={title} action={<form className="flex w-full min-w-0 gap-2 sm:w-80" onSubmit={(e) => { e.preventDefault(); onSearch(draft); }}><div className="relative min-w-0 flex-1"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="搜索资源" className="h-9 border-border/80 bg-background pl-9" /></div><Button type="submit" variant="outline" size="sm" className="h-9 shrink-0">查询</Button></form>} />
     <Card className="overflow-hidden border-border/80 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-muted/25 px-4 py-3 sm:px-5">
-        <div className="flex items-center gap-2 text-caption text-muted-foreground"><Database className="size-3.5 text-brand" />资源列表<span className="text-faint-foreground">·</span>{loading ? "正在同步" : `当前页 ${rows.length} 条`}</div>
-        <div className="flex items-center gap-1.5 text-micro text-muted-foreground"><SlidersHorizontal className="size-3.5" />支持搜索与分页</div>
-      </div>
       <CardContent className="overflow-x-auto px-0">
         <Table>
           <TableHeader><TableRow className="hover:bg-transparent">{columns.map((column) => <TableHead key={column.key} className="whitespace-nowrap px-4 text-micro font-semibold uppercase tracking-[0.08em] text-muted-foreground">{column.label}</TableHead>)}</TableRow></TableHeader>

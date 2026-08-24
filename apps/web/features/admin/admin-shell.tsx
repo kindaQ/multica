@@ -44,9 +44,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <aside className="hidden w-[252px] shrink-0 flex-col border-r border-white/[0.11] bg-[linear-gradient(155deg,rgba(255,255,255,.07),rgba(255,255,255,.018)_48%,rgba(10,15,12,.72))] px-4 py-5 shadow-[inset_-1px_0_0_rgba(255,255,255,.035),inset_0_1px_0_rgba(255,255,255,.08)] backdrop-blur-2xl lg:flex">
         <div className="flex items-center gap-3 px-2 pb-8 pt-1">
           <div className="flex size-10 items-center justify-center rounded-2xl bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"><ShieldCheck className="size-5" /></div>
-          <div className="min-w-0"><div className="truncate font-heading text-title-sm font-semibold tracking-tight">Multica Admin</div><div className="mt-0.5 text-caption text-sidebar-foreground/65">实例管理中心</div></div>
+          <div className="truncate font-heading text-title-sm font-semibold tracking-tight">Multica Admin</div>
         </div>
-        <div className="mb-2 px-2 text-micro font-semibold uppercase tracking-[0.16em] text-white/35">控制台</div>
         <nav aria-label="实例管理导航" className="space-y-1">
           {items.map(([href, label, Icon]) => {
             const active = pathname === href || pathname.startsWith(`${href}/`);
@@ -67,10 +66,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto bg-[#080b0a]" style={{ backgroundImage: "radial-gradient(circle at 62% 18%, rgba(24,232,121,.055), transparent 27%)" }}>
-        <div className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-white/[0.1] bg-[linear-gradient(100deg,rgba(255,255,255,.055),rgba(8,11,10,.74)_45%)] px-5 shadow-[inset_0_1px_0_rgba(255,255,255,.07)] backdrop-blur-2xl lg:px-8">
-          <div className="flex items-center gap-2 text-caption text-white/45"><Activity className="size-3.5 text-success" /><span>实例运行控制台</span><span className="text-white/20">/</span><span className="text-white/75">Multica</span></div>
-          <div className="flex items-center gap-2 text-caption text-white/45"><span className="size-1.5 rounded-full bg-success" />服务运行正常</div>
-        </div>
         <nav aria-label="实例管理导航" className="flex gap-1 overflow-x-auto border-b border-white/[0.1] bg-[linear-gradient(100deg,rgba(255,255,255,.06),rgba(8,11,10,.78))] px-4 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,.07)] backdrop-blur-2xl lg:hidden">
           {items.map(([href, label, Icon]) => { const active = pathname === href || pathname.startsWith(`${href}/`); return <Link key={href} href={href} className={cn("flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-caption text-white/55", active && "bg-white/12 font-medium text-white")}><Icon className="size-3.5" />{label}</Link>; })}
         </nav>

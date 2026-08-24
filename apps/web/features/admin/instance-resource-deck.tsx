@@ -2,14 +2,12 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronLeft, ChevronRight, GripHorizontal, Mouse, type LucideIcon } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
 import { cn } from "@multica/ui/lib/utils";
 
 export interface InstanceMetricCard {
   id: string;
-  kind: string;
   title: string;
-  subtitle: string;
   value: string;
   status: string;
   meta: string;
@@ -75,12 +73,10 @@ function MetricDeckCard({ card, index, selectedIndex, dragOffset, dragging, onSe
     <span className="pointer-events-none absolute inset-x-5 bottom-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent" />
 
     <div className="relative flex items-start justify-between gap-3">
-      <span className="rounded-full border border-black/10 bg-black/[0.06] px-2 py-1 font-mono text-[9px] font-semibold uppercase tracking-[0.14em]">{card.kind}</span>
-      <span className="flex size-8 items-center justify-center rounded-full border border-black/10 bg-white/18"><Icon className="size-4" /></span>
+      <span className="ml-auto flex size-8 items-center justify-center rounded-full border border-black/10 bg-white/18"><Icon className="size-4" /></span>
     </div>
     <div className="relative mt-auto">
-      <div className="font-mono text-[9px] uppercase tracking-[0.12em] opacity-52">{card.subtitle}</div>
-      <div className="mt-1.5 font-heading text-[23px] font-semibold leading-tight tracking-[-0.035em]">{card.title}</div>
+      <div className="font-heading text-[23px] font-semibold leading-tight tracking-[-0.035em]">{card.title}</div>
       <div className="mt-5 flex items-end justify-between gap-3 border-t border-current/15 pt-3.5">
         <div><div className="font-heading text-[34px] font-semibold leading-none tracking-[-0.045em]">{card.value}</div><div className="mt-1.5 text-[10px] opacity-52">{card.meta}</div></div>
         <span className="max-w-[76px] text-right text-[10px] font-medium leading-tight opacity-62">{card.status}</span>
@@ -164,15 +160,12 @@ export function InstanceResourceDeck({ cards }: { cards: InstanceMetricCard[] })
   return <section aria-labelledby="instance-metric-deck-title" className="relative overflow-hidden rounded-[24px] border border-white/[0.11] bg-[linear-gradient(145deg,rgba(18,23,21,.92),rgba(6,9,8,.96))] shadow-[inset_0_1px_0_rgba(255,255,255,.05),0_30px_100px_rgba(0,0,0,0.38)] backdrop-blur-2xl">
     <div className="pointer-events-none absolute left-[38%] top-[48%] h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#18e879]/[0.075] blur-[80px]" />
     <div className="pointer-events-none absolute left-[58%] top-[54%] h-48 w-72 -translate-x-1/2 -translate-y-1/2 rotate-[-12deg] bg-gradient-to-r from-transparent via-white/[0.055] to-transparent blur-2xl" />
-    <div className="relative flex items-center justify-between gap-4 border-b border-white/[0.1] bg-[linear-gradient(105deg,rgba(255,255,255,.075),rgba(255,255,255,.018)_58%,transparent)] px-5 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,.1)] backdrop-blur-xl sm:px-6">
-      <div className="flex items-center gap-3"><span className="flex size-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-[#18e879]"><GripHorizontal className="size-3.5" /></span><div><h2 id="instance-metric-deck-title" className="font-heading text-title-sm font-semibold text-white">实例指标卡组</h2><p className="mt-0.5 text-micro text-white/35">拖动或滚动鼠标，在实例核心指标之间切换</p></div></div>
-      <div className="hidden items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white/35 sm:flex"><Mouse className="size-3.5" />Drag · Scroll · Snap</div>
-    </div>
+    <div className="relative border-b border-white/[0.1] bg-[linear-gradient(105deg,rgba(255,255,255,.075),rgba(255,255,255,.018)_58%,transparent)] px-5 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,.1)] backdrop-blur-xl sm:px-6"><h2 id="instance-metric-deck-title" className="font-heading text-title-sm font-semibold text-white">实例指标卡组</h2></div>
 
     <div className="grid min-h-[420px] lg:grid-cols-[220px_minmax(420px,1fr)_270px]">
       <div className="relative z-10 m-3 mr-0 hidden rounded-[18px] border border-white/[0.11] bg-[linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.018))] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,.11),0_18px_45px_rgba(0,0,0,.24)] backdrop-blur-xl lg:block">
-        <div className="mb-3 flex items-center justify-between px-2 font-mono text-[9px] uppercase tracking-[0.16em] text-white/30"><span>全部指标</span><span>{String(cards.length).padStart(2, "0")}</span></div>
-        <div className="space-y-1">{cards.map((card, index) => { const active = index === selectedIndex; return <button key={card.id} type="button" onClick={() => selectIndex(index)} className={cn("group flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors", active ? "border-white/[0.1] bg-[linear-gradient(110deg,rgba(255,255,255,.12),rgba(255,255,255,.045))] text-white shadow-[inset_0_1px_0_rgba(255,255,255,.12)]" : "border-transparent text-white/42 hover:border-white/[0.07] hover:bg-white/[0.04] hover:text-white/75")}><span className={cn("size-1.5 shrink-0 rounded-full", active ? "bg-[#18e879] shadow-[0_0_12px_rgba(24,232,121,.9)]" : card.accent)} /><span className="min-w-0 flex-1"><span className="block truncate text-caption font-medium">{card.title}</span><span className="mt-0.5 block truncate font-mono text-[9px] uppercase tracking-[0.08em] opacity-45">{card.kind}</span></span><span className="font-heading text-caption font-semibold text-white/65">{card.value}</span></button>; })}</div>
+        <div className="mb-3 flex items-center justify-between px-2 text-caption text-white/40"><span>全部指标</span><span>{cards.length}</span></div>
+        <div className="space-y-1">{cards.map((card, index) => { const active = index === selectedIndex; return <button key={card.id} type="button" onClick={() => selectIndex(index)} className={cn("group flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition-colors", active ? "border-white/[0.1] bg-[linear-gradient(110deg,rgba(255,255,255,.12),rgba(255,255,255,.045))] text-white shadow-[inset_0_1px_0_rgba(255,255,255,.12)]" : "border-transparent text-white/42 hover:border-white/[0.07] hover:bg-white/[0.04] hover:text-white/75")}><span className={cn("size-1.5 shrink-0 rounded-full", active ? "bg-[#18e879] shadow-[0_0_12px_rgba(24,232,121,.9)]" : card.accent)} /><span className="min-w-0 flex-1 truncate text-caption font-medium">{card.title}</span><span className="font-heading text-caption font-semibold text-white/65">{card.value}</span></button>; })}</div>
       </div>
 
       <div role="group" aria-label="可拖动和滚轮控制的实例指标卡片组" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onWheel={onWheel} className={cn("relative min-w-0 overflow-hidden border-b border-white/[0.08] overscroll-contain lg:border-b-0", dragging ? "cursor-grabbing" : "cursor-grab")} style={{ perspective: "1100px", touchAction: "pan-y" }}>
@@ -185,10 +178,8 @@ export function InstanceResourceDeck({ cards }: { cards: InstanceMetricCard[] })
       </div>
 
       <aside aria-live="polite" className="relative z-10 m-3 rounded-[18px] border border-white/[0.11] bg-[linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.018))] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,.11),0_18px_45px_rgba(0,0,0,.24)] backdrop-blur-xl sm:p-6 lg:ml-0">
-        <div className="flex items-center justify-between"><span className="font-mono text-[9px] uppercase tracking-[0.16em] text-white/30">当前指标</span><span className="flex items-center gap-1.5 rounded-full border border-[#18e879]/25 bg-[#18e879]/10 px-2 py-1 text-[10px] font-medium text-[#18e879]"><span className="size-1 rounded-full bg-[#18e879]" />已选中</span></div>
-        <div className="mt-5 flex size-10 items-center justify-center rounded-full border border-[#18e879]/30 bg-[#18e879]/10 text-[#18e879]"><SelectedIcon className="size-4.5" /></div>
-        <div className="mt-4 font-mono text-[10px] uppercase tracking-[0.12em] text-white/38">{selected.kind} · {selected.subtitle}</div>
-        <h3 className="mt-1.5 font-heading text-[22px] font-semibold tracking-[-0.03em] text-white">{selected.title}</h3>
+        <div className="flex size-10 items-center justify-center rounded-full border border-[#18e879]/30 bg-[#18e879]/10 text-[#18e879]"><SelectedIcon className="size-4.5" /></div>
+        <h3 className="mt-4 font-heading text-[22px] font-semibold tracking-[-0.03em] text-white">{selected.title}</h3>
         <div className="mt-4 font-heading text-[42px] font-semibold leading-none tracking-[-0.05em] text-white">{selected.value}</div>
         <div className="mt-5 space-y-3 border-y border-white/[0.08] py-4 text-caption"><div className="flex items-center justify-between gap-3"><span className="text-white/35">当前状态</span><span className="truncate text-right text-white/75">{selected.status}</span></div><div className="flex items-center justify-between gap-3"><span className="text-white/35">关联数据</span><span className="truncate text-right text-white/75">{selected.meta}</span></div></div>
         <Link href={selected.href} className="mt-5 flex items-center justify-between rounded-xl bg-white/[0.06] px-3.5 py-3 text-caption font-medium text-white/75 transition hover:bg-[#18e879] hover:text-[#04150c]">查看{selected.title}<ArrowRight className="size-4" /></Link>

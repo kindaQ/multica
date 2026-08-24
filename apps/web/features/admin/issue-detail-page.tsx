@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { instanceIssueTasksOptions } from "@multica/core/admin";
 import { paths } from "@multica/core/paths";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@multica/ui/components/ui/table";
 import { ArrowUpRight, Wrench } from "lucide-react";
 import { AdminDimensionDetailPage } from "./dimension-detail-page";
@@ -16,7 +16,7 @@ export function AdminIssueDetailPage({ id }: { id: string }) {
   return <>
     <AdminDimensionDetailPage resource="issues" id={id} />
     <Card id="tasks" className="mt-6 scroll-mt-20 overflow-hidden border-border/80 shadow-sm">
-      <CardHeader className="border-b border-border/60 bg-muted/20"><CardTitle>Task 执行记录</CardTitle><CardDescription>每一行对应一次 Agent 调度；点击 Task 查看 Token、时长和工具调用。</CardDescription></CardHeader>
+      <CardHeader className="border-b border-border/60 bg-muted/20"><CardTitle>Task 执行记录</CardTitle></CardHeader>
       <CardContent className="overflow-x-auto px-0"><Table>
         <TableHeader><TableRow><TableHead className="px-4">Task</TableHead><TableHead>状态</TableHead><TableHead>Agent / Runtime</TableHead><TableHead>工具调用</TableHead><TableHead>Token</TableHead><TableHead>总时长</TableHead><TableHead>开始 / 完成</TableHead></TableRow></TableHeader>
         <TableBody>{query.isLoading ? <TableRow><TableCell colSpan={7} className="h-28 text-center">正在加载…</TableCell></TableRow> : (query.data?.length ?? 0) === 0 ? <TableRow><TableCell colSpan={7} className="h-28 text-center text-muted-foreground">暂无 Task</TableCell></TableRow> : query.data?.map(task => <TableRow key={task.id}>
