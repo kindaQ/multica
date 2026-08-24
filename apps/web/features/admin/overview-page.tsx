@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@mult
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@multica/ui/components/ui/chart";
 import { Activity, AlertTriangle, ArrowUpRight, Bot, Boxes, CheckCircle2, ClipboardList, Coins, Gauge, ListChecks, Users, Workflow, Wrench, type LucideIcon } from "lucide-react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { InstanceResourceDeck, type InstanceResourceCard } from "./instance-resource-deck";
 import { AdminPageHeader } from "./page-header";
 
 const compact = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 });
@@ -20,13 +21,10 @@ export function AdminOverviewPage() {
   const c = data?.counts;
   const tools = data?.tool_analytics;
   const linkedStats: Array<[string, number, LucideIcon, string, string]> = [
-    ["账号", c?.user_count ?? 0, Users, paths.admin.users(), "全实例账号"],
-    ["Workspace", c?.workspace_count ?? 0, Boxes, paths.admin.workspaces(), "已创建空间"],
-    ["Issue", c?.issue_count ?? 0, ClipboardList, paths.admin.issues(), "累计议题"],
-    ["Agent", c?.agent_count ?? 0, Bot, paths.admin.agents(), "可执行智能体"],
-    ["Runtime", c?.runtime_count ?? 0, Workflow, paths.admin.runtimes(), "运行环境"],
-    ["历史任务", c?.task_count ?? 0, Activity, paths.admin.issues(), "执行记录"],
-    ["累计 Token", c?.token_count ?? 0, Coins, paths.admin.issues(), "资源消耗"],
+    ["正在执行", c?.running_task_count ?? 0, Activity, `${paths.admin.issues()}?task_status=running`, "当前 Task"],
+    ["已完成 Task", c?.completed_task_count ?? 0, CheckCircle2, `${paths.admin.issues()}?task_status=completed`, "累计完成"],
+    ["失败 Task", c?.failed_task_count ?? 0, AlertTriangle, `${paths.admin.issues()}?task_status=failed`, "需要关注"],
+    ["工具调用", tools?.summary.call_count ?? 0, Wrench, paths.admin.issues(), "执行记录"],
   ];
   const runningIssuesHref = `${paths.admin.issues()}?task_status=running`;
   const statusRows: Array<[string, number, string, LucideIcon]> = [
@@ -37,25 +35,35 @@ export function AdminOverviewPage() {
     ["失败 Task", c?.failed_task_count ?? 0, `${paths.admin.issues()}?task_status=failed`, AlertTriangle],
     ["累计 Token", c?.token_count ?? 0, paths.admin.issues(), Coins],
   ];
+  const resourceCards: InstanceResourceCard[] = [
+    { id: "agents", kind: "AGENT", title: "Agent 集群", subtitle: "可执行智能体", value: compact.format(c?.agent_count ?? 0), status: `${c?.running_agent_count ?? 0} 个运行中`, meta: `${c?.running_task_count ?? 0} 个 Task`, href: paths.admin.agents(), icon: Bot, accent: "bg-amber-400" },
+    { id: "runtimes", kind: "RUNTIME", title: "Runtime 节点", subtitle: "实例运行环境", value: compact.format(c?.runtime_count ?? 0), status: "在线状态", meta: `${c?.running_task_count ?? 0} 个运行中`, href: paths.admin.runtimes(), icon: Workflow, accent: "bg-sky-400" },
+    { id: "issues", kind: "ISSUE", title: "Issue 系统", subtitle: "全实例议题", value: compact.format(c?.issue_count ?? 0), status: `${c?.running_issue_count ?? 0} 个进行中`, meta: `${c?.task_count ?? 0} 个 Task`, href: paths.admin.issues(), icon: ClipboardList, accent: "bg-violet-400" },
+    { id: "workspaces", kind: "WORKSPACE", title: "Workspace 集群", subtitle: "团队工作空间", value: compact.format(c?.workspace_count ?? 0), status: "资源总览", meta: `${c?.user_count ?? 0} 个账号`, href: paths.admin.workspaces(), icon: Boxes, accent: "bg-cyan-400" },
+    { id: "users", kind: "ACCOUNT", title: "账号目录", subtitle: "实例内全部账号", value: compact.format(c?.user_count ?? 0), status: "访问管理", meta: `${c?.workspace_count ?? 0} 个 Workspace`, href: paths.admin.users(), icon: Users, accent: "bg-rose-400" },
+    { id: "tasks", kind: "TASK", title: "Task 记录", subtitle: "Agent 执行记录", value: compact.format(c?.task_count ?? 0), status: `${c?.completed_task_count ?? 0} 个已完成`, meta: `${c?.failed_task_count ?? 0} 个失败`, href: paths.admin.issues(), icon: Activity, accent: "bg-orange-400" },
+  ];
 
   return <>
     <AdminPageHeader
       title="实例总览"
       description="查看整个 Multica 实例的规模、执行情况和最近 30 天趋势。"
-      action={<Link href={paths.admin.issues()}><Button size="sm" className="gap-1.5"><ClipboardList className="size-3.5" />查看全部 Issue<ArrowUpRight className="size-3.5" /></Button></Link>}
+      action={<Link href={paths.admin.issues()}><Button variant="outline" size="sm" className="gap-1.5 border-white/15 bg-white/5 text-white hover:bg-white/10 hover:text-white"><ClipboardList className="size-3.5" />查看全部 Issue<ArrowUpRight className="size-3.5" /></Button></Link>}
     />
 
-    <section aria-label="实例资源概览" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section aria-label="实例运行概览" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {linkedStats.map(([label, value, Icon, href, caption], index) => <Link key={label} href={href} className="group rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <Card className={`h-full overflow-hidden border-border/80 shadow-sm transition-all group-hover:-translate-y-0.5 group-hover:shadow-md ${index === 0 ? "border-l-4 border-l-brand" : ""}`}>
+        <Card className={`h-full overflow-hidden border-white/10 bg-[#111714] shadow-sm transition-all group-hover:-translate-y-0.5 group-hover:shadow-md ${index === 0 ? "border-l-4 border-l-success" : ""}`}>
           <CardContent className="relative flex min-h-[132px] flex-col justify-between p-4 sm:p-5">
-            <div className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-xl bg-brand/10 text-brand"><Icon className="size-4" /></div>
-            <div><div className="text-caption text-muted-foreground">{label}</div><div className="mt-2 font-heading text-display-sm font-semibold tracking-tight">{isLoading ? "—" : compact.format(value)}</div></div>
-            <div className="flex items-center gap-1.5 text-micro text-muted-foreground"><span>{caption}</span><ArrowUpRight className="size-3 transition-transform group-hover:translate-x-0.5" /></div>
+            <div className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-xl bg-success/10 text-success"><Icon className="size-4" /></div>
+            <div><div className="text-caption text-white/45">{label}</div><div className="mt-2 font-heading text-display-sm font-semibold tracking-tight text-white">{isLoading ? "—" : compact.format(value)}</div></div>
+            <div className="flex items-center gap-1.5 text-micro text-white/40"><span>{caption}</span><ArrowUpRight className="size-3 transition-transform group-hover:translate-x-0.5" /></div>
           </CardContent>
         </Card>
       </Link>)}
     </section>
+
+    <div className="mt-6"><InstanceResourceDeck cards={resourceCards} /></div>
 
     <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.85fr)]">
       <Card className="overflow-hidden border-border/80 shadow-sm">
