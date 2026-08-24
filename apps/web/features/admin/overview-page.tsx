@@ -8,9 +8,9 @@ import { paths } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@multica/ui/components/ui/chart";
-import { Activity, AlertTriangle, ArrowUpRight, Bot, CheckCircle2, ClipboardList, Coins, Gauge, ListChecks, Wrench, type LucideIcon } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUpRight, Bot, Boxes, CheckCircle2, ClipboardList, Coins, Gauge, ListChecks, Users, Workflow, Wrench, type LucideIcon } from "lucide-react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
-import { InstanceResourceDeck } from "./instance-resource-deck";
+import { InstanceResourceDeck, type InstanceMetricCard } from "./instance-resource-deck";
 import { AdminPageHeader } from "./page-header";
 
 const compact = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 });
@@ -37,6 +37,15 @@ export function AdminOverviewPage() {
     ["失败 Task", c?.failed_task_count ?? 0, `${paths.admin.issues()}?task_status=failed`, AlertTriangle],
     ["累计 Token", c?.token_count ?? 0, paths.admin.issues(), Coins],
   ];
+  const metricCards: InstanceMetricCard[] = [
+    { id: "users", kind: "ACCOUNT", title: "账号数量", subtitle: "实例内全部账号", value: compact.format(c?.user_count ?? 0), status: "账号总量", meta: `${compact.format(c?.workspace_count ?? 0)} 个 Workspace`, href: paths.admin.users(), icon: Users, accent: "bg-rose-400" },
+    { id: "workspaces", kind: "WORKSPACE", title: "Workspace 数量", subtitle: "团队工作空间", value: compact.format(c?.workspace_count ?? 0), status: "团队空间", meta: `${compact.format(c?.user_count ?? 0)} 个账号`, href: paths.admin.workspaces(), icon: Boxes, accent: "bg-cyan-400" },
+    { id: "issues", kind: "ISSUE", title: "Issue 数量", subtitle: "全实例议题", value: compact.format(c?.issue_count ?? 0), status: `${compact.format(c?.running_issue_count ?? 0)} 个运行中`, meta: `${compact.format(c?.task_count ?? 0)} 个 Task`, href: paths.admin.issues(), icon: ClipboardList, accent: "bg-violet-400" },
+    { id: "agents", kind: "AGENT", title: "Agent 数量", subtitle: "可执行智能体", value: compact.format(c?.agent_count ?? 0), status: `${compact.format(c?.running_agent_count ?? 0)} 个运行中`, meta: `${compact.format(c?.runtime_count ?? 0)} 个 Runtime`, href: paths.admin.agents(), icon: Bot, accent: "bg-amber-400" },
+    { id: "runtimes", kind: "RUNTIME", title: "Runtime 数量", subtitle: "实例运行环境", value: compact.format(c?.runtime_count ?? 0), status: "运行环境", meta: `${compact.format(c?.agent_count ?? 0)} 个 Agent`, href: paths.admin.runtimes(), icon: Workflow, accent: "bg-sky-400" },
+    { id: "tasks", kind: "TASK", title: "Task 数量", subtitle: "全部执行记录", value: compact.format(c?.task_count ?? 0), status: `${compact.format(c?.running_task_count ?? 0)} 个运行中`, meta: `${compact.format(c?.completed_task_count ?? 0)} 个已完成`, href: paths.admin.issues(), icon: Activity, accent: "bg-orange-400" },
+    { id: "tokens", kind: "TOKEN", title: "Token 用量", subtitle: "实例累计消耗", value: compact.format(c?.token_count ?? 0), status: "累计消耗", meta: `${compact.format(tools?.summary.call_count ?? 0)} 次工具调用`, href: paths.admin.issues(), icon: Coins, accent: "bg-emerald-400" },
+  ];
 
   return <>
     <AdminPageHeader
@@ -57,7 +66,7 @@ export function AdminOverviewPage() {
       </Link>)}
     </section>
 
-    <div className="mt-6"><InstanceResourceDeck tasks={data?.recent_tasks ?? []} /></div>
+    <div className="mt-6"><InstanceResourceDeck cards={metricCards} /></div>
 
     <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.85fr)]">
       <Card className={`overflow-hidden ${glassPanelClass}`}>

@@ -27,32 +27,6 @@ export interface InstanceOverview {
   trend: InstanceTaskTrendPoint[];
   issue_trend: InstanceIssueTrendPoint[];
   tool_analytics: InstanceToolAnalytics;
-  recent_tasks: InstanceRecentTask[];
-}
-
-export interface InstanceRecentTask {
-  id: string;
-  issue_id: string;
-  issue_number: number;
-  issue_key: string;
-  issue_title: string;
-  issue_status: string;
-  workspace_id: string;
-  workspace_name: string;
-  workspace_slug: string;
-  status: string;
-  created_at: string;
-  started_at: string | null;
-  completed_at: string | null;
-  duration_ms: number;
-  agent_id: string;
-  agent_name: string;
-  runtime_id: string;
-  runtime_name: string;
-  token_count: number;
-  tool_call_count: number;
-  error: string;
-  failure_reason: string;
 }
 
 export interface InstanceIssueTrendPoint { day: string; created_count: number; completed_count: number; }
