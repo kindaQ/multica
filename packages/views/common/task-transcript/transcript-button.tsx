@@ -44,7 +44,7 @@ interface TranscriptButtonProps {
    * surface autopilot webhook payloads inline with the run history.
    */
   headerSlot?: React.ReactNode;
-  /** Compact metadata rendered in the transcript toolbar's summary area. */
+  /** Compact metadata rendered after the task trigger in the title row. */
   summarySlot?: React.ReactNode;
 }
 

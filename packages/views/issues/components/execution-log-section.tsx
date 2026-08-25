@@ -528,17 +528,15 @@ function TaskTokenSummary({ usage }: { usage?: IssueTaskUsage }) {
   const { t } = useT("issues");
   if (!usage || usage.total_tokens === 0) return null;
   const rows = [
-    [t(($) => $.execution_log.task_tokens, { value: formatTaskTokenCount(usage.total_tokens) }), null],
     [t(($) => $.execution_log.task_token_input), usage.input_tokens],
     [t(($) => $.execution_log.task_token_output), usage.output_tokens],
     [t(($) => $.execution_log.task_token_cache_read), usage.cache_read_tokens],
-    [t(($) => $.execution_log.task_token_cache_write), usage.cache_write_tokens],
   ] as const;
   return (
     <span className="flex min-w-0 items-center gap-2 overflow-hidden">
       {rows.map(([label, value]) => (
         <span key={label} className="shrink-0">
-          {label}{value === null ? "" : ` ${formatTaskTokenCount(value)}`}
+          {label} {formatTaskTokenCount(value)}
         </span>
       ))}
     </span>

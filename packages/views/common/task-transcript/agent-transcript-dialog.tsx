@@ -85,7 +85,7 @@ interface AgentTranscriptDialogProps {
    * The dialog stays generic — slot content is the caller's concern.
    */
   headerSlot?: React.ReactNode;
-  /** Compact metadata rendered in the toolbar's left summary area. */
+  /** Compact metadata rendered after the task trigger in the title row. */
   summarySlot?: React.ReactNode;
 }
 
@@ -670,6 +670,12 @@ export function AgentTranscriptDialog({
                 </>
               )}
               <span className="shrink-0">{triggerLabel}</span>
+              {summarySlot && (
+                <>
+                  <FactDot />
+                  <div className="min-w-0 overflow-hidden">{summarySlot}</div>
+                </>
+              )}
             </div>
 
             <div className="flex shrink-0 items-center gap-0.5">
@@ -764,11 +770,6 @@ export function AgentTranscriptDialog({
                 : t(($) => $.transcript.events, { count: items.length })}
             </span>
           </div>
-          {summarySlot && (
-            <div className="flex shrink-0 items-center text-caption text-muted-foreground">
-              {summarySlot}
-            </div>
-          )}
           <div className="flex shrink-0 items-center gap-1">
             {items.length > 0 && (
               <DropdownMenu>
