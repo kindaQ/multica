@@ -5,8 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Ban, CheckCircle2, ChevronRight, Loader2, RotateCcw, Square, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { api, dispatchReasonCode } from "@multica/core/api";
-import { issueKeys } from "@multica/core/issues/queries";
-import type { AgentTask } from "@multica/core/types";
+import { issueKeys, issueTaskUsageOptions } from "@multica/core/issues/queries";
+import type { AgentTask, IssueTaskUsage } from "@multica/core/types";
 import { useTimeAgo } from "../../i18n";
 import {
   Tooltip,
@@ -73,6 +73,11 @@ export function ExecutionLogSection({ issueId }: ExecutionLogSectionProps) {
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
+  const { data: taskUsage = [] } = useQuery(issueTaskUsageOptions(issueId));
+  const taskUsageByID = useMemo(
+    () => new Map(taskUsage.map((usage) => [usage.task_id, usage])),
+    [taskUsage],
+  );
 
   const activeTasks = useMemo(
     () =>
@@ -135,7 +140,7 @@ export function ExecutionLogSection({ issueId }: ExecutionLogSectionProps) {
       {open && (
         <div className="space-y-0.5 pl-2">
           {activeTasks.map((task) => (
-            <ActiveTaskRow key={task.id} task={task} issueId={issueId} />
+            <ActiveTaskRow key={task.id} task={task} issueId={issueId} usage={taskUsageByID.get(task.id)} />
           ))}
 
           {pastTasks.length > 0 && (
@@ -160,7 +165,7 @@ export function ExecutionLogSection({ issueId }: ExecutionLogSectionProps) {
               {showPast && (
                 <div className="mt-0.5 space-y-0.5">
                   {pastTasks.map((task) => (
-                    <PastRow key={task.id} task={task} issueId={issueId} />
+                    <PastRow key={task.id} task={task} issueId={issueId} usage={taskUsageByID.get(task.id)} />
                   ))}
                 </div>
               )}
@@ -254,10 +259,12 @@ function useStatusLabel(status: AgentTask["status"]): string {
 export function ActiveTaskRow({
   task,
   issueId,
+  usage,
   onTranscriptOpenChange,
 }: {
   task: AgentTask;
   issueId: string;
+  usage?: IssueTaskUsage;
   onTranscriptOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useT("issues");
@@ -308,6 +315,7 @@ export function ActiveTaskRow({
     <RowShell task={task}>
       <TriggerText text={trigger} />
       <TaskCommentCoverage task={task} />
+      <TaskTokenUsage usage={usage} />
       <RowStatus title={label}>
         {task.status === "running" ? (
           <>
@@ -365,7 +373,7 @@ export function ActiveTaskRow({
 
 // ─── Past row ──────────────────────────────────────────────────────────────
 
-function PastRow({ task, issueId }: { task: AgentTask; issueId: string }) {
+function PastRow({ task, issueId, usage }: { task: AgentTask; issueId: string; usage?: IssueTaskUsage }) {
   const { t } = useT("issues");
   const timeAgo = useTimeAgo();
   const [retrying, setRetrying] = useState(false);
@@ -410,6 +418,7 @@ function PastRow({ task, issueId }: { task: AgentTask; issueId: string }) {
     <RowShell task={task}>
       <TriggerText text={trigger} />
       <TaskCommentCoverage task={task} />
+      <TaskTokenUsage usage={usage} />
       <RowStatus title={failureLabel ?? label}>
         <TaskStatusIcon status={task.status} />
         <span className="sr-only">{failureLabel ?? label}</span>
@@ -472,6 +481,22 @@ function RowShell({
 
 function TriggerText({ text }: { text: string }) {
   return <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{text}</span>;
+}
+
+function formatTaskTokenCount(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
+  return String(value);
+}
+
+function TaskTokenUsage({ usage }: { usage?: IssueTaskUsage }) {
+  const { t } = useT("issues");
+  if (!usage || usage.total_tokens === 0) return null;
+  return <span
+    className="shrink-0 whitespace-nowrap rounded bg-muted/60 px-1.5 py-0.5 font-mono text-micro tabular-nums text-muted-foreground"
+  >
+    {t(($) => $.execution_log.task_tokens, { value: formatTaskTokenCount(usage.total_tokens) })}
+  </span>;
 }
 
 function supportsCommentCoverage(status: AgentTask["status"]): boolean {

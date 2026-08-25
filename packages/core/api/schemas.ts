@@ -1198,6 +1198,18 @@ export const AgentTaskSchema = z.object({
 
 export const AgentTaskListSchema = z.array(AgentTaskSchema);
 
+export const IssueTaskUsageListSchema = z.object({
+  tasks: z.array(z.object({
+    task_id: z.string(),
+    input_tokens: z.number().default(0),
+    output_tokens: z.number().default(0),
+    cache_read_tokens: z.number().default(0),
+    cache_write_tokens: z.number().default(0),
+    total_tokens: z.number().default(0),
+    cost_usd_ticks: z.number().default(0),
+  })).default([]),
+});
+
 // Task cancellation (`POST /api/tasks/:id/cancel`) is consumed directly by
 // chat recovery. Its optional message payload must be well-formed before the
 // UI deletes a message from cache or restores text into the input.

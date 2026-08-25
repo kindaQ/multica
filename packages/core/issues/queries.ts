@@ -157,6 +157,7 @@ export const issueKeys = {
     [...issueKeys.subscribersAll(), issueId] as const,
   usageAll: () => ["issues", "usage"] as const,
   usage: (issueId: string) => [...issueKeys.usageAll(), issueId] as const,
+  taskUsage: (issueId: string) => [...issueKeys.usage(issueId), "tasks"] as const,
   attachmentsAll: () => ["issues", "attachments"] as const,
   /** Issue-level attachments — used by the description editor so its
    *  inline file-card / image NodeViews can re-sign download URLs at
@@ -893,6 +894,15 @@ export function issueUsageOptions(issueId: string) {
   return queryOptions({
     queryKey: issueKeys.usage(issueId),
     queryFn: () => api.getIssueUsage(issueId),
+  });
+}
+
+export function issueTaskUsageOptions(issueId: string) {
+  return queryOptions({
+    queryKey: issueKeys.taskUsage(issueId),
+    queryFn: () => api.listIssueTaskUsage(issueId),
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   });
 }
 

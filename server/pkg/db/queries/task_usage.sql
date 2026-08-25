@@ -38,6 +38,21 @@ FROM task_usage tu
 JOIN agent_task_queue atq ON atq.id = tu.task_id
 WHERE atq.issue_id = $1;
 
+-- name: ListIssueTaskUsage :many
+SELECT
+    atq.id AS task_id,
+    COALESCE(SUM(tu.input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(SUM(tu.output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(SUM(tu.cache_read_tokens), 0)::bigint AS cache_read_tokens,
+    COALESCE(SUM(tu.cache_write_tokens), 0)::bigint AS cache_write_tokens,
+    COALESCE(SUM(tu.input_tokens + tu.output_tokens + tu.cache_read_tokens + tu.cache_write_tokens), 0)::bigint AS total_tokens,
+    COALESCE(SUM(tu.cost_usd_ticks), 0)::bigint AS cost_usd_ticks
+FROM agent_task_queue atq
+LEFT JOIN task_usage tu ON tu.task_id = atq.id
+WHERE atq.issue_id = $1
+GROUP BY atq.id, atq.created_at
+ORDER BY atq.created_at DESC;
+
 -- name: ListDashboardUsageDaily :many
 -- Daily per-(date, provider, model) token aggregates for the workspace, served
 -- from the UTC-bucketed `task_usage_hourly` table and

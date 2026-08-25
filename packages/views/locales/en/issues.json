@@ -505,6 +505,7 @@
     "trigger_handoff_prefix": "Handoff: ",
     "included_comments_one": "Includes {{count}} comment",
     "included_comments_other": "Includes {{count}} comments",
+    "task_tokens": "{{value}} Token",
     "status_queued": "Queued",
     "status_dispatched": "Starting",
     "status_waiting_local_directory": "Waiting for local directory",

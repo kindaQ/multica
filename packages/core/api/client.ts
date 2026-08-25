@@ -66,6 +66,7 @@ import type {
   CreatePersonalAccessTokenResponse,
   RuntimeUsage,
   IssueUsageSummary,
+  IssueTaskUsage,
   RuntimeHourlyActivity,
   RuntimeUsageByAgent,
   RuntimeUsageByHour,
@@ -211,6 +212,7 @@ import { getCurrentSlug } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
 import {
   AgentTaskListSchema,
+  IssueTaskUsageListSchema,
   AgentTemplateSchema,
   AgentTemplateSummaryListSchema,
   AttachmentResponseSchema,
@@ -2040,6 +2042,13 @@ export class ApiClient {
 
   async getIssueUsage(issueId: string): Promise<IssueUsageSummary> {
     return this.fetch(`/api/issues/${issueId}/usage`);
+  }
+
+  async listIssueTaskUsage(issueId: string): Promise<IssueTaskUsage[]> {
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/task-usage`);
+    return parseWithFallback(raw, IssueTaskUsageListSchema, { tasks: [] }, {
+      endpoint: "GET /api/issues/:id/task-usage",
+    }).tasks;
   }
 
   async cancelTask(issueId: string, taskId: string): Promise<AgentTask> {

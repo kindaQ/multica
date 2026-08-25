@@ -700,6 +700,31 @@ describe("ApiClient", () => {
     ]);
   });
 
+  it("lists per-task token usage for an issue", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({
+        tasks: [{
+          task_id: "task-1",
+          input_tokens: 120,
+          output_tokens: 30,
+          cache_read_tokens: 10,
+          cache_write_tokens: 5,
+          total_tokens: 165,
+          cost_usd_ticks: 42,
+        }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const usage = await new ApiClient("https://api.example.test").listIssueTaskUsage("issue-1");
+
+    expect(usage).toEqual([expect.objectContaining({ task_id: "task-1", total_tokens: 165 })]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.example.test/api/issues/issue-1/task-usage",
+      expect.any(Object),
+    );
+  });
+
   it("uses the expected HTTP contract for autopilot endpoints", async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(
       new Response(JSON.stringify({ autopilots: [], runs: [], total: 0 }), {

@@ -1742,6 +1742,25 @@ func TestGetIssueUsage_CrossWorkspace_Returns404(t *testing.T) {
 	}
 }
 
+// TestListIssueTaskUsage_CrossWorkspace_Returns404 verifies that per-task token
+// usage cannot be enumerated across workspaces via a bare issue UUID.
+func TestListIssueTaskUsage_CrossWorkspace_Returns404(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+
+	foreignIssueID, _ := setupForeignWorkspaceFixture(t)
+
+	w := httptest.NewRecorder()
+	req := newRequest("GET", "/api/issues/"+foreignIssueID+"/task-usage", nil)
+	req = withURLParam(req, "id", foreignIssueID)
+
+	testHandler.ListIssueTaskUsage(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("ListIssueTaskUsage with cross-workspace issueId: expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestGetDaemonWorkspaceRepos_WithDaemonToken(t *testing.T) {
 	if testHandler == nil {
 		t.Skip("database not available")

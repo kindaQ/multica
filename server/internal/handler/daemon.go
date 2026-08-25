@@ -4007,6 +4007,36 @@ func (h *Handler) GetIssueUsage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// ListIssueTaskUsage returns token usage aggregated per task for an issue.
+func (h *Handler) ListIssueTaskUsage(w http.ResponseWriter, r *http.Request) {
+	issueID := chi.URLParam(r, "id")
+	issue, ok := h.loadIssueForUser(w, r, issueID)
+	if !ok {
+		return
+	}
+
+	rows, err := h.Queries.ListIssueTaskUsage(r.Context(), issue.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list issue task usage")
+		return
+	}
+
+	tasks := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		tasks = append(tasks, map[string]any{
+			"task_id":            uuidToString(row.TaskID),
+			"input_tokens":       row.InputTokens,
+			"output_tokens":      row.OutputTokens,
+			"cache_read_tokens":  row.CacheReadTokens,
+			"cache_write_tokens": row.CacheWriteTokens,
+			"total_tokens":       row.TotalTokens,
+			"cost_usd_ticks":     row.CostUsdTicks,
+		})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
+}
+
 const (
 	maxIssueGCBatchSize      = 500
 	maxIssueGCBatchBodyBytes = 64 << 10

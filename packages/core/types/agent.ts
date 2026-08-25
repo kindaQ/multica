@@ -862,6 +862,16 @@ export interface IssueUsageSummary {
   task_count: number;
 }
 
+export interface IssueTaskUsage {
+  task_id: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  total_tokens: number;
+  cost_usd_ticks: number;
+}
+
 // `cost_usd_ticks` + `uncosted_*`: the cost split every usage row carries.
 // All five are optional: a backend older than the split sends none of them,
 // and `undefined` has to stay distinguishable from a real 0 (see below).

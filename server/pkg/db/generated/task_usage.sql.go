@@ -59,6 +59,60 @@ func (q *Queries) GetIssueUsageSummary(ctx context.Context, issueID pgtype.UUID)
 	return i, err
 }
 
+const listIssueTaskUsage = `-- name: ListIssueTaskUsage :many
+SELECT
+    atq.id AS task_id,
+    COALESCE(SUM(tu.input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(SUM(tu.output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(SUM(tu.cache_read_tokens), 0)::bigint AS cache_read_tokens,
+    COALESCE(SUM(tu.cache_write_tokens), 0)::bigint AS cache_write_tokens,
+    COALESCE(SUM(tu.input_tokens + tu.output_tokens + tu.cache_read_tokens + tu.cache_write_tokens), 0)::bigint AS total_tokens,
+    COALESCE(SUM(tu.cost_usd_ticks), 0)::bigint AS cost_usd_ticks
+FROM agent_task_queue atq
+LEFT JOIN task_usage tu ON tu.task_id = atq.id
+WHERE atq.issue_id = $1
+GROUP BY atq.id, atq.created_at
+ORDER BY atq.created_at DESC
+`
+
+type ListIssueTaskUsageRow struct {
+	TaskID           pgtype.UUID `json:"task_id"`
+	InputTokens      int64       `json:"input_tokens"`
+	OutputTokens     int64       `json:"output_tokens"`
+	CacheReadTokens  int64       `json:"cache_read_tokens"`
+	CacheWriteTokens int64       `json:"cache_write_tokens"`
+	TotalTokens      int64       `json:"total_tokens"`
+	CostUsdTicks     int64       `json:"cost_usd_ticks"`
+}
+
+func (q *Queries) ListIssueTaskUsage(ctx context.Context, issueID pgtype.UUID) ([]ListIssueTaskUsageRow, error) {
+	rows, err := q.db.Query(ctx, listIssueTaskUsage, issueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIssueTaskUsageRow{}
+	for rows.Next() {
+		var i ListIssueTaskUsageRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.TotalTokens,
+			&i.CostUsdTicks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getTaskUsage = `-- name: GetTaskUsage :many
 SELECT id, task_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, created_at, updated_at, cost_usd_ticks FROM task_usage
 WHERE task_id = $1
