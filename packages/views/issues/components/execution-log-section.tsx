@@ -314,49 +314,52 @@ export function ActiveTaskRow({
   return (
     <RowShell task={task}>
       <TriggerText text={trigger} />
-      <TaskCommentCoverage task={task} />
-      <TaskTokenUsage usage={usage} />
-      <RowStatus title={label}>
-        {task.status === "running" ? (
-          <>
-            <span className="text-info tabular-nums">{elapsed}</span>
-            <span className="sr-only">{label}</span>
-          </>
-        ) : (
-          <span className={`${tone} min-w-0 truncate`}>{label}</span>
-        )}
-      </RowStatus>
-      <RowActions>
-        {showTranscript && (
-          <TranscriptButton
-            task={task}
-            agentName=""
-            isLive={task.status === "running"}
-            title={t(($) => $.execution_log.transcript_tooltip)}
-            onOpenChange={onTranscriptOpenChange}
-          />
-        )}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                onClick={requestCancel}
-                disabled={cancelling}
-                aria-label={t(($) => $.execution_log.cancel_task_aria)}
-              />
-            }
-            className="flex items-center justify-center rounded p-1 text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {cancelling ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Square className="h-3.5 w-3.5" />
-            )}
-          </TooltipTrigger>
-          <TooltipContent>{t(($) => $.execution_log.cancel_task_tooltip)}</TooltipContent>
-        </Tooltip>
-      </RowActions>
+      <RowTrailing>
+        <TaskTokenUsage usage={usage} />
+        <TaskCommentCoverage task={task} />
+        <RowStatus title={label}>
+          {task.status === "running" ? (
+            <>
+              <span className="text-info tabular-nums">{elapsed}</span>
+              <span className="sr-only">{label}</span>
+            </>
+          ) : (
+            <span className={`${tone} min-w-0 truncate`}>{label}</span>
+          )}
+        </RowStatus>
+        <RowActions>
+          {showTranscript && (
+            <TranscriptButton
+              task={task}
+              agentName=""
+              isLive={task.status === "running"}
+              title={t(($) => $.execution_log.transcript_tooltip)}
+              onOpenChange={onTranscriptOpenChange}
+              summarySlot={usage?.total_tokens ? <TaskTokenSummary usage={usage} /> : undefined}
+            />
+          )}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={requestCancel}
+                  disabled={cancelling}
+                  aria-label={t(($) => $.execution_log.cancel_task_aria)}
+                />
+              }
+              className="flex items-center justify-center rounded p-1 text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {cancelling ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Square className="h-3.5 w-3.5" />
+              )}
+            </TooltipTrigger>
+            <TooltipContent>{t(($) => $.execution_log.cancel_task_tooltip)}</TooltipContent>
+          </Tooltip>
+        </RowActions>
+      </RowTrailing>
       <TerminateTaskConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
@@ -417,38 +420,45 @@ function PastRow({ task, issueId, usage }: { task: AgentTask; issueId: string; u
   return (
     <RowShell task={task}>
       <TriggerText text={trigger} />
-      <TaskCommentCoverage task={task} />
-      <TaskTokenUsage usage={usage} />
-      <RowStatus title={failureLabel ?? label}>
-        <TaskStatusIcon status={task.status} />
-        <span className="sr-only">{failureLabel ?? label}</span>
-        <span className="text-muted-foreground">{time}</span>
-      </RowStatus>
-      <RowActions>
-        <TranscriptButton task={task} agentName="" title={t(($) => $.execution_log.transcript_tooltip)} />
-        {canRetry && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  onClick={handleRetry}
-                  disabled={retrying}
-                  aria-label={t(($) => $.execution_log.retry_task_aria)}
-                />
-              }
-              className="flex items-center justify-center rounded p-1 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {retrying ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RotateCcw className="h-3.5 w-3.5" />
-              )}
-            </TooltipTrigger>
-            <TooltipContent>{t(($) => $.execution_log.retry_task_tooltip)}</TooltipContent>
-          </Tooltip>
-        )}
-      </RowActions>
+      <RowTrailing>
+        <TaskTokenUsage usage={usage} />
+        <TaskCommentCoverage task={task} />
+        <RowStatus title={failureLabel ?? label}>
+          <TaskStatusIcon status={task.status} />
+          <span className="sr-only">{failureLabel ?? label}</span>
+          <span className="text-muted-foreground">{time}</span>
+        </RowStatus>
+        <RowActions>
+          <TranscriptButton
+            task={task}
+            agentName=""
+            title={t(($) => $.execution_log.transcript_tooltip)}
+            summarySlot={usage?.total_tokens ? <TaskTokenSummary usage={usage} /> : undefined}
+          />
+          {canRetry && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    disabled={retrying}
+                    aria-label={t(($) => $.execution_log.retry_task_aria)}
+                  />
+                }
+                className="flex items-center justify-center rounded p-1 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {retrying ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RotateCcw className="h-3.5 w-3.5" />
+                )}
+              </TooltipTrigger>
+              <TooltipContent>{t(($) => $.execution_log.retry_task_tooltip)}</TooltipContent>
+            </Tooltip>
+          )}
+        </RowActions>
+      </RowTrailing>
     </RowShell>
   );
 }
@@ -483,9 +493,13 @@ function TriggerText({ text }: { text: string }) {
   return <span title={text} className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{text}</span>;
 }
 
+function RowTrailing({ children }: { children: React.ReactNode }) {
+  return <div className="flex shrink-0 items-center gap-2">{children}</div>;
+}
+
 function formatTaskTokenCount(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
   return String(value);
 }
 
@@ -505,9 +519,30 @@ function TaskTokenUsage({ usage }: { usage?: IssueTaskUsage }) {
       {t(($) => $.execution_log.task_tokens, { value: formatTaskTokenCount(usage.total_tokens) })}
     </TooltipTrigger>
     <TooltipContent className="w-48 p-2.5">
-      <div className="space-y-1.5">{rows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-4 text-caption"><span className="text-muted-foreground">{label}</span><span className="font-mono tabular-nums">{value.toLocaleString("en-US")}</span></div>)}</div>
+      <div className="space-y-1.5">{rows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-4 text-caption"><span className="text-muted-foreground">{label}</span><span className="font-mono tabular-nums">{formatTaskTokenCount(value)}</span></div>)}</div>
     </TooltipContent>
   </Tooltip>;
+}
+
+function TaskTokenSummary({ usage }: { usage?: IssueTaskUsage }) {
+  const { t } = useT("issues");
+  if (!usage || usage.total_tokens === 0) return null;
+  const rows = [
+    [t(($) => $.execution_log.task_tokens, { value: formatTaskTokenCount(usage.total_tokens) }), null],
+    [t(($) => $.execution_log.task_token_input), usage.input_tokens],
+    [t(($) => $.execution_log.task_token_output), usage.output_tokens],
+    [t(($) => $.execution_log.task_token_cache_read), usage.cache_read_tokens],
+    [t(($) => $.execution_log.task_token_cache_write), usage.cache_write_tokens],
+  ] as const;
+  return (
+    <span className="flex min-w-0 items-center gap-2 overflow-hidden">
+      {rows.map(([label, value]) => (
+        <span key={label} className="shrink-0">
+          {label}{value === null ? "" : ` ${formatTaskTokenCount(value)}`}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function supportsCommentCoverage(status: AgentTask["status"]): boolean {

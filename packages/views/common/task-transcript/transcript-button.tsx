@@ -44,6 +44,8 @@ interface TranscriptButtonProps {
    * surface autopilot webhook payloads inline with the run history.
    */
   headerSlot?: React.ReactNode;
+  /** Compact metadata rendered in the transcript toolbar's summary area. */
+  summarySlot?: React.ReactNode;
 }
 
 /**
@@ -71,6 +73,7 @@ export function TranscriptButton({
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   headerSlot,
+  summarySlot,
 }: TranscriptButtonProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -177,6 +180,7 @@ export function TranscriptButton({
             isLive={isLive}
             onOpenChange={setOpen}
             headerSlot={headerSlot}
+            summarySlot={summarySlot}
           />
         ) : (
           <AgentTranscriptDialog
@@ -187,6 +191,7 @@ export function TranscriptButton({
             agentName={agentName}
             isLive={isLive}
             headerSlot={headerSlot}
+            summarySlot={summarySlot}
           />
         ))}
     </>
@@ -199,6 +204,7 @@ interface LiveTranscriptDialogProps {
   isLive: boolean;
   onOpenChange: (open: boolean) => void;
   headerSlot?: React.ReactNode;
+  summarySlot?: React.ReactNode;
 }
 
 /**
@@ -218,6 +224,7 @@ function LiveTranscriptDialog({
   isLive,
   onOpenChange,
   headerSlot,
+  summarySlot,
 }: LiveTranscriptDialogProps) {
   const queryClient = useQueryClient();
   const { data } = useQuery({
@@ -261,6 +268,7 @@ function LiveTranscriptDialog({
       agentName={agentName}
       isLive={isLive}
       headerSlot={headerSlot}
+      summarySlot={summarySlot}
     />
   );
 }

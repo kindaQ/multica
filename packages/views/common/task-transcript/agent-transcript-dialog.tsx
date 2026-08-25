@@ -85,6 +85,8 @@ interface AgentTranscriptDialogProps {
    * The dialog stays generic — slot content is the caller's concern.
    */
   headerSlot?: React.ReactNode;
+  /** Compact metadata rendered in the toolbar's left summary area. */
+  summarySlot?: React.ReactNode;
 }
 
 // ─── Color mapping for timeline segments ────────────────────────────────────
@@ -220,6 +222,7 @@ export function AgentTranscriptDialog({
   agentName,
   isLive = false,
   headerSlot,
+  summarySlot,
 }: AgentTranscriptDialogProps) {
   const { t } = useT("agents");
   const [selectedSeq, setSelectedSeq] = useState<number | null>(null);
@@ -761,6 +764,11 @@ export function AgentTranscriptDialog({
                 : t(($) => $.transcript.events, { count: items.length })}
             </span>
           </div>
+          {summarySlot && (
+            <div className="flex shrink-0 items-center text-caption text-muted-foreground">
+              {summarySlot}
+            </div>
+          )}
           <div className="flex shrink-0 items-center gap-1">
             {items.length > 0 && (
               <DropdownMenu>
