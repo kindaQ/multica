@@ -276,7 +276,12 @@ type ListInstanceAgentsRow struct {
 }
 
 func (q *Queries) ListInstanceAgents(ctx context.Context, arg ListInstanceAgentsParams) ([]ListInstanceAgentsRow, error) {
-	rows, err := q.db.Query(ctx, listInstanceAgents, arg.Search, arg.TaskStatus, arg.PageOffset, arg.PageLimit)
+	rows, err := q.db.Query(ctx, listInstanceAgents,
+		arg.Search,
+		arg.TaskStatus,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -526,23 +531,23 @@ WITH workspace_metrics AS (
     LEFT JOIN issue i ON i.workspace_id = w.id
     LEFT JOIN agent_runtime ar ON ar.workspace_id = w.id
     LEFT JOIN agent_task_queue t ON t.issue_id = i.id
-    WHERE ($1::text = '' OR w.name ILIKE '%' || $1 || '%' OR w.slug ILIKE '%' || $1 || '%')
-      AND ($2::text = '' OR EXISTS (SELECT 1 FROM member filtered_member WHERE filtered_member.workspace_id=w.id AND filtered_member.user_id=$2::uuid))
+    WHERE ($4::text = '' OR w.name ILIKE '%' || $4 || '%' OR w.slug ILIKE '%' || $4 || '%')
+      AND ($5::text = '' OR EXISTS (SELECT 1 FROM member filtered_member WHERE filtered_member.workspace_id=w.id AND filtered_member.user_id=@user_id::uuid))
     GROUP BY w.id
 )
-SELECT * FROM workspace_metrics
-ORDER BY CASE WHEN $3::text = 'issues' THEN issue_count END DESC,
-         CASE WHEN $3::text = 'tokens' THEN token_count END DESC,
+SELECT id, name, slug, issue_prefix, created_at, updated_at, owner_id, owner_name, owner_email, member_count, agent_count, issue_count, runtime_count, task_count, token_count FROM workspace_metrics
+ORDER BY CASE WHEN $1::text = 'issues' THEN issue_count END DESC,
+         CASE WHEN $1::text = 'tokens' THEN token_count END DESC,
          updated_at DESC
-LIMIT $5 OFFSET $4
+LIMIT $3 OFFSET $2
 `
 
 type ListInstanceWorkspacesParams struct {
-	Search     string `json:"search"`
-	UserID     string `json:"user_id"`
 	SortBy     string `json:"sort_by"`
 	PageOffset int32  `json:"page_offset"`
 	PageLimit  int32  `json:"page_limit"`
+	Search     string `json:"search"`
+	UserID     string `json:"user_id"`
 }
 
 type ListInstanceWorkspacesRow struct {
@@ -553,8 +558,8 @@ type ListInstanceWorkspacesRow struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	OwnerID      pgtype.UUID        `json:"owner_id"`
-	OwnerName    string             `json:"owner_name"`
-	OwnerEmail   string             `json:"owner_email"`
+	OwnerName    interface{}        `json:"owner_name"`
+	OwnerEmail   interface{}        `json:"owner_email"`
 	MemberCount  int64              `json:"member_count"`
 	AgentCount   int64              `json:"agent_count"`
 	IssueCount   int64              `json:"issue_count"`
@@ -564,7 +569,13 @@ type ListInstanceWorkspacesRow struct {
 }
 
 func (q *Queries) ListInstanceWorkspaces(ctx context.Context, arg ListInstanceWorkspacesParams) ([]ListInstanceWorkspacesRow, error) {
-	rows, err := q.db.Query(ctx, listInstanceWorkspaces, arg.Search, arg.UserID, arg.SortBy, arg.PageOffset, arg.PageLimit)
+	rows, err := q.db.Query(ctx, listInstanceWorkspaces,
+		arg.SortBy,
+		arg.PageOffset,
+		arg.PageLimit,
+		arg.Search,
+		arg.UserID,
+	)
 	if err != nil {
 		return nil, err
 	}

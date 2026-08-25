@@ -134,7 +134,7 @@ func issueInboundCommentContent(message channel.InboundMessage) string {
 	return message.Text
 }
 
-func (i *IssueIngester) publishCommentCreated(issue db.Issue, comment db.Comment) {
+func (i *IssueIngester) publishCommentCreated(issue db.Issue, comment db.CreateCommentRow) {
 	if i.bus == nil {
 		return
 	}

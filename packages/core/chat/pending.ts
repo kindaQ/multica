@@ -37,9 +37,26 @@ function asSummary(task: ChatPendingTask): ChatQueuedTask | undefined {
 export function enqueuePendingChatTask(
   current: ChatPendingTask | undefined,
   task: ChatQueuedTask,
+  queued = Boolean(current?.task_id && current.task_id !== task.task_id),
 ): ChatPendingTask {
   if (!current?.task_id) {
-    return { ...task, queued_tasks: [task] };
+    // A queued send can arrive before this client has loaded the real head.
+    // Keep it hidden as a queue-only row until the authoritative refetch
+    // fills in the head; an idle send becomes the head immediately.
+    const queueSupport = current?.supports_queue === undefined
+      ? {}
+      : { supports_queue: current.supports_queue };
+    return queued
+      ? { ...queueSupport, queued_tasks: [task] }
+      : {
+          ...task,
+          ...queueSupport,
+          queued_tasks: normalizeQueue(
+            (current?.queued_tasks ?? []).filter((queuedTask) =>
+              queuedTask.task_id !== task.task_id
+            ),
+          ),
+        };
   }
   if (current.task_id === task.task_id) {
     const status = current.status && current.status !== "queued"
@@ -53,9 +70,14 @@ export function enqueuePendingChatTask(
       ...task,
       status,
       created_at: current.created_at || task.created_at,
-      queued_tasks: status === "queued"
-        ? normalizeQueue([...queuedTasks, task])
-        : queuedTasks,
+      queued_tasks: queuedTasks,
+    };
+  }
+  if (!queued) {
+    return {
+      ...task,
+      supports_queue: current.supports_queue,
+      queued_tasks: [],
     };
   }
   return {
@@ -64,17 +86,33 @@ export function enqueuePendingChatTask(
   };
 }
 
+// A hold explanation outlives the hold: the daemon writes wait_reason once on
+// the way in and never clears it, so the only thing keeping "held by task
+// abc12345" off a task that has since started running is this gate. Any status
+// other than the waiting one drops the text, whether it arrived on this event
+// or was already in the cache.
+function resolveWaitReason(
+  status: string,
+  incoming: string | undefined,
+  existing: string | undefined,
+): string | undefined {
+  if (status !== "waiting_local_directory") return undefined;
+  return incoming ?? existing;
+}
+
 export function promotePendingChatTask(
   current: ChatPendingTask | undefined,
   taskID: string,
   status: string,
   createdAt?: string,
+  waitReason?: string,
 ): ChatPendingTask {
   const queue = current?.queued_tasks ?? [];
   if (current?.task_id === taskID) {
     return {
       ...current,
       status,
+      wait_reason: resolveWaitReason(status, waitReason, current.wait_reason),
       queued_tasks: queue.filter((task) => task.task_id !== taskID),
     };
   }
@@ -88,6 +126,7 @@ export function promotePendingChatTask(
     ...promoted,
     supports_queue: current.supports_queue,
     status,
+    wait_reason: resolveWaitReason(status, waitReason, undefined),
     created_at: promoted.created_at || createdAt || "",
     queued_tasks: uniqueQueue([
       ...(previousHead?.status === "queued" ? [previousHead] : []),
@@ -112,7 +151,10 @@ export function removePendingChatTask(
     (current.queued_tasks ?? []).filter((task) => task.task_id !== taskID),
   );
   if (!next) return EMPTY_PENDING_TASK;
-  return { ...next, supports_queue: current.supports_queue, queued_tasks: [next, ...rest] };
+  const queueSupport = current.supports_queue === undefined
+    ? {}
+    : { supports_queue: current.supports_queue };
+  return { ...next, ...queueSupport, queued_tasks: rest };
 }
 
 export function prioritizePendingChatTask(
