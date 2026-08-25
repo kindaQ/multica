@@ -463,7 +463,7 @@ function RowShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="group/execution-log-row flex items-center gap-2 overflow-hidden rounded px-1 py-1.5 transition-colors hover:bg-accent/40">
+    <div className="group/execution-log-row flex w-full min-w-0 items-center gap-2 overflow-hidden rounded px-1 py-1.5 transition-colors hover:bg-accent/40">
       {task.agent_id ? (
         <ActorAvatar
           actorType="agent"
@@ -480,7 +480,7 @@ function RowShell({
 }
 
 function TriggerText({ text }: { text: string }) {
-  return <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{text}</span>;
+  return <span title={text} className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{text}</span>;
 }
 
 function formatTaskTokenCount(value: number): string {
@@ -492,11 +492,22 @@ function formatTaskTokenCount(value: number): string {
 function TaskTokenUsage({ usage }: { usage?: IssueTaskUsage }) {
   const { t } = useT("issues");
   if (!usage || usage.total_tokens === 0) return null;
-  return <span
-    className="shrink-0 whitespace-nowrap rounded bg-muted/60 px-1.5 py-0.5 font-mono text-micro tabular-nums text-muted-foreground"
-  >
-    {t(($) => $.execution_log.task_tokens, { value: formatTaskTokenCount(usage.total_tokens) })}
-  </span>;
+  const rows = [
+    [t(($) => $.execution_log.task_token_input), usage.input_tokens],
+    [t(($) => $.execution_log.task_token_output), usage.output_tokens],
+    [t(($) => $.execution_log.task_token_cache_read), usage.cache_read_tokens],
+    [t(($) => $.execution_log.task_token_cache_write), usage.cache_write_tokens],
+  ] as const;
+  return <Tooltip>
+    <TooltipTrigger
+      render={<span className="relative z-10 shrink-0 whitespace-nowrap rounded bg-muted/60 px-1.5 py-0.5 font-mono text-micro tabular-nums text-muted-foreground" />}
+    >
+      {t(($) => $.execution_log.task_tokens, { value: formatTaskTokenCount(usage.total_tokens) })}
+    </TooltipTrigger>
+    <TooltipContent className="w-48 p-2.5">
+      <div className="space-y-1.5">{rows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-4 text-caption"><span className="text-muted-foreground">{label}</span><span className="font-mono tabular-nums">{value.toLocaleString("en-US")}</span></div>)}</div>
+    </TooltipContent>
+  </Tooltip>;
 }
 
 function supportsCommentCoverage(status: AgentTask["status"]): boolean {
