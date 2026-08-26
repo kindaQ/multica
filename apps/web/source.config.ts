@@ -10,12 +10,20 @@ import { z } from "zod";
 // YAML auto-parses bare ISO dates (`updated_at: 2026-05-19`) into Date
 // objects, which then fail `z.string()`. Preprocess to normalize Date back
 // to a `YYYY-MM-DD` string so authors can write either form.
-const dateString = z.preprocess(
+type UseCaseFrontmatter = {
+  title: string;
+  description?: string;
+  hero_image: string;
+  updated_at: string;
+  category?: string;
+};
+
+const dateString: z.ZodType<string> = z.preprocess(
   (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v),
   z.string(),
 );
 
-const useCaseFrontmatterSchema = z.looseObject({
+const useCaseFrontmatterSchema: z.ZodType<UseCaseFrontmatter> = z.looseObject({
   title: z.string(),
   description: z.string().optional(),
   hero_image: z.string(),
