@@ -532,7 +532,7 @@ WITH workspace_metrics AS (
     LEFT JOIN agent_runtime ar ON ar.workspace_id = w.id
     LEFT JOIN agent_task_queue t ON t.issue_id = i.id
     WHERE ($4::text = '' OR w.name ILIKE '%' || $4 || '%' OR w.slug ILIKE '%' || $4 || '%')
-      AND ($5::text = '' OR EXISTS (SELECT 1 FROM member filtered_member WHERE filtered_member.workspace_id=w.id AND filtered_member.user_id=@user_id::uuid))
+      AND ($5::text = '' OR EXISTS (SELECT 1 FROM member filtered_member WHERE filtered_member.workspace_id=w.id AND filtered_member.user_id=$5::uuid))
     GROUP BY w.id
 )
 SELECT id, name, slug, issue_prefix, created_at, updated_at, owner_id, owner_name, owner_email, member_count, agent_count, issue_count, runtime_count, task_count, token_count FROM workspace_metrics
