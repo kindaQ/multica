@@ -28,6 +28,7 @@ export type TraceEventKind =
   | "thinking"
   | "tool_use"
   | "tool_result"
+  | "compaction"
   | "error"
   | "generic";
 
@@ -41,6 +42,8 @@ export function traceEventKind(event: TraceEvent): TraceEventKind {
       return "tool_use";
     case "tool_result":
       return "tool_result";
+    case "context_compaction":
+      return "compaction";
     case "error":
       return "error";
     default:
@@ -63,6 +66,8 @@ export function traceEventLabel(event: TraceEvent): string {
       return event.tool && event.tool.length > 0 ? event.tool : "Tool";
     case "tool_result":
       return event.tool && event.tool.length > 0 ? event.tool : "Result";
+    case "context_compaction":
+      return "Context compaction";
     case "error":
       return "Error";
     default:
@@ -607,4 +612,3 @@ export function traceEventHasDetail(event: TraceEvent): boolean {
 export function traceEventSummaryIsMono(kind: TraceEventKind): boolean {
   return kind === "tool_use" || kind === "tool_result";
 }
-

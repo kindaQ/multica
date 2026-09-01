@@ -17,11 +17,12 @@ import {
 } from "./trace-event-presenter";
 
 describe("traceEventKind / traceEventLabel", () => {
-  it("maps the five persisted types and keeps unknown types as generic", () => {
+  it("maps persisted types and keeps unknown types as generic", () => {
     expect(traceEventKind({ type: "text" })).toBe("agent");
     expect(traceEventKind({ type: "thinking" })).toBe("thinking");
     expect(traceEventKind({ type: "tool_use" })).toBe("tool_use");
     expect(traceEventKind({ type: "tool_result" })).toBe("tool_result");
+    expect(traceEventKind({ type: "context_compaction" })).toBe("compaction");
     expect(traceEventKind({ type: "error" })).toBe("error");
     expect(traceEventKind({ type: "provider_custom" })).toBe("generic");
   });
@@ -30,6 +31,7 @@ describe("traceEventKind / traceEventLabel", () => {
     expect(traceEventLabel({ type: "tool_use", tool: "exec_command" })).toBe("exec_command");
     expect(traceEventLabel({ type: "tool_result", tool: "patch_apply" })).toBe("patch_apply");
     expect(traceEventLabel({ type: "tool_use" })).toBe("Tool");
+    expect(traceEventLabel({ type: "context_compaction" })).toBe("Context compaction");
     expect(traceEventLabel({ type: "provider_custom" })).toBe("provider_custom");
   });
 });

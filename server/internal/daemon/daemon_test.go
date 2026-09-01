@@ -2288,6 +2288,26 @@ type transcriptBackend struct {
 	calls atomic.Int32
 }
 
+type compactionTranscriptBackend struct{}
+
+func (compactionTranscriptBackend) Execute(_ context.Context, _ string, _ agent.ExecOptions) (*agent.Session, error) {
+	msgCh := make(chan agent.Message, 2)
+	msgCh <- agent.Message{Type: agent.MessageText, Content: "checkpoint"}
+	msgCh <- agent.Message{
+		Type:    agent.MessageContextCompaction,
+		Content: "Codex compacted the conversation context",
+		Input: map[string]any{
+			"provider":         "codex",
+			"threshold_tokens": int64(120_000),
+		},
+	}
+	close(msgCh)
+	resCh := make(chan agent.Result, 1)
+	resCh <- agent.Result{Status: "completed", Output: "done"}
+	close(resCh)
+	return &agent.Session{Messages: msgCh, Result: resCh}, nil
+}
+
 func (b *transcriptBackend) Execute(_ context.Context, _ string, _ agent.ExecOptions) (*agent.Session, error) {
 	n := b.calls.Add(1)
 	msgCh := make(chan agent.Message, 2)
@@ -2357,6 +2377,26 @@ func TestExecuteAndDrain_FlushesTranscriptBeforeReturningResult(t *testing.T) {
 
 	if got := rec.snapshot(); len(got) != 2 {
 		t.Fatalf("expected the transcript flushed before the result hand-off, got %d messages: %+v", len(got), got)
+	}
+}
+
+func TestExecuteAndDrain_PersistsContextCompactionAfterBufferedText(t *testing.T) {
+	t.Parallel()
+
+	d, rec := newTranscriptRecorder(t)
+	if _, _, err := d.executeAndDrain(context.Background(), compactionTranscriptBackend{}, "p", agent.ExecOptions{}, slog.Default(), "task-compact", "", new(atomic.Int32)); err != nil {
+		t.Fatalf("executeAndDrain: %v", err)
+	}
+
+	got := rec.snapshot()
+	if len(got) != 2 {
+		t.Fatalf("messages = %#v, want text plus compaction", got)
+	}
+	if got[0].Type != "text" || got[1].Type != "context_compaction" {
+		t.Fatalf("message order/types = %#v", got)
+	}
+	if got[1].Input["provider"] != "codex" {
+		t.Fatalf("compaction evidence = %#v", got[1].Input)
 	}
 }
 

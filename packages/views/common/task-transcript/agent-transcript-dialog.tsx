@@ -26,6 +26,7 @@ import {
   Info,
   Coins,
   GitBranch,
+  Minimize2,
 } from "lucide-react";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
@@ -192,6 +193,7 @@ function stepHaystack(step: TraceStep): string {
 function StepIcon({ step, className }: { step: TraceStep; className?: string }) {
   if (!isCallStep(step)) {
     if (step.kind === "thinking") return <Brain className={className} />;
+    if (step.kind === "compaction") return <Minimize2 className={className} />;
     if (step.kind === "error") return <CircleAlert className={className} />;
     return <Bot className={className} />;
   }
@@ -1438,7 +1440,11 @@ function StepRow({
     ? call.tool || t(($) => $.transcript.kind_tool)
     : row.kind === "thinking"
       ? t(($) => $.transcript.kind_thinking)
-      : t(($) => $.transcript.kind_error);
+      : row.kind === "compaction"
+        ? t(($) => $.transcript.kind_compaction)
+        : row.kind === "text"
+          ? t(($) => $.transcript.kind_agent)
+          : t(($) => $.transcript.kind_error);
   const summary = call
     ? callSummary(call, summaryLabels)
     : firstLineOf((row as TraceMessageStep).item.content);
@@ -1634,7 +1640,11 @@ function StepInspector({
       ? call.tool || t(($) => $.transcript.kind_tool)
       : step.kind === "thinking"
         ? t(($) => $.transcript.kind_thinking)
-        : t(($) => $.transcript.kind_error);
+        : step.kind === "compaction"
+          ? t(($) => $.transcript.kind_compaction)
+          : step.kind === "text"
+            ? t(($) => $.transcript.kind_agent)
+            : t(($) => $.transcript.kind_error);
 
   return (
     <aside className="flex w-[26rem] shrink-0 flex-col border-l bg-muted/25">

@@ -88,6 +88,12 @@ const (
 	DefaultAutoUpdateCheckInterval = 6 * time.Hour // how often the daemon polls GitHub for a newer CLI release
 )
 
+// DefaultCodexContextCompactionThreshold asks Codex to compact long,
+// tool-heavy turns before they exhaust the model window. Set
+// MULTICA_CODEX_CONTEXT_COMPACTION_THRESHOLD=0 to inherit Codex's own default
+// instead.
+const DefaultCodexContextCompactionThreshold = 120_000
+
 // DefaultGCArtifactPatterns lists basename matches that the GC loop treats as
 // regenerable build artifacts. Kept conservative: only directories that are
 // always cheap to recreate (`pnpm install`, `next build`, `turbo build`). Things
@@ -141,6 +147,7 @@ type Config struct {
 	OpenCodeIdleWatchdog            time.Duration // OpenCode-specific no-message window; 0 falls back to AgentIdleWatchdog and values above it cannot extend the global bound
 	AgentIdleWatchdog               time.Duration // force-stop a run when the backend goes silent this long with an empty queue (0 = disabled)
 	AgentToolWatchdog               time.Duration // force-stop a run when a single tool call stays in flight (silent) this long (0 = disabled); backstop for hung tools now that there is no wall-clock cap
+	CodexContextCompactionThreshold int64         // Codex native safe-boundary compaction threshold in context tokens (0 = Codex default)
 	ClaudeArgs                      []string
 	CodexArgs                       []string
 	CodebuddyArgs                   []string
@@ -380,6 +387,13 @@ func LoadConfig(overrides Overrides) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	contextCompactionThreshold, err := intFromEnv("MULTICA_CODEX_CONTEXT_COMPACTION_THRESHOLD", DefaultCodexContextCompactionThreshold)
+	if err != nil {
+		return Config{}, err
+	}
+	if contextCompactionThreshold < 0 {
+		return Config{}, fmt.Errorf("MULTICA_CODEX_CONTEXT_COMPACTION_THRESHOLD must be >= 0")
+	}
 
 	maxConcurrentTasks, err := intFromEnv("MULTICA_DAEMON_MAX_CONCURRENT_TASKS", DefaultMaxConcurrentTasks)
 	if err != nil {
@@ -569,6 +583,7 @@ func LoadConfig(overrides Overrides) (Config, error) {
 		OpenCodeIdleWatchdog:            openCodeIdleWatchdog,
 		AgentIdleWatchdog:               agentIdleWatchdog,
 		AgentToolWatchdog:               agentToolWatchdog,
+		CodexContextCompactionThreshold: int64(contextCompactionThreshold),
 		ClaudeArgs:                      claudeArgs,
 		CodexArgs:                       codexArgs,
 		CodebuddyArgs:                   codebuddyArgs,

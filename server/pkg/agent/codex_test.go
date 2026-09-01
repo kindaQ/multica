@@ -1813,6 +1813,68 @@ func TestCodexStartOrResumeThreadStartsFresh(t *testing.T) {
 	}
 }
 
+func TestCodexStartOrResumeThreadConfiguresNativeContextCompaction(t *testing.T) {
+	t.Parallel()
+
+	c, fs, _ := newTestCodexClient(t)
+	wait := drainRPCScript(t, c, fs, []rpcResponse{{
+		method: "thread/start",
+		result: json.RawMessage(`{"thread":{"id":"thr_compact"}}`),
+		assertFn: func(t *testing.T, params map[string]any) {
+			cfg, ok := params["config"].(map[string]any)
+			if !ok {
+				t.Fatalf("config = %#v, want map", params["config"])
+			}
+			if got := cfg["model_auto_compact_token_limit"]; got != float64(120_000) && got != int64(120_000) {
+				t.Errorf("model_auto_compact_token_limit = %#v, want 120000", got)
+			}
+			if got := cfg["model_auto_compact_token_limit_scope"]; got != "body_after_prefix" {
+				t.Errorf("model_auto_compact_token_limit_scope = %#v, want body_after_prefix", got)
+			}
+		},
+	}})
+	defer wait()
+
+	_, _, err := c.startOrResumeThread(context.Background(), ExecOptions{
+		CodexContextCompactionThreshold: 120_000,
+	}, slog.Default())
+	if err != nil {
+		t.Fatalf("startOrResumeThread: %v", err)
+	}
+}
+
+func TestCodexContextCompactionBecomesExecutionEvent(t *testing.T) {
+	t.Parallel()
+
+	var messages []Message
+	c := &codexClient{
+		compactionThreshold: 120_000,
+		onMessage: func(msg Message) {
+			messages = append(messages, msg)
+		},
+	}
+	c.handleItemNotification("item/completed", map[string]any{
+		"item": map[string]any{"id": "agent-1", "type": "agentMessage", "text": "checkpoint"},
+	})
+	c.handleItemNotification("item/completed", map[string]any{
+		"item": map[string]any{"id": "compact-1", "type": "contextCompaction"},
+	})
+
+	if len(messages) != 2 {
+		t.Fatalf("messages = %#v, want agent text plus compaction", messages)
+	}
+	got := messages[1]
+	if got.Type != MessageContextCompaction {
+		t.Fatalf("type = %q, want %q", got.Type, MessageContextCompaction)
+	}
+	if got.Input["after_agent_text"] != true || got.Input["safe_boundary"] != true {
+		t.Fatalf("compaction evidence = %#v", got.Input)
+	}
+	if got.Input["threshold_tokens"] != int64(120_000) {
+		t.Fatalf("threshold = %#v, want 120000", got.Input["threshold_tokens"])
+	}
+}
+
 func TestCodexStartOrResumeThreadSetsNameOnFreshThread(t *testing.T) {
 	t.Parallel()
 

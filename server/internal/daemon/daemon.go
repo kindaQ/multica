@@ -1963,6 +1963,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		"agent_timeout", d.cfg.AgentTimeout,
 		"idle_watchdog", d.cfg.AgentIdleWatchdog,
 		"opencode_idle_watchdog", d.cfg.OpenCodeIdleWatchdog,
+		"codex_context_compaction_threshold", d.cfg.CodexContextCompactionThreshold,
 		"max_concurrent_tasks", d.cfg.MaxConcurrentTasks,
 		"gc_enabled", d.cfg.GCEnabled,
 		"auto_update", d.cfg.AutoUpdateEnabled,
@@ -7547,16 +7548,17 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		// only the daemon knows — hence handing the backend finished text rather
 		// than a flag. Empty when the prompt already carries the notice, so a turn
 		// can never pay for it twice (MUL-5722).
-		ResumeExpected:         task.PriorSessionID != "",
-		ResumeContinuityNotice: backendResumeContinuityNotice(task),
-		ExtraArgs:              extraArgs,
-		CustomArgs:             customArgs,
-		McpConfig:              mcpConfig,
-		ThinkingLevel:          thinkingLevel,
-		ServiceTier:            serviceTier,
-		OpenclawMode:           openclawMode,
-		ClaudeSettingsPath:     env.ClaudeSettingsPath,
-		QwenpawWorkspace:       env.QwenpawWorkspace,
+		ResumeExpected:                  task.PriorSessionID != "",
+		ResumeContinuityNotice:          backendResumeContinuityNotice(task),
+		ExtraArgs:                       extraArgs,
+		CustomArgs:                      customArgs,
+		McpConfig:                       mcpConfig,
+		ThinkingLevel:                   thinkingLevel,
+		ServiceTier:                     serviceTier,
+		OpenclawMode:                    openclawMode,
+		ClaudeSettingsPath:              env.ClaudeSettingsPath,
+		QwenpawWorkspace:                env.QwenpawWorkspace,
+		CodexContextCompactionThreshold: d.cfg.CodexContextCompactionThreshold,
 	}
 	// Some providers do not reliably load the per-task runtime config files we
 	// write into the task workdir:
@@ -8392,6 +8394,20 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 						pendingText.WriteString(msg.Content)
 						mu.Unlock()
 					}
+				case agent.MessageContextCompaction:
+					// Preserve chronology: any assistant text buffered before the
+					// runtime's compaction event must receive a lower sequence number.
+					flush()
+					s := msgSeq.Add(1)
+					taskLog.Info("context compaction completed", "seq", s, "details", msg.Input)
+					mu.Lock()
+					batch = append(batch, TaskMessageData{
+						Seq:     int(s),
+						Type:    "context_compaction",
+						Content: msg.Content,
+						Input:   redact.InputMap(msg.Input),
+					})
+					mu.Unlock()
 				case agent.MessageError:
 					taskLog.Error("agent error", "content", msg.Content)
 					s := msgSeq.Add(1)

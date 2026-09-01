@@ -46,6 +46,20 @@ describe("task transcript timeline", () => {
     ]);
   });
 
+  it("keeps context compaction as its own operational event", () => {
+    const items = buildTimeline([
+      message(1, "text", "checkpoint"),
+      message(2, "context_compaction", "Codex compacted the conversation context"),
+      message(3, "text", "continued"),
+    ]);
+
+    expect(items.map((item) => item.type)).toEqual([
+      "text",
+      "context_compaction",
+      "text",
+    ]);
+  });
+
   it("coalesces newly appended live text with the previous text item", () => {
     const existing: TimelineItem[] = [{ seq: 1, type: "text", content: "hello" }];
     const items = appendTimelineItem(existing, { seq: 2, type: "text", content: " world" });

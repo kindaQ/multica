@@ -1116,6 +1116,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 		pid:                  cmd.Process.Pid,
 		attempt:              attempt,
 		activeLaunches:       activeLaunches,
+		compactionThreshold:  opts.CodexContextCompactionThreshold,
 		notificationProtocol: "unknown",
 		acceptNotification:   turnNotificationGate.accept,
 		onDiscardedNotification: func(string, map[string]any) {
@@ -1135,7 +1136,18 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			if activity == "status:running" {
 				firstItemWait.start(time.Now())
 			}
-			trySend(msgCh, msg)
+			if msg.Type == MessageContextCompaction {
+				// Compaction is sparse operational evidence, not high-volume
+				// streaming text. Do not silently drop it when the transcript
+				// channel is momentarily full: the execution log is the only way
+				// an operator can verify that context was actually compacted.
+				select {
+				case msgCh <- msg:
+				case <-runCtx.Done():
+				}
+			} else {
+				trySend(msgCh, msg)
+			}
 			trySendString(semanticActivityCh, activity)
 			if activity != "" {
 				semanticObserved.Store(true)
@@ -1812,6 +1824,7 @@ func (c *codexClient) startOrResumeThread(ctx context.Context, opts ExecOptions,
 		// resume must honour the live config, not the stored one.
 		applyCodexReasoningEffort(resumeParams, opts.ThinkingLevel)
 		applyCodexServiceTier(resumeParams, opts.ServiceTier)
+		applyCodexContextCompaction(resumeParams, opts.CodexContextCompactionThreshold)
 		resumeResult, err := c.request(ctx, "thread/resume", resumeParams)
 		if err == nil {
 			if threadID := extractThreadID(resumeResult); threadID != "" {
@@ -1850,6 +1863,7 @@ func (c *codexClient) startOrResumeThread(ctx context.Context, opts ExecOptions,
 	}
 	applyCodexReasoningEffort(startParams, opts.ThinkingLevel)
 	applyCodexServiceTier(startParams, opts.ServiceTier)
+	applyCodexContextCompaction(startParams, opts.CodexContextCompactionThreshold)
 	c.threadStartSent = true
 	c.threadStartStarted = time.Now()
 	logger.Info("codex lifecycle",
@@ -1944,6 +1958,25 @@ func applyCodexServiceTier(params map[string]any, tier string) {
 		return
 	}
 	params["serviceTier"] = tier
+}
+
+// applyCodexContextCompaction enables Codex's own compactor rather than
+// injecting a /compact prompt into an active turn. body_after_prefix excludes
+// the carried resume prefix from the threshold and charges new turn growth,
+// so a restored long thread is not compacted merely because its historical
+// prefix is large. Codex still owns its emergency overflow fallback when the
+// threshold is crossed inside an uninterrupted tool round.
+func applyCodexContextCompaction(params map[string]any, threshold int64) {
+	if params == nil || threshold <= 0 {
+		return
+	}
+	cfg, _ := params["config"].(map[string]any)
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	cfg["model_auto_compact_token_limit"] = threshold
+	cfg["model_auto_compact_token_limit_scope"] = "body_after_prefix"
+	params["config"] = cfg
 }
 
 func resetTimer(timer *time.Timer, d time.Duration) {
@@ -2135,24 +2168,25 @@ func describeCodexSemanticActivity(msg Message) string {
 // ── codexClient: JSON-RPC 2.0 transport ──
 
 type codexClient struct {
-	cfg                Config
-	stdin              interface{ Write([]byte) (int, error) }
-	mu                 sync.Mutex
-	nextID             int
-	pending            map[int]*pendingRPC
-	processDone        chan struct{}
-	processErr         error
-	handshakeTimeout   time.Duration
-	pid                int
-	attempt            int
-	activeLaunches     int64
-	threadStartSent    bool
-	threadStartStarted time.Time
-	threadID           string
-	turnID             string
-	onMessage          func(Message)
-	onSemanticActivity func(description string)
-	onTurnDone         func(aborted bool)
+	cfg                 Config
+	stdin               interface{ Write([]byte) (int, error) }
+	mu                  sync.Mutex
+	nextID              int
+	pending             map[int]*pendingRPC
+	processDone         chan struct{}
+	processErr          error
+	handshakeTimeout    time.Duration
+	pid                 int
+	attempt             int
+	activeLaunches      int64
+	compactionThreshold int64
+	threadStartSent     bool
+	threadStartStarted  time.Time
+	threadID            string
+	turnID              string
+	onMessage           func(Message)
+	onSemanticActivity  func(description string)
+	onTurnDone          func(aborted bool)
 	// onFinalAnswer fires only for an agent message the app-server itself
 	// labelled `phase: "final_answer"` — the turn's deliverable, as opposed to
 	// the intermediate agent messages that narrate work between tool calls.
@@ -2175,8 +2209,9 @@ type codexClient struct {
 	usageMu sync.Mutex
 	usage   TokenUsage // accumulated from turn events
 
-	turnErrorMu sync.Mutex
-	turnError   string // captured from turn/completed status=failed or terminal error notifications
+	turnErrorMu  sync.Mutex
+	turnError    string // captured from turn/completed status=failed or terminal error notifications
+	sawAgentText atomic.Bool
 }
 
 // codexTurnNotificationGate keeps resume-time history replay from mutating the
@@ -3213,6 +3248,25 @@ func (c *codexClient) handleItemNotification(method string, params map[string]an
 	}
 
 	switch {
+	case method == "item/completed" && itemType == "contextCompaction":
+		if c.onMessage != nil {
+			input := map[string]any{
+				"provider":         "codex",
+				"status":           "completed",
+				"trigger":          "native_auto",
+				"safe_boundary":    true,
+				"after_agent_text": c.sawAgentText.Load(),
+			}
+			if c.compactionThreshold > 0 {
+				input["threshold_tokens"] = c.compactionThreshold
+			}
+			content := "Codex compacted the conversation context at a native safe boundary"
+			if c.compactionThreshold > 0 {
+				content = fmt.Sprintf("Codex compacted the conversation context at a native safe boundary (threshold: %d tokens)", c.compactionThreshold)
+			}
+			c.onMessage(Message{Type: MessageContextCompaction, Content: content, Input: input})
+		}
+
 	case method == "item/started" && itemType == "commandExecution":
 		command, _ := item["command"].(string)
 		if c.onMessage != nil {
@@ -3282,6 +3336,7 @@ func (c *codexClient) handleItemNotification(method string, params map[string]an
 	case method == "item/completed" && itemType == "agentMessage":
 		text, _ := item["text"].(string)
 		if text != "" && c.onMessage != nil {
+			c.sawAgentText.Store(true)
 			c.onMessage(Message{Type: MessageText, Content: text})
 		}
 		phase, _ := item["phase"].(string)

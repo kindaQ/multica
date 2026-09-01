@@ -118,6 +118,10 @@ type ExecOptions struct {
 	// through Claude Code's --settings flag. It currently carries restrictive
 	// runtime-skill overrides only; other providers ignore it.
 	ClaudeSettingsPath string
+	// CodexContextCompactionThreshold configures Codex app-server's native
+	// safe-boundary auto compactor. Zero leaves the user's Codex default
+	// unchanged. Other runtimes ignore it.
+	CodexContextCompactionThreshold int64
 }
 
 // runContext derives the execution context for an agent subprocess from the
@@ -153,6 +157,10 @@ const (
 	MessageStatus     MessageType = "status"
 	MessageError      MessageType = "error"
 	MessageLog        MessageType = "log"
+	// MessageContextCompaction is emitted only after a runtime reports a real
+	// compaction. It is persisted in the task transcript as operational
+	// evidence and must not be treated as assistant reply text.
+	MessageContextCompaction MessageType = "context-compaction"
 )
 
 // Message is a unified event emitted by an agent during execution.

@@ -802,6 +802,37 @@ func TestLoadConfig_OpenCodeIdleWatchdog(t *testing.T) {
 	}
 }
 
+func TestLoadConfig_CodexContextCompactionThreshold(t *testing.T) {
+	stageFakeAgent(t)
+	t.Setenv("MULTICA_CODEX_CONTEXT_COMPACTION_THRESHOLD", "")
+
+	load := func() Config {
+		t.Helper()
+		cfg, err := LoadConfig(Overrides{
+			ServerURL:      "http://localhost:8080",
+			WorkspacesRoot: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatalf("LoadConfig: %v", err)
+		}
+		return cfg
+	}
+
+	if got := load().CodexContextCompactionThreshold; got != DefaultCodexContextCompactionThreshold {
+		t.Fatalf("CodexContextCompactionThreshold = %d, want default %d", got, DefaultCodexContextCompactionThreshold)
+	}
+
+	t.Setenv("MULTICA_CODEX_CONTEXT_COMPACTION_THRESHOLD", "180000")
+	if got := load().CodexContextCompactionThreshold; got != 180_000 {
+		t.Fatalf("CodexContextCompactionThreshold = %d, want 180000", got)
+	}
+
+	t.Setenv("MULTICA_CODEX_CONTEXT_COMPACTION_THRESHOLD", "0")
+	if got := load().CodexContextCompactionThreshold; got != 0 {
+		t.Fatalf("CodexContextCompactionThreshold = %d, want disabled", got)
+	}
+}
+
 // TestLoadConfig_AutoUpdateDefault_CloudOn confirms the symmetric case: a
 // daemon pointed at Multica's hosted cloud keeps the historical opt-in
 // auto-update default. We pass the WSS form of the URL to also exercise that

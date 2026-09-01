@@ -35,7 +35,7 @@ export interface TraceCallStep {
 
 /** Agent prose, model thinking, or an error: one message, nothing to pair. */
 export interface TraceMessageStep {
-  kind: "text" | "thinking" | "error";
+  kind: "text" | "thinking" | "compaction" | "error";
   seq: number;
   item: TimelineItem;
   startedAt?: string;
@@ -139,7 +139,7 @@ export function buildSteps(items: TimelineItem[]): TraceStep[] {
     }
 
     steps.push({
-      kind: item.type,
+      kind: item.type === "context_compaction" ? "compaction" : item.type,
       seq: item.seq,
       item,
       startedAt: item.created_at,
@@ -204,7 +204,7 @@ export function isCallStep(row: TraceRow): row is TraceCallStep {
 }
 
 export function isMessageStep(row: TraceRow): row is TraceMessageStep {
-  return row.kind === "text" || row.kind === "thinking" || row.kind === "error";
+  return row.kind === "text" || row.kind === "thinking" || row.kind === "compaction" || row.kind === "error";
 }
 
 /** Every call inside a row, so a group and a lone call read the same way. */
