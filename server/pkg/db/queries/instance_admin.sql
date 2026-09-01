@@ -122,7 +122,7 @@ WITH workspace_metrics AS (
     LEFT JOIN agent_runtime ar ON ar.workspace_id = w.id
     LEFT JOIN agent_task_queue t ON t.issue_id = i.id
     WHERE (@search::text = '' OR w.name ILIKE '%' || @search || '%' OR w.slug ILIKE '%' || @search || '%')
-      AND (@user_id::text = '' OR EXISTS (SELECT 1 FROM member filtered_member WHERE filtered_member.workspace_id=w.id AND filtered_member.user_id=@user_id::uuid))
+      AND (sqlc.arg(user_id)::text = '' OR EXISTS (SELECT 1 FROM member filtered_member WHERE filtered_member.workspace_id=w.id AND filtered_member.user_id=sqlc.arg(user_id)::uuid))
     GROUP BY w.id
 )
 SELECT * FROM workspace_metrics

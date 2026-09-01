@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, SyntheticEvent } from "react";
 import { ArrowUp, Loader2, Square } from "lucide-react";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -24,8 +24,6 @@ interface SubmitButtonProps {
   busy?: boolean;
   running?: boolean;
   onStop?: () => void;
-  /** Keep a send control beside Stop so callers can enqueue follow-up work. */
-  allowSubmitWhileRunning?: boolean;
   /**
    * Tooltip shown over the send button when idle. Pass a string or a node
    * (e.g. `Send · ⌘↵`). Omit to render no tooltip.
@@ -41,6 +39,11 @@ interface SubmitButtonProps {
   stopAriaLabel?: string;
 }
 
+/** Keep the composer focused so Send and Stop do not dismiss Android's keyboard. */
+function keepFocusInComposer(event: SyntheticEvent<HTMLButtonElement>) {
+  event.preventDefault();
+}
+
 function SubmitButton({
   onClick,
   disabled,
@@ -48,31 +51,30 @@ function SubmitButton({
   busy,
   running,
   onStop,
-  allowSubmitWhileRunning,
   tooltip,
   ariaLabel,
   stopTooltip,
   stopAriaLabel,
 }: SubmitButtonProps) {
-  let stopControl: ReactNode = null;
   if (running) {
     const stopButton = (
       <Button
         size="icon-sm"
         className="rounded-full"
+        onPointerDown={keepFocusInComposer}
+        onMouseDown={keepFocusInComposer}
         onClick={onStop}
         aria-label={stopAriaLabel}
       >
         <Square className="fill-current" aria-hidden="true" />
       </Button>
     );
-    stopControl = stopTooltip ? (
+    return stopTooltip ? (
       <Tooltip>
         <TooltipTrigger render={stopButton} />
         <TooltipContent side="top">{stopTooltip}</TooltipContent>
       </Tooltip>
     ) : stopButton;
-    if (!allowSubmitWhileRunning) return stopControl;
   }
 
   const submitButton = (
@@ -82,6 +84,8 @@ function SubmitButton({
       disabled={disabled || loading || busy}
       aria-disabled={busy || undefined}
       aria-busy={loading || busy || undefined}
+      onPointerDown={keepFocusInComposer}
+      onMouseDown={keepFocusInComposer}
       onClick={onClick}
       aria-label={ariaLabel}
     >
@@ -105,13 +109,7 @@ function SubmitButton({
           <TooltipContent side="top">{tooltip}</TooltipContent>
         </Tooltip>
       );
-  if (!stopControl) return submitControl;
-  return (
-    <>
-      {stopControl}
-      {submitControl}
-    </>
-  );
+  return submitControl;
 }
 
 export { SubmitButton, type SubmitButtonProps };

@@ -59,60 +59,6 @@ func (q *Queries) GetIssueUsageSummary(ctx context.Context, issueID pgtype.UUID)
 	return i, err
 }
 
-const listIssueTaskUsage = `-- name: ListIssueTaskUsage :many
-SELECT
-    atq.id AS task_id,
-    COALESCE(SUM(tu.input_tokens), 0)::bigint AS input_tokens,
-    COALESCE(SUM(tu.output_tokens), 0)::bigint AS output_tokens,
-    COALESCE(SUM(tu.cache_read_tokens), 0)::bigint AS cache_read_tokens,
-    COALESCE(SUM(tu.cache_write_tokens), 0)::bigint AS cache_write_tokens,
-    COALESCE(SUM(tu.input_tokens + tu.output_tokens + tu.cache_read_tokens + tu.cache_write_tokens), 0)::bigint AS total_tokens,
-    COALESCE(SUM(tu.cost_usd_ticks), 0)::bigint AS cost_usd_ticks
-FROM agent_task_queue atq
-LEFT JOIN task_usage tu ON tu.task_id = atq.id
-WHERE atq.issue_id = $1
-GROUP BY atq.id, atq.created_at
-ORDER BY atq.created_at DESC
-`
-
-type ListIssueTaskUsageRow struct {
-	TaskID           pgtype.UUID `json:"task_id"`
-	InputTokens      int64       `json:"input_tokens"`
-	OutputTokens     int64       `json:"output_tokens"`
-	CacheReadTokens  int64       `json:"cache_read_tokens"`
-	CacheWriteTokens int64       `json:"cache_write_tokens"`
-	TotalTokens      int64       `json:"total_tokens"`
-	CostUsdTicks     int64       `json:"cost_usd_ticks"`
-}
-
-func (q *Queries) ListIssueTaskUsage(ctx context.Context, issueID pgtype.UUID) ([]ListIssueTaskUsageRow, error) {
-	rows, err := q.db.Query(ctx, listIssueTaskUsage, issueID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListIssueTaskUsageRow{}
-	for rows.Next() {
-		var i ListIssueTaskUsageRow
-		if err := rows.Scan(
-			&i.TaskID,
-			&i.InputTokens,
-			&i.OutputTokens,
-			&i.CacheReadTokens,
-			&i.CacheWriteTokens,
-			&i.TotalTokens,
-			&i.CostUsdTicks,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getTaskUsage = `-- name: GetTaskUsage :many
 SELECT id, task_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, created_at, updated_at, cost_usd_ticks FROM task_usage
 WHERE task_id = $1
@@ -159,12 +105,13 @@ SELECT
         0
     )::bigint AS total_seconds,
     COUNT(*)::int AS task_count,
-    COUNT(*) FILTER (WHERE atq.status = 'failed')::int AS failed_count
+    COUNT(*) FILTER (WHERE atq.status = 'failed')::int AS failed_count,
+    COUNT(*) FILTER (WHERE atq.status = 'cancelled')::int AS cancelled_count
 FROM agent_task_queue atq
 JOIN agent a ON a.id = atq.agent_id
 LEFT JOIN issue i ON i.id = atq.issue_id
 WHERE a.workspace_id = $1
-  AND atq.status IN ('completed', 'failed')
+  AND atq.status IN ('completed', 'failed', 'cancelled')
   AND atq.started_at IS NOT NULL
   AND atq.completed_at IS NOT NULL
   AND atq.completed_at >= $2::timestamptz
@@ -180,17 +127,21 @@ type ListDashboardAgentRunTimeParams struct {
 }
 
 type ListDashboardAgentRunTimeRow struct {
-	AgentID      pgtype.UUID `json:"agent_id"`
-	TotalSeconds int64       `json:"total_seconds"`
-	TaskCount    int32       `json:"task_count"`
-	FailedCount  int32       `json:"failed_count"`
+	AgentID        pgtype.UUID `json:"agent_id"`
+	TotalSeconds   int64       `json:"total_seconds"`
+	TaskCount      int32       `json:"task_count"`
+	FailedCount    int32       `json:"failed_count"`
+	CancelledCount int32       `json:"cancelled_count"`
 }
 
 // Per-agent total task run time and task count for the workspace, optionally
-// scoped to a single project. Counts only terminal runs (completed or failed)
-// with both started_at and completed_at populated — queued/running tasks have
-// no finite duration. Anchored on completed_at so the window matches the
-// token cost window (which is anchored on tu.created_at, ~= completion time).
+// scoped to a single project. Counts only terminal runs (completed, failed,
+// or cancelled) with both started_at and completed_at populated — queued/
+// running tasks have no finite duration. Anchored on completed_at so the
+// window matches the token cost window (which is anchored on tu.created_at,
+// ~= completion time).
+//
+// See ListDashboardRunTimeDaily for why 'cancelled' belongs in the filter.
 //
 // No date bucketing, so no @tz — but @since is the viewer's local
 // start-of-day for the EXACT N-day window (parseExactSinceParamInTZ), so the
@@ -211,6 +162,7 @@ func (q *Queries) ListDashboardAgentRunTime(ctx context.Context, arg ListDashboa
 			&i.TotalSeconds,
 			&i.TaskCount,
 			&i.FailedCount,
+			&i.CancelledCount,
 		); err != nil {
 			return nil, err
 		}
@@ -370,12 +322,13 @@ SELECT
         0
     )::bigint AS total_seconds,
     COUNT(*)::int AS task_count,
-    COUNT(*) FILTER (WHERE atq.status = 'failed')::int AS failed_count
+    COUNT(*) FILTER (WHERE atq.status = 'failed')::int AS failed_count,
+    COUNT(*) FILTER (WHERE atq.status = 'cancelled')::int AS cancelled_count
 FROM agent_task_queue atq
 JOIN agent a ON a.id = atq.agent_id
 LEFT JOIN issue i ON i.id = atq.issue_id
 WHERE a.workspace_id = $1
-  AND atq.status IN ('completed', 'failed')
+  AND atq.status IN ('completed', 'failed', 'cancelled')
   AND atq.started_at IS NOT NULL
   AND atq.completed_at IS NOT NULL
   AND atq.completed_at >= $3::timestamptz
@@ -392,10 +345,11 @@ type ListDashboardRunTimeDailyParams struct {
 }
 
 type ListDashboardRunTimeDailyRow struct {
-	Date         pgtype.Date `json:"date"`
-	TotalSeconds int64       `json:"total_seconds"`
-	TaskCount    int32       `json:"task_count"`
-	FailedCount  int32       `json:"failed_count"`
+	Date           pgtype.Date `json:"date"`
+	TotalSeconds   int64       `json:"total_seconds"`
+	TaskCount      int32       `json:"task_count"`
+	FailedCount    int32       `json:"failed_count"`
+	CancelledCount int32       `json:"cancelled_count"`
 }
 
 // Daily per-date run time + task counts for the workspace, optionally
@@ -405,8 +359,16 @@ type ListDashboardRunTimeDailyRow struct {
 // caller-supplied @tz — same Viewing-tz treatment as ListDashboardUsageDaily
 // so the Time / Tasks tabs cut their day boundary identically to the
 // Cost / Tokens tabs (a viewer east of UTC would otherwise see the four
-// tabs disagree on a "1d" window). Only terminal tasks (completed or
-// failed) with both started_at and completed_at populated contribute.
+// tabs disagree on a "1d" window). Only terminal tasks (completed, failed,
+// or cancelled) with both started_at and completed_at populated contribute.
+//
+// 'cancelled' is in the filter because a run the user stopped mid-flight
+// burned real agent time and real tokens before the stop landed
+// (CancelAgentTask accepts 'running'). Excluding it zeroed that time while
+// the cost rollup — which has no status filter at all — kept charging for
+// it, so Time/Tasks and Cost/Tokens were summing different task populations
+// on the same page. The started_at guard keeps a run cancelled while still
+// queued out: it never occupied an agent.
 //
 // @since is already the viewer's local start-of-day-(N) (parseSinceParamInTZ)
 // — passed straight through, NOT re-truncated; see ListDashboardUsageDaily.
@@ -429,6 +391,7 @@ func (q *Queries) ListDashboardRunTimeDaily(ctx context.Context, arg ListDashboa
 			&i.TotalSeconds,
 			&i.TaskCount,
 			&i.FailedCount,
+			&i.CancelledCount,
 		); err != nil {
 			return nil, err
 		}
@@ -624,6 +587,128 @@ func (q *Queries) ListDashboardUsageDaily(ctx context.Context, arg ListDashboard
 			&i.UncostedCacheReadTokens,
 			&i.UncostedCacheWriteTokens,
 			&i.TaskCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIssueTaskUsage = `-- name: ListIssueTaskUsage :many
+SELECT
+    tu.task_id,
+    tu.provider,
+    tu.model,
+    tu.input_tokens,
+    tu.output_tokens,
+    tu.cache_read_tokens,
+    tu.cache_write_tokens,
+    tu.cost_usd_ticks
+FROM task_usage tu
+JOIN agent_task_queue atq ON atq.id = tu.task_id
+WHERE atq.issue_id = $1
+ORDER BY tu.task_id, tu.model
+`
+
+type ListIssueTaskUsageRow struct {
+	TaskID           pgtype.UUID `json:"task_id"`
+	Provider         string      `json:"provider"`
+	Model            string      `json:"model"`
+	InputTokens      int64       `json:"input_tokens"`
+	OutputTokens     int64       `json:"output_tokens"`
+	CacheReadTokens  int64       `json:"cache_read_tokens"`
+	CacheWriteTokens int64       `json:"cache_write_tokens"`
+	CostUsdTicks     pgtype.Int8 `json:"cost_usd_ticks"`
+}
+
+// Per-(task, provider, model) usage rows for every task on one issue — the
+// per-run half of GetIssueUsageSummary's issue-wide total.
+//
+// The model dimension stays on the wire for the same reason the runtime and
+// dashboard usage rows keep it: cost is priced client-side from a per-model
+// rate table, and a row that has collapsed two models into one sum can no
+// longer be priced at all. The execution log sums the rows per task; the usage
+// panel shows them split.
+//
+// Ordering is by task then model so the client can group by task_id in one
+// pass. Uses idx_agent_task_queue_issue_id (migration 035) + the task_usage
+// task_id index (migration 032).
+func (q *Queries) ListIssueTaskUsage(ctx context.Context, issueID pgtype.UUID) ([]ListIssueTaskUsageRow, error) {
+	rows, err := q.db.Query(ctx, listIssueTaskUsage, issueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIssueTaskUsageRow{}
+	for rows.Next() {
+		var i ListIssueTaskUsageRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.Provider,
+			&i.Model,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.CostUsdTicks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIssueTaskUsageSummary = `-- name: ListIssueTaskUsageSummary :many
+SELECT
+    atq.id AS task_id,
+    COALESCE(SUM(tu.input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(SUM(tu.output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(SUM(tu.cache_read_tokens), 0)::bigint AS cache_read_tokens,
+    COALESCE(SUM(tu.cache_write_tokens), 0)::bigint AS cache_write_tokens,
+    COALESCE(SUM(tu.input_tokens + tu.output_tokens + tu.cache_read_tokens + tu.cache_write_tokens), 0)::bigint AS total_tokens,
+    COALESCE(SUM(tu.cost_usd_ticks), 0)::bigint AS cost_usd_ticks
+FROM agent_task_queue atq
+LEFT JOIN task_usage tu ON tu.task_id = atq.id
+WHERE atq.issue_id = $1
+GROUP BY atq.id, atq.created_at
+ORDER BY atq.created_at DESC
+`
+
+type ListIssueTaskUsageSummaryRow struct {
+	TaskID           pgtype.UUID `json:"task_id"`
+	InputTokens      int64       `json:"input_tokens"`
+	OutputTokens     int64       `json:"output_tokens"`
+	CacheReadTokens  int64       `json:"cache_read_tokens"`
+	CacheWriteTokens int64       `json:"cache_write_tokens"`
+	TotalTokens      int64       `json:"total_tokens"`
+	CostUsdTicks     int64       `json:"cost_usd_ticks"`
+}
+
+func (q *Queries) ListIssueTaskUsageSummary(ctx context.Context, issueID pgtype.UUID) ([]ListIssueTaskUsageSummaryRow, error) {
+	rows, err := q.db.Query(ctx, listIssueTaskUsageSummary, issueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIssueTaskUsageSummaryRow{}
+	for rows.Next() {
+		var i ListIssueTaskUsageSummaryRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.TotalTokens,
+			&i.CostUsdTicks,
 		); err != nil {
 			return nil, err
 		}
