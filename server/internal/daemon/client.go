@@ -196,6 +196,7 @@ func daemonClientCapabilities() string {
 		protocol.DaemonCapabilityLocalWorktreeV1,
 		protocol.DaemonCapabilitySourceContextQuickCreateV1,
 		protocol.DaemonCapabilityRPCV1,
+		protocol.DaemonCapabilityCodexSteerV1,
 	}, ",")
 }
 
@@ -407,6 +408,12 @@ func (c *Client) ExtendTaskPrepareLease(ctx context.Context, runtimeID, taskID s
 
 func (c *Client) StartTask(ctx context.Context, taskID string) error {
 	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/tasks/%s/start", taskID), map[string]any{}, nil)
+}
+
+func (c *Client) CompleteTaskSteer(ctx context.Context, carrierTaskID, activeTaskID string) error {
+	return c.postJSONWithRetry(ctx, fmt.Sprintf("/api/daemon/tasks/%s/steer-complete", carrierTaskID), map[string]any{
+		"active_task_id": activeTaskID,
+	}, nil, defaultTerminalRetrySchedule)
 }
 
 // MarkTaskWaitingLocalDirectory parks a freshly-dispatched task in the

@@ -147,6 +147,7 @@ const (
 	EventDaemonHeartbeatAck           = "daemon:heartbeat_ack"
 	EventDaemonRegister               = "daemon:register"
 	EventDaemonTaskAvailable          = "daemon:task_available"
+	EventDaemonTaskSteerAvailable     = "daemon:task_steer_available"
 	EventDaemonRuntimeProfilesChanged = "daemon:runtime_profiles_changed"
 	EventDaemonWorkspacesChanged      = "daemon:workspaces_changed"
 	// EventDaemonPendingWork is a runtime-scoped hint that a heartbeat-carried

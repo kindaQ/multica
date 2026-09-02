@@ -3584,6 +3584,38 @@ func (h *Handler) StartTask(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, taskToResponse(*task, workspaceID))
 }
 
+type CompleteTaskSteerRequest struct {
+	ActiveTaskID string `json:"active_task_id"`
+}
+
+// CompleteTaskSteer retires the queued direct-chat carrier after the runtime
+// confirmed that Codex accepted its text in the active turn.
+func (h *Handler) CompleteTaskSteer(w http.ResponseWriter, r *http.Request) {
+	carrierTaskID := chi.URLParam(r, "taskId")
+	if _, _, ok := h.requireDaemonTaskAccessWithWorkspace(w, r, carrierTaskID); !ok {
+		return
+	}
+	var req CompleteTaskSteerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ActiveTaskID == "" {
+		writeError(w, http.StatusBadRequest, "active_task_id is required")
+		return
+	}
+	if _, _, ok := h.requireDaemonTaskAccessWithWorkspace(w, r, req.ActiveTaskID); !ok {
+		return
+	}
+	carrier, err := h.TaskService.CompleteChatTaskSteer(r.Context(), parseUUID(carrierTaskID), parseUUID(req.ActiveTaskID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusConflict, "task is no longer steerable")
+		return
+	}
+	if err != nil {
+		slog.Warn("complete task steer failed", "carrier_task_id", carrierTaskID, "active_task_id", req.ActiveTaskID, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to complete task steer")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "steered", "task_id": uuidToString(carrier.ID)})
+}
+
 // TaskWaitLocalDirectoryRequest is the body the daemon POSTs when it parks
 // a freshly-dispatched task on a busy local_directory path.
 type TaskWaitLocalDirectoryRequest struct {

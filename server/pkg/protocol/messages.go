@@ -30,6 +30,10 @@ const (
 	// Gated so only daemons+servers that both support it route claim over WS;
 	// everyone else keeps using the HTTP claim endpoint.
 	DaemonCapabilityRPCV1 = "rpc-v1"
+	// DaemonCapabilityCodexSteerV1 means the daemon can inject a queued,
+	// text-only direct-chat turn into an already-running Codex turn and then
+	// atomically retire the queued carrier task on the server.
+	DaemonCapabilityCodexSteerV1 = "codex-steer-v1"
 
 	// AppCapabilityChatDraftRestoreV1 is advertised (X-Client-Capabilities) by
 	// app clients that understand the durable draft-restore recovery path:
@@ -96,6 +100,17 @@ type TaskDispatchPayload struct {
 type TaskAvailablePayload struct {
 	RuntimeID string `json:"runtime_id"`
 	TaskID    string `json:"task_id,omitempty"`
+}
+
+// TaskSteerAvailablePayload is a best-effort hint. CarrierTaskID remains a
+// normal queued task until the daemon reports a successful steer, so dropping
+// this frame preserves the existing queue semantics without losing input.
+type TaskSteerAvailablePayload struct {
+	RuntimeID       string `json:"runtime_id"`
+	ActiveTaskID    string `json:"active_task_id"`
+	CarrierTaskID   string `json:"carrier_task_id"`
+	ClientMessageID string `json:"client_message_id"`
+	Content         string `json:"content"`
 }
 
 // RuntimeProfilesChangedPayload is sent from server to daemon as a wakeup hint

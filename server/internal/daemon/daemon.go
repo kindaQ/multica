@@ -534,9 +534,14 @@ type Daemon struct {
 	// which starts during preparation before provider launch. resourceWaitTasks
 	// counts tasks blocked on a local_directory path mutex. Both are diagnostic
 	// /health dimensions and must never replace activeTasks in safety barriers.
-	runningTasks      atomic.Int64
-	resourceWaitTasks atomic.Int64
-	ready             atomic.Bool // false until preflight completes; gates /health status (starting -> running)
+	runningTasks atomic.Int64
+	// activeSessionControllers maps a running task id to the runtime-native
+	// controller returned by its backend. sync.Map keeps zero-value Daemons in
+	// tests valid and lets websocket steering race safely with task teardown.
+	activeSessionControllers sync.Map
+	steeringCarriers         sync.Map
+	resourceWaitTasks        atomic.Int64
+	ready                    atomic.Bool // false until preflight completes; gates /health status (starting -> running)
 	// reloadPendingReason explains why a confirmed multica version change hasn't
 	// restarted the daemon yet (a task was running at the barrier check). Set
 	// and cleared by trySelfReload, read by /health. Diagnostic only.
@@ -602,6 +607,52 @@ type Daemon struct {
 	// New() and overridable in tests so the auto-update poller can be exercised
 	// without touching the real network or the brew CLI.
 	runUpdateFn func(targetVersion string) (string, error)
+}
+
+type activeSessionController struct {
+	controller agent.SessionController
+	mu         sync.Mutex
+	cond       *sync.Cond
+	closing    bool
+	inFlight   int
+}
+
+func newActiveSessionController(controller agent.SessionController) *activeSessionController {
+	state := &activeSessionController{controller: controller}
+	state.cond = sync.NewCond(&state.mu)
+	return state
+}
+
+func (s *activeSessionController) acquire() (agent.SessionController, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return nil, false
+	}
+	s.inFlight++
+	return s.controller, true
+}
+
+func (s *activeSessionController) release() {
+	s.mu.Lock()
+	s.inFlight--
+	if s.inFlight == 0 {
+		s.cond.Broadcast()
+	}
+	s.mu.Unlock()
+}
+
+// closeAndWait prevents task completion from reaching the server before every
+// Codex-accepted input has retired its carrier task. That ordering keeps the
+// carrier behind the still-running active row and closes the completion/claim
+// race without delaying normal provider work.
+func (s *activeSessionController) closeAndWait() {
+	s.mu.Lock()
+	s.closing = true
+	for s.inFlight > 0 {
+		s.cond.Wait()
+	}
+	s.mu.Unlock()
 }
 
 type profileLaunchSpec struct {
@@ -8160,6 +8211,12 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 		taskLog.Debug("backend execute returned error", "error", err)
 		return agent.Result{}, 0, err
 	}
+	if session.Controller != nil {
+		controllerState := newActiveSessionController(session.Controller)
+		d.activeSessionControllers.Store(taskID, controllerState)
+		defer d.activeSessionControllers.Delete(taskID)
+		defer controllerState.closeAndWait()
+	}
 	// This counter intentionally starts at the narrower provider-session
 	// boundary, not at the earlier server-side StartTask transition.
 	d.runningTasks.Add(1)
@@ -8411,6 +8468,18 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 					batch = append(batch, TaskMessageData{
 						Seq:     int(s),
 						Type:    "context_compaction",
+						Content: msg.Content,
+						Input:   redact.InputMap(msg.Input),
+					})
+					mu.Unlock()
+				case agent.MessageLiveInput:
+					flush()
+					s := msgSeq.Add(1)
+					taskLog.Info("live user input steered into active turn", "seq", s)
+					mu.Lock()
+					batch = append(batch, TaskMessageData{
+						Seq:     int(s),
+						Type:    "live_input",
 						Content: msg.Content,
 						Input:   redact.InputMap(msg.Input),
 					})

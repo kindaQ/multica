@@ -316,6 +316,13 @@ func (h *Hub) NotifyTaskAvailable(runtimeID, taskID string) {
 	h.notifyTaskAvailable(runtimeID, taskID, "")
 }
 
+// NotifyTaskSteerAvailable asks the daemon currently executing activeTaskID to
+// inject the carrier's text into that live Codex turn. The carrier remains
+// queued unless the daemon later confirms success.
+func (h *Hub) NotifyTaskSteerAvailable(payload protocol.TaskSteerAvailablePayload) {
+	h.notifyTaskSteerAvailable(payload, "")
+}
+
 // NotifyRuntimeProfilesChanged asks connected daemons in workspaceID to pull
 // runtime profiles after a create, update, disable, or delete.
 func (h *Hub) NotifyRuntimeProfilesChanged(workspaceID, profileID string) {
@@ -350,6 +357,17 @@ func (h *Hub) notifyTaskAvailable(runtimeID, taskID, eventID string) {
 	} else if !deduped {
 		M.WakeupDeliveredMiss.Add(1)
 	}
+}
+
+func (h *Hub) notifyTaskSteerAvailable(payload protocol.TaskSteerAvailablePayload, eventID string) {
+	if h == nil || payload.RuntimeID == "" || payload.ActiveTaskID == "" || payload.CarrierTaskID == "" {
+		return
+	}
+	data, err := taskSteerAvailableFrame(payload)
+	if err != nil {
+		return
+	}
+	h.notifyFrame(payload.RuntimeID, data, eventID)
 }
 
 func (h *Hub) notifyRuntimeProfilesChanged(workspaceID, profileID, eventID string) {
@@ -409,6 +427,13 @@ func (h *Hub) DeliverDaemonRuntime(scopeID string, frame []byte, eventID string)
 			M.WakeupDeliveredMiss.Add(1)
 			return
 		}
+	case protocol.EventDaemonTaskSteerAvailable:
+		var payload protocol.TaskSteerAvailablePayload
+		if err := json.Unmarshal(msg.Payload, &payload); err != nil || payload.RuntimeID == "" {
+			M.WakeupDeliveredMiss.Add(1)
+			return
+		}
+		h.notifyFrame(payload.RuntimeID, frame, eventID)
 		delivered, deduped := h.notifyFrame(payload.RuntimeID, frame, eventID)
 		if delivered {
 			M.WakeupDeliveredHit.Add(1)
@@ -545,6 +570,13 @@ func taskAvailableFrame(runtimeID, taskID string) ([]byte, error) {
 			RuntimeID: runtimeID,
 			TaskID:    taskID,
 		}),
+	})
+}
+
+func taskSteerAvailableFrame(payload protocol.TaskSteerAvailablePayload) ([]byte, error) {
+	return json.Marshal(protocol.Message{
+		Type:    protocol.EventDaemonTaskSteerAvailable,
+		Payload: mustMarshalRaw(payload),
 	})
 }
 

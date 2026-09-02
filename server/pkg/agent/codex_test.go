@@ -1642,6 +1642,61 @@ func TestCodexRequestPrefersReadyResponseOverProcessExit(t *testing.T) {
 	}
 }
 
+func TestCodexSteerUsesActiveTurnPrecondition(t *testing.T) {
+	t.Parallel()
+
+	var c *codexClient
+	fs := &fakeStdinWithHook{}
+	fs.afterWrite = func() {
+		c.handleLine(`{"jsonrpc":"2.0","id":1,"result":{}}`)
+	}
+	c = &codexClient{
+		cfg:         Config{Logger: slog.Default()},
+		stdin:       fs,
+		pending:     make(map[int]*pendingRPC),
+		processDone: make(chan struct{}),
+		threadID:    "thread-1",
+		turnID:      "turn-1",
+	}
+
+	if err := c.Steer(context.Background(), "please also check retries", "message-1"); err != nil {
+		t.Fatalf("Steer: %v", err)
+	}
+	lines := fs.Lines()
+	if len(lines) != 1 {
+		t.Fatalf("request lines = %d, want 1", len(lines))
+	}
+	var request struct {
+		Method string `json:"method"`
+		Params struct {
+			ThreadID            string           `json:"threadId"`
+			ExpectedTurnID      string           `json:"expectedTurnId"`
+			ClientUserMessageID string           `json:"clientUserMessageId"`
+			Input               []map[string]any `json:"input"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &request); err != nil {
+		t.Fatalf("decode request: %v", err)
+	}
+	if request.Method != "turn/steer" || request.Params.ThreadID != "thread-1" || request.Params.ExpectedTurnID != "turn-1" {
+		t.Fatalf("unexpected steer request: %#v", request)
+	}
+	if request.Params.ClientUserMessageID != "message-1" || len(request.Params.Input) != 1 || request.Params.Input[0]["text"] != "please also check retries" {
+		t.Fatalf("unexpected steer input: %#v", request.Params)
+	}
+}
+
+func TestCodexSteerRequiresActiveTurn(t *testing.T) {
+	t.Parallel()
+	c, fs, _ := newTestCodexClient(t)
+	if err := c.Steer(context.Background(), "hello", "message-1"); err == nil {
+		t.Fatal("Steer succeeded without an active turn")
+	}
+	if got := len(fs.Lines()); got != 0 {
+		t.Fatalf("wrote %d requests without an active turn", got)
+	}
+}
+
 func TestCodexHandleInvalidJSON(t *testing.T) {
 	t.Parallel()
 

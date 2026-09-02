@@ -117,6 +117,10 @@ type TaskWakeupNotifier interface {
 	NotifyTaskAvailable(runtimeID, taskID string)
 }
 
+type TaskSteerNotifier interface {
+	NotifyTaskSteerAvailable(payload protocol.TaskSteerAvailablePayload)
+}
+
 // triggerSummaryMaxLen caps the snapshot length so the row stays cheap to
 // transmit (it ends up in every task list response). 200 is enough for a
 // recognisable preview of a one-paragraph comment.
@@ -2261,6 +2265,7 @@ type DirectChatSendResult struct {
 	BoundAttachmentIDs []pgtype.UUID
 	Queued             bool
 	InitialTitle       string
+	SteerTargetTaskID  pgtype.UUID
 }
 
 var ErrChatSessionAlreadyStarted = errors.New("chat session already has a user message")
@@ -2344,6 +2349,16 @@ func (s *TaskService) SendDirectChatMessage(
 			return fmt.Errorf("check direct chat queue position: %w", err)
 		}
 		out.Queued = queued
+		if queued && len(attachmentIDs) == 0 {
+			if activeTaskID, err := qtx.GetRunningChatTaskForSteer(ctx, db.GetRunningChatTaskForSteerParams{
+				ChatSessionID: session.ID,
+				AgentID:       session.AgentID,
+			}); err == nil {
+				out.SteerTargetTaskID = activeTaskID
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("find running chat task for steer: %w", err)
+			}
+		}
 
 		task, err := qtx.CreateChatTask(ctx, db.CreateChatTaskParams{
 			ID:                   dbid.NewV7(),
@@ -2474,7 +2489,39 @@ func (s *TaskService) SendDirectChatMessage(
 	// Notify only after commit. See EnqueueTaskForIssue for ordering rationale.
 	s.broadcastTaskEvent(ctx, protocol.EventTaskQueued, out.Task)
 	s.NotifyTaskEnqueued(ctx, out.Task)
+	if out.SteerTargetTaskID.Valid {
+		if notifier, ok := s.Wakeup.(TaskSteerNotifier); ok {
+			notifier.NotifyTaskSteerAvailable(protocol.TaskSteerAvailablePayload{
+				RuntimeID:       util.UUIDToString(out.Task.RuntimeID),
+				ActiveTaskID:    util.UUIDToString(out.SteerTargetTaskID),
+				CarrierTaskID:   util.UUIDToString(out.Task.ID),
+				ClientMessageID: util.UUIDToString(out.Message.ID),
+				Content:         content,
+			})
+		}
+	}
 	return &out, nil
+}
+
+// CompleteChatTaskSteer atomically retires the queued carrier after the active
+// Codex turn accepted its input. A no-row result is a benign race: the carrier
+// has already started or the active task ended, so normal queue processing wins.
+func (s *TaskService) CompleteChatTaskSteer(ctx context.Context, carrierTaskID, activeTaskID pgtype.UUID) (*db.AgentTaskQueue, error) {
+	carrier, err := s.Queries.MergeSteeredChatTask(ctx, db.MergeSteeredChatTaskParams{
+		ActiveTaskID:  activeTaskID,
+		CarrierTaskID: carrierTaskID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Reuse the ordinary terminal invalidation: the carrier really is cancelled
+	// in storage, and chat clients already know how to remove that one queued
+	// row while leaving the active task running. Draft restoration is a separate
+	// explicit event, so this cannot put the successfully-steered text back into
+	// the composer.
+	s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, carrier)
+	s.NotifyTaskFinished(carrier)
+	return &carrier, nil
 }
 
 // MikaOnboardingOpenResult carries the two rows that open a Mika conversation.

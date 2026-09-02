@@ -863,6 +863,7 @@
     "kind_agent": "Agent",
     "kind_thinking": "Thinking",
     "kind_compaction": "Context compaction",
+    "kind_live_input": "User message received",
     "kind_error": "Error",
     "group_calls_one": "{{count}} call",
     "group_calls_other": "{{count}} calls",

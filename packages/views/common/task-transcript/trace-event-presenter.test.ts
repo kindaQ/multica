@@ -23,6 +23,7 @@ describe("traceEventKind / traceEventLabel", () => {
     expect(traceEventKind({ type: "tool_use" })).toBe("tool_use");
     expect(traceEventKind({ type: "tool_result" })).toBe("tool_result");
     expect(traceEventKind({ type: "context_compaction" })).toBe("compaction");
+    expect(traceEventKind({ type: "live_input" })).toBe("live_input");
     expect(traceEventKind({ type: "error" })).toBe("error");
     expect(traceEventKind({ type: "provider_custom" })).toBe("generic");
   });
@@ -32,6 +33,7 @@ describe("traceEventKind / traceEventLabel", () => {
     expect(traceEventLabel({ type: "tool_result", tool: "patch_apply" })).toBe("patch_apply");
     expect(traceEventLabel({ type: "tool_use" })).toBe("Tool");
     expect(traceEventLabel({ type: "context_compaction" })).toBe("Context compaction");
+    expect(traceEventLabel({ type: "live_input" })).toBe("User message received");
     expect(traceEventLabel({ type: "provider_custom" })).toBe("provider_custom");
   });
 });

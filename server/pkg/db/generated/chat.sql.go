@@ -1221,6 +1221,31 @@ func (q *Queries) GetPublicChatSessionInWorkspace(ctx context.Context, arg GetPu
 	return i, err
 }
 
+const getRunningChatTaskForSteer = `-- name: GetRunningChatTaskForSteer :one
+SELECT id FROM agent_task_queue
+WHERE chat_session_id = $1
+  AND agent_id = $2
+  AND status = 'running'
+  AND regenerate_quick_actions_for IS NULL
+ORDER BY created_at ASC, id ASC
+LIMIT 1
+`
+
+type GetRunningChatTaskForSteerParams struct {
+	ChatSessionID pgtype.UUID `json:"chat_session_id"`
+	AgentID       pgtype.UUID `json:"agent_id"`
+}
+
+// The live controller exists only after StartTask, so dispatched and
+// waiting_local_directory are deliberately excluded. A queued follow-up keeps
+// its normal semantics when this returns no rows.
+func (q *Queries) GetRunningChatTaskForSteer(ctx context.Context, arg GetRunningChatTaskForSteerParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getRunningChatTaskForSteer, arg.ChatSessionID, arg.AgentID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const hasActiveChatTaskForSession = `-- name: HasActiveChatTaskForSession :one
 SELECT EXISTS (
   SELECT 1 FROM agent_task_queue
@@ -2799,6 +2824,110 @@ WHERE id = $1
 func (q *Queries) MarkChatSessionRead(ctx context.Context, id pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, markChatSessionRead, id)
 	return err
+}
+
+const mergeSteeredChatTask = `-- name: MergeSteeredChatTask :one
+WITH valid AS MATERIALIZED (
+  SELECT carrier.id AS carrier_id, active.id AS active_id
+  FROM agent_task_queue AS carrier
+  JOIN agent_task_queue AS active
+    ON active.id = $1
+   AND active.chat_session_id = carrier.chat_session_id
+   AND active.agent_id = carrier.agent_id
+   AND active.runtime_id = carrier.runtime_id
+   -- The turn can finish between Codex accepting turn/steer and this callback.
+   -- Every terminal state is therefore valid here: acceptance already proves
+   -- the carrier was consumed, and leaving it queued would execute it twice.
+   AND active.status IN ('running', 'completed', 'failed', 'cancelled')
+  WHERE carrier.id = $2
+    AND carrier.status = 'queued'
+    AND carrier.chat_session_id IS NOT NULL
+  FOR UPDATE OF carrier, active
+), moved AS (
+  UPDATE chat_message AS message
+  SET task_id = valid.active_id
+  FROM valid
+  WHERE message.task_id = valid.carrier_id
+    AND message.role = 'user'
+  RETURNING message.id
+)
+UPDATE agent_task_queue AS carrier
+SET status = 'cancelled', completed_at = now(), prepare_lease_expires_at = NULL
+FROM valid
+WHERE carrier.id = valid.carrier_id
+  AND EXISTS (SELECT 1 FROM moved)
+RETURNING carrier.id, carrier.agent_id, carrier.issue_id, carrier.status, carrier.priority, carrier.dispatched_at, carrier.started_at, carrier.completed_at, carrier.result, carrier.error, carrier.created_at, carrier.context, carrier.runtime_id, carrier.session_id, carrier.work_dir, carrier.trigger_comment_id, carrier.chat_session_id, carrier.autopilot_run_id, carrier.attempt, carrier.max_attempts, carrier.parent_task_id, carrier.failure_reason, carrier.trigger_summary, carrier.force_fresh_session, carrier.is_leader_task, carrier.wait_reason, carrier.initiator_user_id, carrier.handoff_note, carrier.prepare_lease_expires_at, carrier.squad_id, carrier.runtime_mcp_overlay, carrier.escalation_for_task_id, carrier.fire_at, carrier.originator_user_id, carrier.runtime_connected_apps, carrier.coalesced_comment_ids, carrier.delivered_comment_ids, carrier.chat_input_task_id, carrier.chat_finalize_deferred_at, carrier.originator_source, carrier.delegated_from_task_id, carrier.retry_of_task_id, carrier.rerun_of_task_id, carrier.rule_version_id, carrier.trigger_evidence_kind, carrier.trigger_evidence_ref_id, carrier.accountable_user_id, carrier.session_rollout_missing, carrier.retired_session_id, carrier.quick_actions_disabled, carrier.regenerate_quick_actions_for, carrier.branch_name, carrier.durable_work_dir, carrier.channel_context_revision
+`
+
+type MergeSteeredChatTaskParams struct {
+	ActiveTaskID  pgtype.UUID `json:"active_task_id"`
+	CarrierTaskID pgtype.UUID `json:"carrier_task_id"`
+}
+
+// Retire a still-queued carrier only after Codex accepted its input. Moving the
+// user message to the active task keeps transcript ownership coherent. If
+// either side changed state while the daemon was steering, this returns no
+// rows and the carrier remains available for normal execution.
+func (q *Queries) MergeSteeredChatTask(ctx context.Context, arg MergeSteeredChatTaskParams) (AgentTaskQueue, error) {
+	row := q.db.QueryRow(ctx, mergeSteeredChatTask, arg.ActiveTaskID, arg.CarrierTaskID)
+	var i AgentTaskQueue
+	err := row.Scan(
+		&i.ID,
+		&i.AgentID,
+		&i.IssueID,
+		&i.Status,
+		&i.Priority,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.Result,
+		&i.Error,
+		&i.CreatedAt,
+		&i.Context,
+		&i.RuntimeID,
+		&i.SessionID,
+		&i.WorkDir,
+		&i.TriggerCommentID,
+		&i.ChatSessionID,
+		&i.AutopilotRunID,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.ParentTaskID,
+		&i.FailureReason,
+		&i.TriggerSummary,
+		&i.ForceFreshSession,
+		&i.IsLeaderTask,
+		&i.WaitReason,
+		&i.InitiatorUserID,
+		&i.HandoffNote,
+		&i.PrepareLeaseExpiresAt,
+		&i.SquadID,
+		&i.RuntimeMcpOverlay,
+		&i.EscalationForTaskID,
+		&i.FireAt,
+		&i.OriginatorUserID,
+		&i.RuntimeConnectedApps,
+		&i.CoalescedCommentIds,
+		&i.DeliveredCommentIds,
+		&i.ChatInputTaskID,
+		&i.ChatFinalizeDeferredAt,
+		&i.OriginatorSource,
+		&i.DelegatedFromTaskID,
+		&i.RetryOfTaskID,
+		&i.RerunOfTaskID,
+		&i.RuleVersionID,
+		&i.TriggerEvidenceKind,
+		&i.TriggerEvidenceRefID,
+		&i.AccountableUserID,
+		&i.SessionRolloutMissing,
+		&i.RetiredSessionID,
+		&i.QuickActionsDisabled,
+		&i.RegenerateQuickActionsFor,
+		&i.BranchName,
+		&i.DurableWorkDir,
+		&i.ChannelContextRevision,
+	)
+	return i, err
 }
 
 const prioritizeQueuedChatTask = `-- name: PrioritizeQueuedChatTask :one

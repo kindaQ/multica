@@ -1442,9 +1442,11 @@ function StepRow({
       ? t(($) => $.transcript.kind_thinking)
       : row.kind === "compaction"
         ? t(($) => $.transcript.kind_compaction)
-        : row.kind === "text"
-          ? t(($) => $.transcript.kind_agent)
-          : t(($) => $.transcript.kind_error);
+        : row.kind === "live_input"
+          ? t(($) => $.transcript.kind_live_input)
+          : row.kind === "text"
+            ? t(($) => $.transcript.kind_agent)
+            : t(($) => $.transcript.kind_error);
   const summary = call
     ? callSummary(call, summaryLabels)
     : firstLineOf((row as TraceMessageStep).item.content);
@@ -1642,9 +1644,11 @@ function StepInspector({
         ? t(($) => $.transcript.kind_thinking)
         : step.kind === "compaction"
           ? t(($) => $.transcript.kind_compaction)
-          : step.kind === "text"
-            ? t(($) => $.transcript.kind_agent)
-            : t(($) => $.transcript.kind_error);
+          : step.kind === "live_input"
+            ? t(($) => $.transcript.kind_live_input)
+            : step.kind === "text"
+              ? t(($) => $.transcript.kind_agent)
+              : t(($) => $.transcript.kind_error);
 
   return (
     <aside className="flex w-[26rem] shrink-0 flex-col border-l bg-muted/25">

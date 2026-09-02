@@ -1269,6 +1269,54 @@ SELECT EXISTS (
     AND regenerate_quick_actions_for IS NULL
 ) AS has_pending;
 
+-- name: GetRunningChatTaskForSteer :one
+-- The live controller exists only after StartTask, so dispatched and
+-- waiting_local_directory are deliberately excluded. A queued follow-up keeps
+-- its normal semantics when this returns no rows.
+SELECT id FROM agent_task_queue
+WHERE chat_session_id = sqlc.arg('chat_session_id')
+  AND agent_id = sqlc.arg('agent_id')
+  AND status = 'running'
+  AND regenerate_quick_actions_for IS NULL
+ORDER BY created_at ASC, id ASC
+LIMIT 1;
+
+-- name: MergeSteeredChatTask :one
+-- Retire a still-queued carrier only after Codex accepted its input. Moving the
+-- user message to the active task keeps transcript ownership coherent. If
+-- either side changed state while the daemon was steering, this returns no
+-- rows and the carrier remains available for normal execution.
+WITH valid AS MATERIALIZED (
+  SELECT carrier.id AS carrier_id, active.id AS active_id
+  FROM agent_task_queue AS carrier
+  JOIN agent_task_queue AS active
+    ON active.id = sqlc.arg('active_task_id')
+   AND active.chat_session_id = carrier.chat_session_id
+   AND active.agent_id = carrier.agent_id
+   AND active.runtime_id = carrier.runtime_id
+   -- The turn can finish between Codex accepting turn/steer and this callback.
+   -- Every terminal state is therefore valid here: acceptance already proves
+   -- the carrier was consumed, and leaving it queued would execute it twice.
+   AND active.status IN ('running', 'completed', 'failed', 'cancelled')
+  WHERE carrier.id = sqlc.arg('carrier_task_id')
+    AND carrier.status = 'queued'
+    AND carrier.chat_session_id IS NOT NULL
+  FOR UPDATE OF carrier, active
+), moved AS (
+  UPDATE chat_message AS message
+  SET task_id = valid.active_id
+  FROM valid
+  WHERE message.task_id = valid.carrier_id
+    AND message.role = 'user'
+  RETURNING message.id
+)
+UPDATE agent_task_queue AS carrier
+SET status = 'cancelled', completed_at = now(), prepare_lease_expires_at = NULL
+FROM valid
+WHERE carrier.id = valid.carrier_id
+  AND EXISTS (SELECT 1 FROM moved)
+RETURNING carrier.*;
+
 -- name: GetPendingChatTask :one
 -- Returns the most recent in-flight task for a chat session, if any.
 -- Used by the frontend to recover pending state after refresh / reopen.

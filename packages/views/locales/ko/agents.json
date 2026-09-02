@@ -748,6 +748,7 @@
     "kind_agent": "Agent",
     "kind_thinking": "사고",
     "kind_compaction": "컨텍스트 압축",
+    "kind_live_input": "사용자 메시지 수신",
     "kind_error": "오류",
     "group_calls_other": "호출 {{count}}회",
     "step_running": "진행 중",

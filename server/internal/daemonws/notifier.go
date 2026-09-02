@@ -6,6 +6,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/multica-ai/multica/server/internal/realtime"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 // RelayNotifier sends daemon wakeup hints to the local daemon hub and, when
@@ -46,6 +47,26 @@ func (n *RelayNotifier) NotifyTaskAvailable(runtimeID, taskID string) {
 		return
 	}
 	M.WakeupPublishedTotal.Add(1)
+}
+
+func (n *RelayNotifier) NotifyTaskSteerAvailable(payload protocol.TaskSteerAvailablePayload) {
+	if payload.RuntimeID == "" || payload.ActiveTaskID == "" || payload.CarrierTaskID == "" {
+		return
+	}
+	eventID := ulid.Make().String()
+	if n.local != nil {
+		n.local.notifyTaskSteerAvailable(payload, eventID)
+	}
+	if n.relay == nil {
+		return
+	}
+	frame, err := taskSteerAvailableFrame(payload)
+	if err != nil {
+		return
+	}
+	if err := n.relay.PublishWithID(realtime.ScopeDaemonRuntime, payload.CarrierTaskID, "", frame, eventID); err != nil {
+		slog.Warn("daemon websocket steer publish failed", "error", err, "runtime_id", payload.RuntimeID, "carrier_task_id", payload.CarrierTaskID)
+	}
 }
 
 func (n *RelayNotifier) NotifyRuntimeProfilesChanged(workspaceID, profileID string) {

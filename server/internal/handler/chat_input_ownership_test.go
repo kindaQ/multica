@@ -60,6 +60,47 @@ func markTaskRunning(t *testing.T, ctx context.Context, taskID string) {
 	}
 }
 
+func TestDirectChatRunningTurnOffersSteerAndMergesCarrier(t *testing.T) {
+	ctx := context.Background()
+	agentID, sessionID, _, _ := setupDirectChatSession(t, ctx, "steer test")
+	activeID := sendDirectChat(t, ctx, agentID, sessionID, "first request")
+	markTaskRunning(t, ctx, activeID)
+
+	sess, err := testHandler.Queries.GetChatSession(ctx, parseUUID(sessionID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag, err := testHandler.Queries.GetAgent(ctx, parseUUID(agentID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, err := testHandler.TaskService.SendDirectChatMessage(ctx, sess, ag, parseUUID(testUserID), "change the current work", nil, "member", parseUUID(testUserID))
+	if err != nil {
+		t.Fatalf("SendDirectChatMessage: %v", err)
+	}
+	if got := uuidToString(sent.SteerTargetTaskID); got != activeID {
+		t.Fatalf("steer target = %q, want %q", got, activeID)
+	}
+	carrierID := uuidToString(sent.Task.ID)
+	if _, err := testHandler.TaskService.CompleteChatTaskSteer(ctx, sent.Task.ID, parseUUID(activeID)); err != nil {
+		t.Fatalf("CompleteChatTaskSteer: %v", err)
+	}
+	carrier, err := testHandler.Queries.GetAgentTask(ctx, parseUUID(carrierID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if carrier.Status != "cancelled" {
+		t.Fatalf("carrier status = %q, want cancelled", carrier.Status)
+	}
+	message, err := testHandler.Queries.GetChatMessage(ctx, sent.Message.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := uuidToString(message.TaskID); got != activeID {
+		t.Fatalf("message task = %q, want active %q", got, activeID)
+	}
+}
+
 func insertTaskTranscriptRow(t *testing.T, ctx context.Context, taskID string) {
 	t.Helper()
 	if _, err := testPool.Exec(ctx, `

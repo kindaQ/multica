@@ -279,7 +279,7 @@ export const CHAT_DEFAULT_H = 600;
  */
 export interface ChatTimelineItem {
   seq: number;
-  type: "tool_use" | "tool_result" | "thinking" | "text" | "context_compaction" | "error";
+  type: "tool_use" | "tool_result" | "thinking" | "text" | "context_compaction" | "live_input" | "error";
   tool?: string;
   content?: string;
   input?: Record<string, unknown>;

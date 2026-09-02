@@ -847,6 +847,7 @@
     "kind_agent": "Agent",
     "kind_thinking": "思考",
     "kind_compaction": "上下文压缩",
+    "kind_live_input": "收到用户新消息",
     "kind_error": "错误",
     "group_calls_other": "{{count}} 次调用",
     "step_running": "进行中",

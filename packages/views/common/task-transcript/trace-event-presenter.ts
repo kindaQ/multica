@@ -29,6 +29,7 @@ export type TraceEventKind =
   | "tool_use"
   | "tool_result"
   | "compaction"
+  | "live_input"
   | "error"
   | "generic";
 
@@ -44,6 +45,8 @@ export function traceEventKind(event: TraceEvent): TraceEventKind {
       return "tool_result";
     case "context_compaction":
       return "compaction";
+    case "live_input":
+      return "live_input";
     case "error":
       return "error";
     default:
@@ -68,6 +71,8 @@ export function traceEventLabel(event: TraceEvent): string {
       return event.tool && event.tool.length > 0 ? event.tool : "Result";
     case "context_compaction":
       return "Context compaction";
+    case "live_input":
+      return "User message received";
     case "error":
       return "Error";
     default:

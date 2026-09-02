@@ -144,6 +144,17 @@ type Session struct {
 	Messages <-chan Message
 	// Result receives exactly one value — the final outcome — then closes.
 	Result <-chan Result
+	// Controller is present only for runtimes that can accept another user
+	// message while this execution is still running. Callers must treat a nil
+	// controller or a Steer error as a signal to keep the normal queued turn.
+	Controller SessionController
+}
+
+// SessionController exposes safe, runtime-native control operations for one
+// live execution. Steer adds a user message to the current turn without
+// interrupting an in-flight tool call.
+type SessionController interface {
+	Steer(ctx context.Context, text, clientMessageID string) error
 }
 
 // MessageType identifies the kind of Message.
@@ -157,6 +168,7 @@ const (
 	MessageStatus     MessageType = "status"
 	MessageError      MessageType = "error"
 	MessageLog        MessageType = "log"
+	MessageLiveInput  MessageType = "live-input"
 	// MessageContextCompaction is emitted only after a runtime reports a real
 	// compaction. It is persisted in the task transcript as operational
 	// evidence and must not be treated as assistant reply text.

@@ -839,6 +839,7 @@ func (b *codexBackend) Execute(ctx context.Context, prompt string, opts ExecOpti
 	}
 	msgCh := make(chan Message, 256)
 	resCh := make(chan Result, 1)
+	controller := &codexSessionController{current: firstSession.Controller}
 
 	go func() {
 		defer close(msgCh)
@@ -853,6 +854,7 @@ func (b *codexBackend) Execute(ctx context.Context, prompt string, opts ExecOpti
 					resCh <- Result{Status: "failed", Error: err.Error()}
 					return
 				}
+				controller.set(session.Controller)
 			}
 			// Hold back the leading session-pin status messages until this
 			// attempt proves it made real progress. A retry never continues the
@@ -930,7 +932,28 @@ func (b *codexBackend) Execute(ctx context.Context, prompt string, opts ExecOpti
 		}
 	}()
 
-	return &Session{Messages: msgCh, Result: resCh}, nil
+	return &Session{Messages: msgCh, Result: resCh, Controller: controller}, nil
+}
+
+type codexSessionController struct {
+	mu      sync.RWMutex
+	current SessionController
+}
+
+func (c *codexSessionController) set(current SessionController) {
+	c.mu.Lock()
+	c.current = current
+	c.mu.Unlock()
+}
+
+func (c *codexSessionController) Steer(ctx context.Context, text, clientMessageID string) error {
+	c.mu.RLock()
+	current := c.current
+	c.mu.RUnlock()
+	if current == nil {
+		return errors.New("codex session is not ready for steering")
+	}
+	return current.Steer(ctx, text, clientMessageID)
 }
 
 func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts ExecOptions, attempt int) (*Session, error) {
@@ -1090,6 +1113,8 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 	msgCh := make(chan Message, 256)
 	resCh := make(chan Result, 1)
 	semanticActivityCh := make(chan string, 256)
+	var messageGate sync.RWMutex
+	messagesClosed := false
 
 	var outputMu sync.Mutex
 	// Result.Output is "final user-facing output selected by the backend"
@@ -1112,6 +1137,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 		stdin:                stdin,
 		pending:              make(map[int]*pendingRPC),
 		processDone:          make(chan struct{}),
+		steerReady:           make(chan struct{}),
 		handshakeTimeout:     handshakeTimeout,
 		pid:                  cmd.Process.Pid,
 		attempt:              attempt,
@@ -1126,6 +1152,11 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			semanticObserved.Store(true)
 		},
 		onMessage: func(msg Message) {
+			messageGate.RLock()
+			defer messageGate.RUnlock()
+			if messagesClosed {
+				return
+			}
 			logCodexAgentMessage(b.cfg.Logger, msg)
 			if msg.Type == MessageText {
 				outputMu.Lock()
@@ -1347,7 +1378,12 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 	go func() {
 		defer activeCodexLaunches.Add(-1)
 		defer cancel()
-		defer close(msgCh)
+		defer func() {
+			messageGate.Lock()
+			messagesClosed = true
+			close(msgCh)
+			messageGate.Unlock()
+		}()
 		defer close(resCh)
 		defer drainAndWait()
 
@@ -1451,7 +1487,9 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			}
 			return
 		}
+		c.stateMu.Lock()
 		c.threadID = threadID
+		c.stateMu.Unlock()
 		if resumed {
 			b.cfg.Logger.Info("codex thread resumed", "thread_id", threadID)
 		} else {
@@ -1770,7 +1808,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 		}
 	}()
 
-	return &Session{Messages: msgCh, Result: resCh}, nil
+	return &Session{Messages: msgCh, Result: resCh, Controller: c}, nil
 }
 
 // The continuity notice this backend prepends is supplied by the caller via
@@ -2184,6 +2222,10 @@ type codexClient struct {
 	threadStartStarted  time.Time
 	threadID            string
 	turnID              string
+	stateMu             sync.RWMutex
+	steerMu             sync.Mutex
+	steerReady          chan struct{}
+	steerReadyOnce      sync.Once
 	onMessage           func(Message)
 	onSemanticActivity  func(description string)
 	onTurnDone          func(aborted bool)
@@ -2212,6 +2254,53 @@ type codexClient struct {
 	turnErrorMu  sync.Mutex
 	turnError    string // captured from turn/completed status=failed or terminal error notifications
 	sawAgentText atomic.Bool
+}
+
+func (c *codexClient) Steer(ctx context.Context, text, clientMessageID string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return errors.New("codex steer input is empty")
+	}
+	c.steerMu.Lock()
+	defer c.steerMu.Unlock()
+	readState := func() (string, string) {
+		c.stateMu.RLock()
+		defer c.stateMu.RUnlock()
+		return c.threadID, c.turnID
+	}
+	threadID, turnID := readState()
+	if (threadID == "" || turnID == "") && c.steerReady != nil {
+		select {
+		case <-c.steerReady:
+			threadID, turnID = readState()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if threadID == "" || turnID == "" {
+		return errors.New("codex turn is not ready for steering")
+	}
+	params := map[string]any{
+		"threadId":       threadID,
+		"expectedTurnId": turnID,
+		"input": []map[string]any{{
+			"type":          "text",
+			"text":          text,
+			"text_elements": []any{},
+		}},
+	}
+	if clientMessageID != "" {
+		params["clientUserMessageId"] = clientMessageID
+	}
+	_, err := c.request(ctx, "turn/steer", params)
+	if err == nil && c.onMessage != nil {
+		c.onMessage(Message{
+			Type:    MessageLiveInput,
+			Content: text,
+			Input:   map[string]any{"client_message_id": clientMessageID},
+		})
+	}
+	return err
 }
 
 // codexTurnNotificationGate keeps resume-time history replay from mutating the
@@ -3147,8 +3236,15 @@ func (c *codexClient) handleRawNotification(method string, params map[string]any
 	case "turn/started":
 		c.turnStarted = true
 		if turnID := extractNestedString(params, "turn", "id"); turnID != "" {
+			c.stateMu.Lock()
 			c.turnID = turnID
+			c.stateMu.Unlock()
 		}
+		c.steerReadyOnce.Do(func() {
+			if c.steerReady != nil {
+				close(c.steerReady)
+			}
+		})
 		if c.onMessage != nil {
 			c.onMessage(Message{Type: MessageStatus, Status: "running", SessionID: c.threadID})
 		}

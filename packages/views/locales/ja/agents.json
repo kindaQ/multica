@@ -740,6 +740,7 @@
     "kind_agent": "Agent",
     "kind_thinking": "思考",
     "kind_compaction": "コンテキスト圧縮",
+    "kind_live_input": "ユーザーメッセージを受信",
     "kind_error": "エラー",
     "group_calls_other": "{{count}} 回の呼び出し",
     "step_running": "実行中",
