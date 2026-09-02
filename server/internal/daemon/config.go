@@ -88,10 +88,10 @@ const (
 	DefaultAutoUpdateCheckInterval = 6 * time.Hour // how often the daemon polls GitHub for a newer CLI release
 )
 
-// DefaultCodexContextCompactionThreshold asks Codex to compact long,
-// tool-heavy turns before they exhaust the model window. Set
+// DefaultCodexContextCompactionThreshold is the daemon fallback for claim
+// payloads from servers that predate the workspace setting. Set
 // MULTICA_CODEX_CONTEXT_COMPACTION_THRESHOLD=0 to inherit Codex's own default
-// instead.
+// on that compatibility path.
 const DefaultCodexContextCompactionThreshold = 120_000
 
 // DefaultGCArtifactPatterns lists basename matches that the GC loop treats as
@@ -147,7 +147,7 @@ type Config struct {
 	OpenCodeIdleWatchdog            time.Duration // OpenCode-specific no-message window; 0 falls back to AgentIdleWatchdog and values above it cannot extend the global bound
 	AgentIdleWatchdog               time.Duration // force-stop a run when the backend goes silent this long with an empty queue (0 = disabled)
 	AgentToolWatchdog               time.Duration // force-stop a run when a single tool call stays in flight (silent) this long (0 = disabled); backstop for hung tools now that there is no wall-clock cap
-	CodexContextCompactionThreshold int64         // Codex native safe-boundary compaction threshold in context tokens (0 = Codex default)
+	CodexContextCompactionThreshold int64         // fallback for old claim payloads (0 = Codex default)
 	ClaudeArgs                      []string
 	CodexArgs                       []string
 	CodebuddyArgs                   []string

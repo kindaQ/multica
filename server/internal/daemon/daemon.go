@@ -6566,6 +6566,13 @@ func qualifyTaskModel(
 	return qualified
 }
 
+func (d *Daemon) codexContextCompactionThreshold(task Task) int64 {
+	if task.CodexContextCompactionThreshold != nil {
+		return *task.CodexContextCompactionThreshold
+	}
+	return d.cfg.CodexContextCompactionThreshold
+}
+
 func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot int, taskLog *slog.Logger) (taskResult TaskResult, returnErr error) {
 	// A claim carries the task-row agent id both at the top level and inside
 	// the expanded agent configuration. The top-level id is authoritative
@@ -7558,7 +7565,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		OpenclawMode:                    openclawMode,
 		ClaudeSettingsPath:              env.ClaudeSettingsPath,
 		QwenpawWorkspace:                env.QwenpawWorkspace,
-		CodexContextCompactionThreshold: d.cfg.CodexContextCompactionThreshold,
+		CodexContextCompactionThreshold: d.codexContextCompactionThreshold(task),
 	}
 	// Some providers do not reliably load the per-task runtime config files we
 	// write into the task workdir:

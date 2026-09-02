@@ -1968,6 +1968,32 @@ func claimResponseAgentIdentityMatches(resp AgentTaskResponse) bool {
 	return resp.AgentID != "" && resp.Agent != nil && resp.Agent.ID == resp.AgentID
 }
 
+const defaultWorkspaceCodexContextCompactionThreshold int64 = 120_000
+
+func parseWorkspaceCodexContextCompactionThreshold(settings []byte) (*int64, error) {
+	if len(settings) == 0 {
+		threshold := defaultWorkspaceCodexContextCompactionThreshold
+		return &threshold, nil
+	}
+	var value struct {
+		CodexContextCompaction *struct {
+			ThresholdTokens *int64 `json:"threshold_tokens"`
+		} `json:"codex_context_compaction"`
+	}
+	if err := json.Unmarshal(settings, &value); err != nil {
+		return nil, fmt.Errorf("decode workspace settings: %w", err)
+	}
+	if value.CodexContextCompaction == nil || value.CodexContextCompaction.ThresholdTokens == nil {
+		threshold := defaultWorkspaceCodexContextCompactionThreshold
+		return &threshold, nil
+	}
+	threshold := *value.CodexContextCompaction.ThresholdTokens
+	if threshold < 0 {
+		return nil, fmt.Errorf("threshold_tokens must be >= 0")
+	}
+	return &threshold, nil
+}
+
 // buildClaimedTaskResponse assembles the full daemon claim payload for a
 // single already-claimed task and computes the exact comment ids embedded in
 // it (deliveredCommentIDs). Shared by the per-runtime handler
@@ -3050,6 +3076,16 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	if ws, err := h.Queries.GetWorkspace(r.Context(), parseUUID(resp.WorkspaceID)); err == nil {
 		if ws.Context.Valid {
 			resp.WorkspaceContext = ws.Context.String
+		}
+		threshold, parseErr := parseWorkspaceCodexContextCompactionThreshold(ws.Settings)
+		if parseErr != nil {
+			slog.Warn("task claim: invalid Codex context compaction setting; using daemon default",
+				"task_id", uuidToString(task.ID),
+				"workspace_id", resp.WorkspaceID,
+				"error", parseErr,
+			)
+		} else {
+			resp.CodexContextCompactionThreshold = threshold
 		}
 	} else {
 		slog.Warn("task claim: failed to load workspace for context injection",

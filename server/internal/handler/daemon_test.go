@@ -723,6 +723,74 @@ func TestClaimTaskByRuntime_WorkspaceContextEmptyWhenUnset(t *testing.T) {
 	}
 }
 
+func TestParseWorkspaceCodexContextCompactionThreshold(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		settings string
+		want     int64
+		wantErr  bool
+	}{
+		{name: "missing", settings: `{}`, want: 120000},
+		{name: "configured", settings: `{"codex_context_compaction":{"threshold_tokens":80000}}`, want: 80000},
+		{name: "native default", settings: `{"codex_context_compaction":{"threshold_tokens":0}}`, want: 0},
+		{name: "negative", settings: `{"codex_context_compaction":{"threshold_tokens":-1}}`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseWorkspaceCodexContextCompactionThreshold([]byte(tt.settings))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if got == nil || *got != tt.want {
+				t.Fatalf("threshold = %v, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClaimTaskByRuntimeCarriesLatestWorkspaceCodexCompactionThreshold(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+
+	ctx := context.Background()
+	var prior string
+	dbfx.QueryRow(t, `SELECT settings::text FROM workspace WHERE id = $1`, testWorkspaceID).Scan(&prior)
+	dbfx.Exec(t, `UPDATE workspace SET settings = $1::jsonb WHERE id = $2`,
+		`{"codex_context_compaction":{"threshold_tokens":80000}}`, testWorkspaceID)
+	t.Cleanup(func() {
+		_, _ = testPool.Exec(ctx, `UPDATE workspace SET settings = $1::jsonb WHERE id = $2`, prior, testWorkspaceID)
+	})
+
+	runtimeID := createClaimReclaimRuntime(t, ctx, "Workspace Codex compaction claim runtime")
+	agentID, issueID := createClaimReclaimAgentAndIssue(t, ctx, runtimeID, "Workspace Codex compaction claim agent")
+	taskID := createDispatchedClaimFixtureTask(t, ctx, agentID, runtimeID, issueID, "120 seconds", false)
+
+	req := newDaemonTokenRequest("POST", "/api/daemon/runtimes/"+runtimeID+"/tasks/claim", nil,
+		testWorkspaceID, "workspace-codex-compaction-claim")
+	req = withURLParam(req, "runtimeId", runtimeID)
+	w := testutil.Call(t, testHandler.ClaimTaskByRuntime, req).Want(http.StatusOK)
+
+	var resp struct {
+		Task *struct {
+			ID        string `json:"id"`
+			Threshold *int64 `json:"codex_context_compaction_threshold"`
+		} `json:"task"`
+	}
+	w.JSON(&resp)
+	if resp.Task == nil || resp.Task.ID != taskID {
+		t.Fatalf("expected dispatched task %s, got %#v", taskID, resp.Task)
+	}
+	if resp.Task.Threshold == nil || *resp.Task.Threshold != 80_000 {
+		t.Fatalf("threshold = %v, want 80000", resp.Task.Threshold)
+	}
+}
+
 func TestClaimTaskByRuntime_MissingRuntimeOwnerCancelsAndRejects(t *testing.T) {
 	if testHandler == nil || testPool == nil {
 		t.Skip("database not available")

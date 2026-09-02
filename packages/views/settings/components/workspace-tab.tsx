@@ -63,6 +63,10 @@ interface TaskSilentExitMonitorSettings {
   enabled_at: string;
 }
 
+interface CodexContextCompactionSettings {
+  threshold_tokens: number;
+}
+
 const DEFAULT_TASK_SILENT_EXIT_MONITOR: TaskSilentExitMonitorSettings = {
   enabled: false,
   timezone: "UTC",
@@ -70,6 +74,10 @@ const DEFAULT_TASK_SILENT_EXIT_MONITOR: TaskSilentExitMonitorSettings = {
   end_time: "22:00",
   interval_minutes: 10,
   enabled_at: "",
+};
+
+const DEFAULT_CODEX_CONTEXT_COMPACTION: CodexContextCompactionSettings = {
+  threshold_tokens: 120_000,
 };
 
 function browserTimezone() {
@@ -104,6 +112,24 @@ function taskSilentExitMonitorSettings(
         ? interval
         : DEFAULT_TASK_SILENT_EXIT_MONITOR.interval_minutes,
     enabled_at: typeof value.enabled_at === "string" ? value.enabled_at : "",
+  };
+}
+
+function codexContextCompactionSettings(
+  workspace: Workspace | null | undefined,
+): CodexContextCompactionSettings {
+  const raw = workspace?.settings?.codex_context_compaction;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_CODEX_CONTEXT_COMPACTION };
+  }
+  const threshold = Number(
+    (raw as Record<string, unknown>).threshold_tokens,
+  );
+  return {
+    threshold_tokens:
+      Number.isSafeInteger(threshold) && threshold >= 0
+        ? threshold
+        : DEFAULT_CODEX_CONTEXT_COMPACTION.threshold_tokens,
   };
 }
 
@@ -203,6 +229,10 @@ export function WorkspaceTab() {
     String(taskSilentExitMonitorSettings(workspace).interval_minutes),
   );
   const [monitorSaving, setMonitorSaving] = useState(false);
+  const [codexThresholdInput, setCodexThresholdInput] = useState(() =>
+    String(codexContextCompactionSettings(workspace).threshold_tokens),
+  );
+  const [codexSaving, setCodexSaving] = useState(false);
 
   const currentMember = members.find((m) => m.user_id === user?.id) ?? null;
   const canManageWorkspace = currentMember?.role === "owner" || currentMember?.role === "admin";
@@ -231,7 +261,10 @@ export function WorkspaceTab() {
     const next = taskSilentExitMonitorSettings(workspace);
     setMonitorSettings(next);
     setMonitorIntervalInput(String(next.interval_minutes));
-  }, [workspace?.id, workspace?.settings]);
+    setCodexThresholdInput(
+      String(codexContextCompactionSettings(workspace).threshold_tokens),
+    );
+  }, [workspace]);
 
   // Letters + digits only, uppercase, capped at 10 chars. The backend
   // uppercases and trims on its side too — this is purely a UX guardrail
@@ -416,6 +449,44 @@ export function WorkspaceTab() {
     void persistMonitorSettings(next);
   };
 
+  const persistCodexThreshold = async () => {
+    if (!workspace || !canManageWorkspace || codexSaving) return;
+    const threshold = Number(codexThresholdInput);
+    if (!Number.isSafeInteger(threshold) || threshold < 0) {
+      setCodexThresholdInput(
+        String(codexContextCompactionSettings(workspace).threshold_tokens),
+      );
+      return;
+    }
+    const current = codexContextCompactionSettings(workspace).threshold_tokens;
+    if (threshold === current) return;
+
+    setCodexSaving(true);
+    try {
+      const updated = await api.updateWorkspace(workspace.id, {
+        settings: {
+          ...workspace.settings,
+          codex_context_compaction: { threshold_tokens: threshold },
+        },
+      });
+      qc.setQueryData(workspaceKeys.list(), (old: Workspace[] | undefined) =>
+        old?.map((ws) => (ws.id === updated.id ? updated : ws)),
+      );
+      toast.success(t(($) => $.workspace.codex_compaction_toast_saved), {
+        id: "codex-context-compaction-save",
+      });
+    } catch (error) {
+      setCodexThresholdInput(String(current));
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(($) => $.workspace.codex_compaction_toast_failed),
+      );
+    } finally {
+      setCodexSaving(false);
+    }
+  };
+
   if (!workspace) return null;
 
   return (
@@ -579,6 +650,39 @@ export function WorkspaceTab() {
                 {t(($) => $.workspace.manage_hint)}
               </div>
             )}
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title={t(($) => $.workspace.codex_section)}>
+        <SettingsCard>
+          <SettingsRow
+            label={t(($) => $.workspace.codex_compaction_threshold_label)}
+            description={t(
+              ($) => $.workspace.codex_compaction_threshold_description,
+            )}
+            size="text"
+          >
+            <Input
+              type="number"
+              min={0}
+              step={1000}
+              value={codexThresholdInput}
+              disabled={!canManageWorkspace || codexSaving}
+              aria-label={t(
+                ($) => $.workspace.codex_compaction_threshold_label,
+              )}
+              onChange={(event) =>
+                setCodexThresholdInput(event.target.value)
+              }
+              onBlur={() => void persistCodexThreshold()}
+            />
+          </SettingsRow>
+
+          {!canManageWorkspace && (
+            <div className="px-4 py-3 text-caption text-muted-foreground">
+              {t(($) => $.workspace.manage_hint)}
+            </div>
+          )}
         </SettingsCard>
       </SettingsSection>
 

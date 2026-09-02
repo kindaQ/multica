@@ -352,6 +352,12 @@ type AgentTaskResponse struct {
 	// regardless of issue / chat / autopilot / quick-create — sees the same
 	// shared context. Empty when the workspace owner hasn't set it.
 	WorkspaceContext string `json:"workspace_context,omitempty"`
+	// CodexContextCompactionThreshold is the workspace value captured at claim
+	// time. A pointer preserves an explicit zero (use Codex's native default)
+	// while omission remains compatible with older daemons. Because claims read
+	// workspace settings for every task, edits apply to the next task without
+	// restarting the daemon.
+	CodexContextCompactionThreshold *int64 `json:"codex_context_compaction_threshold,omitempty"`
 	// IssueStatuses is the workspace's ACTIVE CUSTOM status catalog (MUL-6460),
 	// injected into the agent brief so agents can see and use statuses beyond
 	// the seven built-ins. Built-ins are omitted: their keys, names, and

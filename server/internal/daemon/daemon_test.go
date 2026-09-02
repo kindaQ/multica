@@ -2400,6 +2400,23 @@ func TestExecuteAndDrain_PersistsContextCompactionAfterBufferedText(t *testing.T
 	}
 }
 
+func TestCodexContextCompactionThresholdPrefersClaimedWorkspaceSetting(t *testing.T) {
+	t.Parallel()
+
+	d := &Daemon{cfg: Config{CodexContextCompactionThreshold: 120_000}}
+	if got := d.codexContextCompactionThreshold(Task{}); got != 120_000 {
+		t.Fatalf("fallback threshold = %d, want 120000", got)
+	}
+	configured := int64(80_000)
+	if got := d.codexContextCompactionThreshold(Task{CodexContextCompactionThreshold: &configured}); got != 80_000 {
+		t.Fatalf("workspace threshold = %d, want 80000", got)
+	}
+	nativeDefault := int64(0)
+	if got := d.codexContextCompactionThreshold(Task{CodexContextCompactionThreshold: &nativeDefault}); got != 0 {
+		t.Fatalf("explicit zero threshold = %d, want 0", got)
+	}
+}
+
 // TestExecuteAndDrain_SeqContinuesAcrossRetry pins the transcript's ordering
 // key: the server sorts a task's messages by seq alone, so a same-task resume
 // retry must keep numbering upwards instead of restarting at 1 and

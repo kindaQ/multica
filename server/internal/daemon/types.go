@@ -99,6 +99,10 @@ type Task struct {
 	// regardless of task kind so the daemon can inject `## Workspace Context`
 	// into the brief. Empty when the owner hasn't set one.
 	WorkspaceContext string `json:"workspace_context,omitempty"`
+	// CodexContextCompactionThreshold is the workspace value captured when this
+	// task was claimed. Nil means the server did not provide an override and the
+	// daemon should use its startup default; a non-nil zero means Codex default.
+	CodexContextCompactionThreshold *int64 `json:"codex_context_compaction_threshold,omitempty"`
 	// IssueStatuses mirrors the claim payload's active CUSTOM status catalog
 	// (MUL-6460): key/name/category/description per status, already in catalog
 	// order. Rendered into the brief's status-command line; empty (including on
