@@ -358,6 +358,10 @@ type AgentTaskResponse struct {
 	// workspace settings for every task, edits apply to the next task without
 	// restarting the daemon.
 	CodexContextCompactionThreshold *int64 `json:"codex_context_compaction_threshold,omitempty"`
+	// ClaudeContextCompactionThreshold is the workspace value captured at claim
+	// time. A pointer preserves zero (use Claude Code's native default) while
+	// omission remains compatible with older daemons.
+	ClaudeContextCompactionThreshold *int64 `json:"claude_context_compaction_threshold,omitempty"`
 	// IssueStatuses is the workspace's ACTIVE CUSTOM status catalog (MUL-6460),
 	// injected into the agent brief so agents can see and use statuses beyond
 	// the seven built-ins. Built-ins are omitted: their keys, names, and

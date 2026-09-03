@@ -833,6 +833,38 @@ func TestLoadConfig_CodexContextCompactionThreshold(t *testing.T) {
 	}
 }
 
+func TestLoadConfig_ClaudeContextCompactionThreshold(t *testing.T) {
+	stageFakeAgent(t)
+	t.Setenv("MULTICA_CLAUDE_CONTEXT_COMPACTION_THRESHOLD", "")
+
+	load := func() (Config, error) {
+		t.Helper()
+		return LoadConfig(Overrides{
+			ServerURL:      "http://localhost:8080",
+			WorkspacesRoot: t.TempDir(),
+		})
+	}
+
+	cfg, err := load()
+	if err != nil {
+		t.Fatalf("LoadConfig default: %v", err)
+	}
+	if got := cfg.ClaudeContextCompactionThreshold; got != DefaultClaudeContextCompactionThreshold {
+		t.Fatalf("ClaudeContextCompactionThreshold = %d, want default %d", got, DefaultClaudeContextCompactionThreshold)
+	}
+
+	t.Setenv("MULTICA_CLAUDE_CONTEXT_COMPACTION_THRESHOLD", "180000")
+	cfg, err = load()
+	if err != nil || cfg.ClaudeContextCompactionThreshold != 180_000 {
+		t.Fatalf("configured threshold: cfg=%#v err=%v", cfg.ClaudeContextCompactionThreshold, err)
+	}
+
+	t.Setenv("MULTICA_CLAUDE_CONTEXT_COMPACTION_THRESHOLD", "80000")
+	if _, err = load(); err == nil {
+		t.Fatal("expected an error for a threshold below Claude Code's minimum")
+	}
+}
+
 // TestLoadConfig_AutoUpdateDefault_CloudOn confirms the symmetric case: a
 // daemon pointed at Multica's hosted cloud keeps the historical opt-in
 // auto-update default. We pass the WSS form of the URL to also exercise that

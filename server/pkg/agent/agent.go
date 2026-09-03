@@ -122,6 +122,12 @@ type ExecOptions struct {
 	// safe-boundary auto compactor. Zero leaves the user's Codex default
 	// unchanged. Other runtimes ignore it.
 	CodexContextCompactionThreshold int64
+	// ClaudeContextCompactionThreshold configures Claude Code's native
+	// safe-boundary auto compactor. Zero leaves Claude's default unchanged.
+	ClaudeContextCompactionThreshold int64
+	// ClaudeAutoCompactSupported is determined from the executable version
+	// already probed by the daemon. Unsupported CLIs keep their native default.
+	ClaudeAutoCompactSupported bool
 }
 
 // runContext derives the execution context for an agent subprocess from the

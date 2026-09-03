@@ -349,6 +349,77 @@ func TestBuildClaudeArgsUsesStrictMCPForManagedConfig(t *testing.T) {
 	}
 }
 
+func TestBuildClaudeArgsAddsSupportedNativeAutoCompactThreshold(t *testing.T) {
+	t.Parallel()
+
+	args := buildClaudeArgs(ExecOptions{
+		ClaudeAutoCompactSupported:       true,
+		ClaudeContextCompactionThreshold: 180_000,
+	}, slog.Default())
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "--autocompact 180000") {
+		t.Fatalf("expected native autocompact args, got %v", args)
+	}
+}
+
+func TestBuildClaudeArgsSkipsAutoCompactForUnsupportedCLI(t *testing.T) {
+	t.Parallel()
+
+	args := buildClaudeArgs(ExecOptions{
+		ClaudeAutoCompactSupported:       false,
+		ClaudeContextCompactionThreshold: 180_000,
+	}, slog.Default())
+	if slices.Contains(args, "--autocompact") {
+		t.Fatalf("unsupported Claude Code must retain its native default, got %v", args)
+	}
+}
+
+func TestClaudeExecuteEmitsSuccessfulNativeCompaction(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script fixture is POSIX-only")
+	}
+
+	fakePath := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\n" +
+		"IFS= read -r _\n" +
+		"echo '{\"type\":\"system\",\"subtype\":\"status\",\"status\":\"compacting\",\"session_id\":\"sess-1\"}'\n" +
+		"echo '{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"compact_result\":\"success\",\"session_id\":\"sess-1\"}'\n" +
+		"echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\",\"session_id\":\"sess-1\"}'\n"
+	writeTestExecutable(t, fakePath, []byte(script))
+
+	backend, err := New("claude", Config{
+		ExecutablePath: fakePath,
+		Env:            map[string]string{"IS_SANDBOX": "1"},
+		Logger:         slog.Default(),
+	})
+	if err != nil {
+		t.Fatalf("new claude backend: %v", err)
+	}
+	session, err := backend.Execute(context.Background(), "prompt", ExecOptions{
+		ClaudeAutoCompactSupported:       true,
+		ClaudeContextCompactionThreshold: 180_000,
+	})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	var compact *Message
+	for message := range session.Messages {
+		if message.Type == MessageContextCompaction {
+			copy := message
+			compact = &copy
+		}
+	}
+	result := <-session.Result
+	if result.Status != "completed" {
+		t.Fatalf("result = %#v", result)
+	}
+	if compact == nil || compact.Input["threshold_tokens"] != int64(180_000) {
+		t.Fatalf("compaction message = %#v", compact)
+	}
+}
+
 // Claude Code reads the per-task CLAUDE.md the daemon writes into the workdir,
 // so the daemon never populates SystemPrompt for it (see
 // providerNeedsInlineSystemPrompt). Forwarding it as --append-system-prompt

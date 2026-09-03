@@ -67,6 +67,10 @@ interface CodexContextCompactionSettings {
   threshold_tokens: number;
 }
 
+interface ClaudeContextCompactionSettings {
+  threshold_tokens: number;
+}
+
 const DEFAULT_TASK_SILENT_EXIT_MONITOR: TaskSilentExitMonitorSettings = {
   enabled: false,
   timezone: "UTC",
@@ -77,6 +81,10 @@ const DEFAULT_TASK_SILENT_EXIT_MONITOR: TaskSilentExitMonitorSettings = {
 };
 
 const DEFAULT_CODEX_CONTEXT_COMPACTION: CodexContextCompactionSettings = {
+  threshold_tokens: 120_000,
+};
+
+const DEFAULT_CLAUDE_CONTEXT_COMPACTION: ClaudeContextCompactionSettings = {
   threshold_tokens: 120_000,
 };
 
@@ -130,6 +138,25 @@ function codexContextCompactionSettings(
       Number.isSafeInteger(threshold) && threshold >= 0
         ? threshold
         : DEFAULT_CODEX_CONTEXT_COMPACTION.threshold_tokens,
+  };
+}
+
+function claudeContextCompactionSettings(
+  workspace: Workspace | null | undefined,
+): ClaudeContextCompactionSettings {
+  const raw = workspace?.settings?.claude_context_compaction;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_CLAUDE_CONTEXT_COMPACTION };
+  }
+  const threshold = Number(
+    (raw as Record<string, unknown>).threshold_tokens,
+  );
+  return {
+    threshold_tokens:
+      Number.isSafeInteger(threshold) &&
+      (threshold === 0 || (threshold >= 100_000 && threshold <= 1_000_000))
+        ? threshold
+        : DEFAULT_CLAUDE_CONTEXT_COMPACTION.threshold_tokens,
   };
 }
 
@@ -233,6 +260,10 @@ export function WorkspaceTab() {
     String(codexContextCompactionSettings(workspace).threshold_tokens),
   );
   const [codexSaving, setCodexSaving] = useState(false);
+  const [claudeThresholdInput, setClaudeThresholdInput] = useState(() =>
+    String(claudeContextCompactionSettings(workspace).threshold_tokens),
+  );
+  const [claudeSaving, setClaudeSaving] = useState(false);
 
   const currentMember = members.find((m) => m.user_id === user?.id) ?? null;
   const canManageWorkspace = currentMember?.role === "owner" || currentMember?.role === "admin";
@@ -263,6 +294,9 @@ export function WorkspaceTab() {
     setMonitorIntervalInput(String(next.interval_minutes));
     setCodexThresholdInput(
       String(codexContextCompactionSettings(workspace).threshold_tokens),
+    );
+    setClaudeThresholdInput(
+      String(claudeContextCompactionSettings(workspace).threshold_tokens),
     );
   }, [workspace]);
 
@@ -487,6 +521,47 @@ export function WorkspaceTab() {
     }
   };
 
+  const persistClaudeThreshold = async () => {
+    if (!workspace || !canManageWorkspace || claudeSaving) return;
+    const threshold = Number(claudeThresholdInput);
+    if (
+      !Number.isSafeInteger(threshold) ||
+      (threshold !== 0 && (threshold < 100_000 || threshold > 1_000_000))
+    ) {
+      setClaudeThresholdInput(
+        String(claudeContextCompactionSettings(workspace).threshold_tokens),
+      );
+      return;
+    }
+    const current = claudeContextCompactionSettings(workspace).threshold_tokens;
+    if (threshold === current) return;
+
+    setClaudeSaving(true);
+    try {
+      const updated = await api.updateWorkspace(workspace.id, {
+        settings: {
+          ...workspace.settings,
+          claude_context_compaction: { threshold_tokens: threshold },
+        },
+      });
+      qc.setQueryData(workspaceKeys.list(), (old: Workspace[] | undefined) =>
+        old?.map((ws) => (ws.id === updated.id ? updated : ws)),
+      );
+      toast.success(t(($) => $.workspace.claude_compaction_toast_saved), {
+        id: "claude-context-compaction-save",
+      });
+    } catch (error) {
+      setClaudeThresholdInput(String(current));
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(($) => $.workspace.claude_compaction_toast_failed),
+      );
+    } finally {
+      setClaudeSaving(false);
+    }
+  };
+
   if (!workspace) return null;
 
   return (
@@ -675,6 +750,40 @@ export function WorkspaceTab() {
                 setCodexThresholdInput(event.target.value)
               }
               onBlur={() => void persistCodexThreshold()}
+            />
+          </SettingsRow>
+
+          {!canManageWorkspace && (
+            <div className="px-4 py-3 text-caption text-muted-foreground">
+              {t(($) => $.workspace.manage_hint)}
+            </div>
+          )}
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title={t(($) => $.workspace.claude_section)}>
+        <SettingsCard>
+          <SettingsRow
+            label={t(($) => $.workspace.claude_compaction_threshold_label)}
+            description={t(
+              ($) => $.workspace.claude_compaction_threshold_description,
+            )}
+            size="text"
+          >
+            <Input
+              type="number"
+              min={0}
+              max={1_000_000}
+              step={1000}
+              value={claudeThresholdInput}
+              disabled={!canManageWorkspace || claudeSaving}
+              aria-label={t(
+                ($) => $.workspace.claude_compaction_threshold_label,
+              )}
+              onChange={(event) =>
+                setClaudeThresholdInput(event.target.value)
+              }
+              onBlur={() => void persistClaudeThreshold()}
             />
           </SettingsRow>
 

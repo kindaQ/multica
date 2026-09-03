@@ -170,6 +170,17 @@ func (v semver) lessThan(other semver) bool {
 	return v.Patch < other.Patch
 }
 
+// ClaudeAutoCompactSupported reports whether the Claude Code CLI accepts the
+// --autocompact flag. Unknown/custom version strings retain the CLI's existing
+// native default instead of risking a task startup failure.
+func ClaudeAutoCompactSupported(detected string) bool {
+	version, err := parseSemver(detected)
+	if err != nil {
+		return false
+	}
+	return !version.lessThan(semver{Major: 2, Minor: 1, Patch: 237})
+}
+
 // BelowMinimumError reports a version that parsed successfully and is below
 // the configured minimum. It is a distinct type so callers can tell a
 // CONFIRMED too-old verdict apart from "could not parse the version": only

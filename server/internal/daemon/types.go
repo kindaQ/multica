@@ -103,6 +103,9 @@ type Task struct {
 	// task was claimed. Nil means the server did not provide an override and the
 	// daemon should use its startup default; a non-nil zero means Codex default.
 	CodexContextCompactionThreshold *int64 `json:"codex_context_compaction_threshold,omitempty"`
+	// ClaudeContextCompactionThreshold is captured from workspace settings at
+	// claim time. Nil uses the daemon fallback; zero keeps Claude's default.
+	ClaudeContextCompactionThreshold *int64 `json:"claude_context_compaction_threshold,omitempty"`
 	// IssueStatuses mirrors the claim payload's active CUSTOM status catalog
 	// (MUL-6460): key/name/category/description per status, already in catalog
 	// order. Rendered into the brief's status-command line; empty (including on

@@ -2015,6 +2015,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		"idle_watchdog", d.cfg.AgentIdleWatchdog,
 		"opencode_idle_watchdog", d.cfg.OpenCodeIdleWatchdog,
 		"codex_context_compaction_threshold", d.cfg.CodexContextCompactionThreshold,
+		"claude_context_compaction_threshold", d.cfg.ClaudeContextCompactionThreshold,
 		"max_concurrent_tasks", d.cfg.MaxConcurrentTasks,
 		"gc_enabled", d.cfg.GCEnabled,
 		"auto_update", d.cfg.AutoUpdateEnabled,
@@ -6624,6 +6625,13 @@ func (d *Daemon) codexContextCompactionThreshold(task Task) int64 {
 	return d.cfg.CodexContextCompactionThreshold
 }
 
+func (d *Daemon) claudeContextCompactionThreshold(task Task) int64 {
+	if task.ClaudeContextCompactionThreshold != nil {
+		return *task.ClaudeContextCompactionThreshold
+	}
+	return d.cfg.ClaudeContextCompactionThreshold
+}
+
 func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot int, taskLog *slog.Logger) (taskResult TaskResult, returnErr error) {
 	// A claim carries the task-row agent id both at the top level and inside
 	// the expanded agent configuration. The top-level id is authoritative
@@ -7580,6 +7588,13 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	selection := resolveTaskModelSelection(ctx, provider, agent.NewCommand(entry.Path, profileFixedArgs),
 		taskModelSelection{Model: model, ThinkingLevel: thinkingLevel, ServiceTier: serviceTier}, taskLog)
 	model, thinkingLevel, serviceTier = selection.Model, selection.ThinkingLevel, selection.ServiceTier
+	claudeVersion := ""
+	if provider == "claude" {
+		claudeVersion = resolvedVersion
+		if claudeVersion == "" {
+			claudeVersion = d.agentVersion("claude")
+		}
+	}
 
 	var idleWatchdogTimeout time.Duration
 	if provider == "opencode" {
@@ -7606,17 +7621,19 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		// only the daemon knows — hence handing the backend finished text rather
 		// than a flag. Empty when the prompt already carries the notice, so a turn
 		// can never pay for it twice (MUL-5722).
-		ResumeExpected:                  task.PriorSessionID != "",
-		ResumeContinuityNotice:          backendResumeContinuityNotice(task),
-		ExtraArgs:                       extraArgs,
-		CustomArgs:                      customArgs,
-		McpConfig:                       mcpConfig,
-		ThinkingLevel:                   thinkingLevel,
-		ServiceTier:                     serviceTier,
-		OpenclawMode:                    openclawMode,
-		ClaudeSettingsPath:              env.ClaudeSettingsPath,
-		QwenpawWorkspace:                env.QwenpawWorkspace,
-		CodexContextCompactionThreshold: d.codexContextCompactionThreshold(task),
+		ResumeExpected:                   task.PriorSessionID != "",
+		ResumeContinuityNotice:           backendResumeContinuityNotice(task),
+		ExtraArgs:                        extraArgs,
+		CustomArgs:                       customArgs,
+		McpConfig:                        mcpConfig,
+		ThinkingLevel:                    thinkingLevel,
+		ServiceTier:                      serviceTier,
+		OpenclawMode:                     openclawMode,
+		ClaudeSettingsPath:               env.ClaudeSettingsPath,
+		QwenpawWorkspace:                 env.QwenpawWorkspace,
+		CodexContextCompactionThreshold:  d.codexContextCompactionThreshold(task),
+		ClaudeContextCompactionThreshold: d.claudeContextCompactionThreshold(task),
+		ClaudeAutoCompactSupported:       agent.ClaudeAutoCompactSupported(claudeVersion),
 	}
 	// Some providers do not reliably load the per-task runtime config files we
 	// write into the task workdir:

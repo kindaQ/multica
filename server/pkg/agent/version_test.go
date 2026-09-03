@@ -52,6 +52,23 @@ func TestSemverLessThan(t *testing.T) {
 	}
 }
 
+func TestClaudeAutoCompactSupported(t *testing.T) {
+	tests := []struct {
+		version string
+		want    bool
+	}{
+		{version: "2.1.236 (Claude Code)", want: false},
+		{version: "2.1.237 (Claude Code)", want: true},
+		{version: "2.2.0", want: true},
+		{version: "unknown", want: false},
+	}
+	for _, tt := range tests {
+		if got := ClaudeAutoCompactSupported(tt.version); got != tt.want {
+			t.Errorf("ClaudeAutoCompactSupported(%q) = %v, want %v", tt.version, got, tt.want)
+		}
+	}
+}
+
 func TestCheckMinCLIVersion(t *testing.T) {
 	tests := []struct {
 		name    string

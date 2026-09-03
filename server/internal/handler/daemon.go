@@ -1969,6 +1969,7 @@ func claimResponseAgentIdentityMatches(resp AgentTaskResponse) bool {
 }
 
 const defaultWorkspaceCodexContextCompactionThreshold int64 = 120_000
+const defaultWorkspaceClaudeContextCompactionThreshold int64 = 120_000
 
 func parseWorkspaceCodexContextCompactionThreshold(settings []byte) (*int64, error) {
 	if len(settings) == 0 {
@@ -1990,6 +1991,30 @@ func parseWorkspaceCodexContextCompactionThreshold(settings []byte) (*int64, err
 	threshold := *value.CodexContextCompaction.ThresholdTokens
 	if threshold < 0 {
 		return nil, fmt.Errorf("threshold_tokens must be >= 0")
+	}
+	return &threshold, nil
+}
+
+func parseWorkspaceClaudeContextCompactionThreshold(settings []byte) (*int64, error) {
+	if len(settings) == 0 {
+		threshold := defaultWorkspaceClaudeContextCompactionThreshold
+		return &threshold, nil
+	}
+	var value struct {
+		ClaudeContextCompaction *struct {
+			ThresholdTokens *int64 `json:"threshold_tokens"`
+		} `json:"claude_context_compaction"`
+	}
+	if err := json.Unmarshal(settings, &value); err != nil {
+		return nil, fmt.Errorf("decode workspace settings: %w", err)
+	}
+	if value.ClaudeContextCompaction == nil || value.ClaudeContextCompaction.ThresholdTokens == nil {
+		threshold := defaultWorkspaceClaudeContextCompactionThreshold
+		return &threshold, nil
+	}
+	threshold := *value.ClaudeContextCompaction.ThresholdTokens
+	if threshold != 0 && (threshold < 100_000 || threshold > 1_000_000) {
+		return nil, fmt.Errorf("threshold_tokens must be 0 or between 100000 and 1000000")
 	}
 	return &threshold, nil
 }
@@ -3086,6 +3111,16 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			)
 		} else {
 			resp.CodexContextCompactionThreshold = threshold
+		}
+		claudeThreshold, parseErr := parseWorkspaceClaudeContextCompactionThreshold(ws.Settings)
+		if parseErr != nil {
+			slog.Warn("task claim: invalid Claude context compaction setting; using daemon default",
+				"task_id", uuidToString(task.ID),
+				"workspace_id", resp.WorkspaceID,
+				"error", parseErr,
+			)
+		} else {
+			resp.ClaudeContextCompactionThreshold = claudeThreshold
 		}
 	} else {
 		slog.Warn("task claim: failed to load workspace for context injection",

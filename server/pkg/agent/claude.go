@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -238,6 +239,17 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 			case "system":
 				if msg.SessionID != "" {
 					sessionID = msg.SessionID
+				}
+				if msg.CompactResult == "success" {
+					input := map[string]any{"runtime": "claude"}
+					if opts.ClaudeContextCompactionThreshold > 0 {
+						input["threshold_tokens"] = opts.ClaudeContextCompactionThreshold
+					}
+					trySend(msgCh, Message{
+						Type:    MessageContextCompaction,
+						Content: "Claude Code compacted the conversation context at a native safe boundary",
+						Input:   input,
+					})
 				}
 				trySend(msgCh, Message{Type: MessageStatus, Status: "running", SessionID: sessionID})
 			case "result":
@@ -535,11 +547,14 @@ func claudeMapHasAsyncLaunchStatus(value map[string]any) bool {
 // ── Claude SDK JSON types ──
 
 type claudeSDKMessage struct {
-	Type      string          `json:"type"`
-	Message   json.RawMessage `json:"message,omitempty"`
-	Subtype   string          `json:"subtype,omitempty"`
-	SessionID string          `json:"session_id,omitempty"`
-	Model     string          `json:"model,omitempty"`
+	Type          string          `json:"type"`
+	Message       json.RawMessage `json:"message,omitempty"`
+	Subtype       string          `json:"subtype,omitempty"`
+	SessionID     string          `json:"session_id,omitempty"`
+	Model         string          `json:"model,omitempty"`
+	Status        string          `json:"status,omitempty"`
+	CompactResult string          `json:"compact_result,omitempty"`
+	CompactError  string          `json:"compact_error,omitempty"`
 
 	// result fields
 	ResultText string `json:"result,omitempty"`
@@ -706,7 +721,8 @@ var claudeBlockedArgs = map[string]blockedArgMode{
 	// nevertheless writes it in custom_args we drop the duplicate and
 	// log a warning rather than letting the CLI receive two conflicting
 	// --effort values.
-	"--effort": blockedWithValue,
+	"--effort":      blockedWithValue,
+	"--autocompact": blockedWithValue,
 }
 
 func buildClaudeArgs(opts ExecOptions, logger *slog.Logger) []string {
@@ -742,6 +758,9 @@ func buildClaudeArgs(opts ExecOptions, logger *slog.Logger) []string {
 	}
 	if opts.MaxTurns > 0 {
 		args = append(args, "--max-turns", fmt.Sprintf("%d", opts.MaxTurns))
+	}
+	if opts.ClaudeAutoCompactSupported && opts.ClaudeContextCompactionThreshold > 0 {
+		args = append(args, "--autocompact", strconv.FormatInt(opts.ClaudeContextCompactionThreshold, 10))
 	}
 	// SystemPrompt is intentionally not forwarded as --append-system-prompt:
 	// Claude Code loads the per-task CLAUDE.md the daemon writes into the

@@ -296,4 +296,28 @@ describe("WorkspaceTab — automatic updates", () => {
       });
     });
   });
+
+  it("saves a workspace Claude Code compaction threshold for future tasks", async () => {
+    workspaceRef.current.settings = { existing_setting: true };
+    const user = setupUser();
+    render(<WorkspaceTab />, { wrapper: I18nWrapper });
+
+    const input = screen.getByRole("spinbutton", {
+      name: "Claude Code context compaction threshold (tokens)",
+    });
+    expect(input).toHaveValue(120000);
+
+    await user.clear(input);
+    await user.type(input, "180000");
+    await user.tab();
+
+    await waitFor(() => {
+      expect(mockUpdateWorkspace).toHaveBeenCalledWith("workspace-1", {
+        settings: {
+          existing_setting: true,
+          claude_context_compaction: { threshold_tokens: 180000 },
+        },
+      });
+    });
+  });
 });

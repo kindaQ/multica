@@ -93,6 +93,7 @@ const (
 // MULTICA_CODEX_CONTEXT_COMPACTION_THRESHOLD=0 to inherit Codex's own default
 // on that compatibility path.
 const DefaultCodexContextCompactionThreshold = 120_000
+const DefaultClaudeContextCompactionThreshold = 120_000
 
 // DefaultGCArtifactPatterns lists basename matches that the GC loop treats as
 // regenerable build artifacts. Kept conservative: only directories that are
@@ -142,17 +143,18 @@ type Config struct {
 	// unset: the backend keeps its default ceiling, which CodexSemanticInactivityTimeout
 	// can only shrink. A positive value raises (or lowers) that ceiling outright,
 	// for app-servers that are legitimately slow to their first event (GH #3262).
-	CodexFirstTurnNoProgressTimeout time.Duration
-	CodexHandshakeTimeout           time.Duration
-	OpenCodeIdleWatchdog            time.Duration // OpenCode-specific no-message window; 0 falls back to AgentIdleWatchdog and values above it cannot extend the global bound
-	AgentIdleWatchdog               time.Duration // force-stop a run when the backend goes silent this long with an empty queue (0 = disabled)
-	AgentToolWatchdog               time.Duration // force-stop a run when a single tool call stays in flight (silent) this long (0 = disabled); backstop for hung tools now that there is no wall-clock cap
-	CodexContextCompactionThreshold int64         // fallback for old claim payloads (0 = Codex default)
-	ClaudeArgs                      []string
-	CodexArgs                       []string
-	CodebuddyArgs                   []string
-	QwenArgs                        []string
-	QwenpawArgs                     []string
+	CodexFirstTurnNoProgressTimeout  time.Duration
+	CodexHandshakeTimeout            time.Duration
+	OpenCodeIdleWatchdog             time.Duration // OpenCode-specific no-message window; 0 falls back to AgentIdleWatchdog and values above it cannot extend the global bound
+	AgentIdleWatchdog                time.Duration // force-stop a run when the backend goes silent this long with an empty queue (0 = disabled)
+	AgentToolWatchdog                time.Duration // force-stop a run when a single tool call stays in flight (silent) this long (0 = disabled); backstop for hung tools now that there is no wall-clock cap
+	CodexContextCompactionThreshold  int64         // fallback for old claim payloads (0 = Codex default)
+	ClaudeContextCompactionThreshold int64         // fallback for old claim payloads (0 = Claude default)
+	ClaudeArgs                       []string
+	CodexArgs                        []string
+	CodebuddyArgs                    []string
+	QwenArgs                         []string
+	QwenpawArgs                      []string
 
 	// ProfileCommandOverrides maps a custom runtime profile_id -> the absolute
 	// executable path to use for that profile on THIS machine (MUL-3284).
@@ -394,6 +396,13 @@ func LoadConfig(overrides Overrides) (Config, error) {
 	if contextCompactionThreshold < 0 {
 		return Config{}, fmt.Errorf("MULTICA_CODEX_CONTEXT_COMPACTION_THRESHOLD must be >= 0")
 	}
+	claudeContextCompactionThreshold, err := intFromEnv("MULTICA_CLAUDE_CONTEXT_COMPACTION_THRESHOLD", DefaultClaudeContextCompactionThreshold)
+	if err != nil {
+		return Config{}, err
+	}
+	if claudeContextCompactionThreshold != 0 && (claudeContextCompactionThreshold < 100_000 || claudeContextCompactionThreshold > 1_000_000) {
+		return Config{}, fmt.Errorf("MULTICA_CLAUDE_CONTEXT_COMPACTION_THRESHOLD must be 0 or between 100000 and 1000000")
+	}
 
 	maxConcurrentTasks, err := intFromEnv("MULTICA_DAEMON_MAX_CONCURRENT_TASKS", DefaultMaxConcurrentTasks)
 	if err != nil {
@@ -547,49 +556,50 @@ func LoadConfig(overrides Overrides) (Config, error) {
 	}
 
 	return Config{
-		ServerBaseURL:                   serverBaseURL,
-		DaemonID:                        daemonID,
-		LegacyDaemonIDs:                 legacyDaemonIDs,
-		DeviceName:                      deviceName,
-		RuntimeName:                     runtimeName,
-		Profile:                         profile,
-		Agents:                          agents,
-		WorkspacesRoot:                  workspacesRoot,
-		KeepEnvAfterTask:                keepEnv,
-		GCEnabled:                       gcEnabled,
-		GCInterval:                      gcInterval,
-		GCTTL:                           gcTTL,
-		GCCompletedTaskTTL:              gcCompletedTaskTTL,
-		GCOrphanTTL:                     gcOrphanTTL,
-		GCArtifactTTL:                   gcArtifactTTL,
-		GCArtifactPatterns:              gcArtifactPatterns,
-		GCRepoTTL:                       gcRepoTTL,
-		GCRepoMaintenanceEnabled:        gcRepoMaintenanceEnabled,
-		GCCodexSessionTTL:               gcCodexSessionTTL,
-		GCHermesMemoryTTL:               gcHermesMemoryTTL,
-		GCHermesSessionTTL:              gcHermesSessionTTL,
-		GCTaskTempLegacyTTL:             gcTaskTempLegacyTTL,
-		AutoUpdateEnabled:               autoUpdateEnabled,
-		AutoUpdateCheckInterval:         autoUpdateInterval,
-		AutoReloadEnabled:               autoReloadEnabled,
-		HealthPort:                      healthPort,
-		MaxConcurrentTasks:              maxConcurrentTasks,
-		PollInterval:                    pollInterval,
-		HeartbeatInterval:               heartbeatInterval,
-		AgentTimeout:                    agentTimeout,
-		CodexSemanticInactivityTimeout:  codexSemanticInactivityTimeout,
-		CodexFirstTurnNoProgressTimeout: codexFirstTurnNoProgressTimeout,
-		CodexHandshakeTimeout:           codexHandshakeTimeout,
-		OpenCodeIdleWatchdog:            openCodeIdleWatchdog,
-		AgentIdleWatchdog:               agentIdleWatchdog,
-		AgentToolWatchdog:               agentToolWatchdog,
-		CodexContextCompactionThreshold: int64(contextCompactionThreshold),
-		ClaudeArgs:                      claudeArgs,
-		CodexArgs:                       codexArgs,
-		CodebuddyArgs:                   codebuddyArgs,
-		QwenArgs:                        qwenArgs,
-		QwenpawArgs:                     qwenpawArgs,
-		ProfileCommandOverrides:         profileCommandOverrides,
+		ServerBaseURL:                    serverBaseURL,
+		DaemonID:                         daemonID,
+		LegacyDaemonIDs:                  legacyDaemonIDs,
+		DeviceName:                       deviceName,
+		RuntimeName:                      runtimeName,
+		Profile:                          profile,
+		Agents:                           agents,
+		WorkspacesRoot:                   workspacesRoot,
+		KeepEnvAfterTask:                 keepEnv,
+		GCEnabled:                        gcEnabled,
+		GCInterval:                       gcInterval,
+		GCTTL:                            gcTTL,
+		GCCompletedTaskTTL:               gcCompletedTaskTTL,
+		GCOrphanTTL:                      gcOrphanTTL,
+		GCArtifactTTL:                    gcArtifactTTL,
+		GCArtifactPatterns:               gcArtifactPatterns,
+		GCRepoTTL:                        gcRepoTTL,
+		GCRepoMaintenanceEnabled:         gcRepoMaintenanceEnabled,
+		GCCodexSessionTTL:                gcCodexSessionTTL,
+		GCHermesMemoryTTL:                gcHermesMemoryTTL,
+		GCHermesSessionTTL:               gcHermesSessionTTL,
+		GCTaskTempLegacyTTL:              gcTaskTempLegacyTTL,
+		AutoUpdateEnabled:                autoUpdateEnabled,
+		AutoUpdateCheckInterval:          autoUpdateInterval,
+		AutoReloadEnabled:                autoReloadEnabled,
+		HealthPort:                       healthPort,
+		MaxConcurrentTasks:               maxConcurrentTasks,
+		PollInterval:                     pollInterval,
+		HeartbeatInterval:                heartbeatInterval,
+		AgentTimeout:                     agentTimeout,
+		CodexSemanticInactivityTimeout:   codexSemanticInactivityTimeout,
+		CodexFirstTurnNoProgressTimeout:  codexFirstTurnNoProgressTimeout,
+		CodexHandshakeTimeout:            codexHandshakeTimeout,
+		OpenCodeIdleWatchdog:             openCodeIdleWatchdog,
+		AgentIdleWatchdog:                agentIdleWatchdog,
+		AgentToolWatchdog:                agentToolWatchdog,
+		CodexContextCompactionThreshold:  int64(contextCompactionThreshold),
+		ClaudeContextCompactionThreshold: int64(claudeContextCompactionThreshold),
+		ClaudeArgs:                       claudeArgs,
+		CodexArgs:                        codexArgs,
+		CodebuddyArgs:                    codebuddyArgs,
+		QwenArgs:                         qwenArgs,
+		QwenpawArgs:                      qwenpawArgs,
+		ProfileCommandOverrides:          profileCommandOverrides,
 	}, nil
 }
 

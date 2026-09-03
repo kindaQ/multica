@@ -753,6 +753,37 @@ func TestParseWorkspaceCodexContextCompactionThreshold(t *testing.T) {
 	}
 }
 
+func TestParseWorkspaceClaudeContextCompactionThreshold(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		settings string
+		want     int64
+		wantErr  bool
+	}{
+		{name: "missing", settings: `{}`, want: 120000},
+		{name: "configured", settings: `{"claude_context_compaction":{"threshold_tokens":180000}}`, want: 180000},
+		{name: "native default", settings: `{"claude_context_compaction":{"threshold_tokens":0}}`, want: 0},
+		{name: "below minimum", settings: `{"claude_context_compaction":{"threshold_tokens":80000}}`, wantErr: true},
+		{name: "above maximum", settings: `{"claude_context_compaction":{"threshold_tokens":1000001}}`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseWorkspaceClaudeContextCompactionThreshold([]byte(tt.settings))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if got == nil || *got != tt.want {
+				t.Fatalf("threshold = %v, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestClaimTaskByRuntimeCarriesLatestWorkspaceCodexCompactionThreshold(t *testing.T) {
 	if testHandler == nil || testPool == nil {
 		t.Skip("database not available")
