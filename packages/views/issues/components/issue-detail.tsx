@@ -14,6 +14,8 @@ import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { AppLink, useBackOrReplace } from "../../navigation";
 import {
   Archive,
+  ArrowDown,
+  ArrowUp,
   Calendar,
   CalendarClock,
   CalendarDays,
@@ -1212,6 +1214,8 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
   // Virtuoso prop would never receive the element. Callback ref + state fixes
   // that: setState triggers the re-render that hands Virtuoso the element.
   const [scrollContainerEl, setScrollContainerEl] = useState<HTMLDivElement | null>(null);
+  const [showScrollToTop, setShowScrollToTop] = useState(false);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   // Bottom comment composer. Measured when scrolling a freshly posted comment
   // into view so its bottom lands above the composer rather than behind it.
   const composerRef = useRef<HTMLDivElement | null>(null);
@@ -1262,6 +1266,18 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
   // User preference: pin the bottom comment bar to the scroll viewport. Off
   // below `md` regardless of the preference — see the hook.
   const stickyComposer = useStickyComposer();
+
+  const scrollIssueToTop = useCallback(() => {
+    scrollContainerEl?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [scrollContainerEl]);
+
+  const scrollIssueToBottom = useCallback(() => {
+    if (!scrollContainerEl) return;
+    scrollContainerEl.scrollTo({
+      top: Math.max(0, scrollContainerEl.scrollHeight - scrollContainerEl.clientHeight),
+      behavior: "smooth",
+    });
+  }, [scrollContainerEl]);
 
   // Per-session: which resolved threads the user has temporarily expanded.
   // Not persisted (matches Linear) — reload collapses everything back to bars.
@@ -1530,6 +1546,38 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
     () => flattenGroups(timelineView.groups, expandedResolved),
     [timelineView.groups, expandedResolved],
   );
+
+  useEffect(() => {
+    const container = scrollContainerEl;
+    if (!container) {
+      setShowScrollToTop(false);
+      setShowScrollToBottom(false);
+      return;
+    }
+
+    const threshold = 300;
+    const update = () => {
+      const distanceFromBottom =
+        container.scrollHeight - container.clientHeight - container.scrollTop;
+      setShowScrollToTop(container.scrollTop > threshold);
+      setShowScrollToBottom(distanceFromBottom > threshold);
+    };
+
+    container.addEventListener("scroll", update, { passive: true });
+    const frame = requestAnimationFrame(update);
+    const resizeObserver =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    resizeObserver?.observe(container);
+    if (container.firstElementChild instanceof HTMLElement) {
+      resizeObserver?.observe(container.firstElementChild);
+    }
+
+    return () => {
+      container.removeEventListener("scroll", update);
+      cancelAnimationFrame(frame);
+      resizeObserver?.disconnect();
+    };
+  }, [scrollContainerEl, items.length]);
 
   // In-page find (Cmd/Ctrl+F). `items.length` is the content signal that
   // triggers a match recompute when comments are added/removed; text edits
@@ -3541,6 +3589,46 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
             highlightedThreadId={threadNavHoverId}
             className="absolute bottom-0 right-3 top-12"
           />
+        )}
+        {!isMobile && (showScrollToTop || showScrollToBottom) && (
+          <div className="absolute bottom-24 right-10 z-20 flex flex-col gap-2">
+            {showScrollToTop && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={(
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      className="rounded-full bg-background/90 text-muted-foreground shadow-sm backdrop-blur-sm hover:text-foreground"
+                      onClick={scrollIssueToTop}
+                      data-testid="issue-scroll-to-top"
+                    >
+                      <ArrowUp />
+                    </Button>
+                  )}
+                />
+                <TooltipContent side="left">{t(($) => $.detail.scroll_to_top)}</TooltipContent>
+              </Tooltip>
+            )}
+            {showScrollToBottom && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={(
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      className="rounded-full bg-background/90 text-muted-foreground shadow-sm backdrop-blur-sm hover:text-foreground"
+                      onClick={scrollIssueToBottom}
+                      data-testid="issue-scroll-to-bottom"
+                    >
+                      <ArrowDown />
+                    </Button>
+                  )}
+                />
+                <TooltipContent side="left">{t(($) => $.detail.scroll_to_latest)}</TooltipContent>
+              </Tooltip>
+            )}
+          </div>
         )}
       </div>
     </ImageSequenceProvider>

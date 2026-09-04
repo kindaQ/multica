@@ -423,6 +423,8 @@
       "hint_close": "close"
     },
     "sidebar_tooltip": "Toggle right sidebar",
+    "scroll_to_top": "Back to top",
+    "scroll_to_latest": "Jump to latest comment",
     "find": {
       "placeholder": "Find in issue...",
       "count": "{{current}}/{{total}}",

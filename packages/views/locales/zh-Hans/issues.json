@@ -415,6 +415,8 @@
       "hint_close": "关闭"
     },
     "sidebar_tooltip": "切换右侧边栏",
+    "scroll_to_top": "返回顶部",
+    "scroll_to_latest": "跳到最新评论",
     "find": {
       "placeholder": "在任务中查找...",
       "count": "{{current}}/{{total}}",

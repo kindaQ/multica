@@ -417,6 +417,8 @@
       "hint_close": "閉じる"
     },
     "sidebar_tooltip": "右サイドバーの開閉",
+    "scroll_to_top": "先頭に戻る",
+    "scroll_to_latest": "最新のコメントへ移動",
     "find": {
       "placeholder": "タスク内を検索...",
       "count": "{{current}}/{{total}}",

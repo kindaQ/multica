@@ -1102,6 +1102,35 @@ describe("IssueDetail (shared)", () => {
     expect(container.querySelector(".sticky.bottom-0")).not.toBeNull();
   });
 
+  it("shows lightweight top and latest-comment jump controls away from both edges", async () => {
+    const { container } = renderIssueDetail();
+    await screen.findByText("Implement authentication");
+
+    const scrollRoot = container.querySelector<HTMLElement>("[data-tab-scroll-root]")!;
+    Object.defineProperties(scrollRoot, {
+      scrollHeight: { configurable: true, value: 2400 },
+      clientHeight: { configurable: true, value: 600 },
+      scrollTop: { configurable: true, writable: true, value: 700 },
+    });
+    const scrollTo = vi.fn();
+    scrollRoot.scrollTo = scrollTo;
+    fireEvent.scroll(scrollRoot);
+
+    const topButton = await screen.findByTestId("issue-scroll-to-top");
+    const bottomButton = await screen.findByTestId("issue-scroll-to-bottom");
+    fireEvent.click(topButton);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+    fireEvent.click(bottomButton);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1800, behavior: "smooth" });
+
+    scrollRoot.scrollTop = 1800;
+    fireEvent.scroll(scrollRoot);
+    await waitFor(() => {
+      expect(screen.queryByTestId("issue-scroll-to-bottom")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("issue-scroll-to-top")).toBeInTheDocument();
+  });
+
   it("lets the composer ride the end of the timeline on mobile", async () => {
     // A pinned composer on a phone sits on the chat launcher's corner at every
     // scroll position, and the part it covers is its own send button.
