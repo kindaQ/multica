@@ -20,6 +20,8 @@ func TestParseRouteCommand(t *testing.T) {
 		{name: "cancel case insensitive", input: "/ROUTE CANCEL", want: routeCommand{Action: "cancel"}},
 		{name: "issue and agent", input: "/route --issue MUL-42 --agent Writer", want: routeCommand{Action: "set", Issue: "MUL-42", Agent: "Writer"}},
 		{name: "inline message", input: "/route --issue MUL-42 --agent Writer 请检查登录失败的问题", want: routeCommand{Action: "set", Issue: "MUL-42", Agent: "Writer", Message: "请检查登录失败的问题"}},
+		{name: "fresh inline message", input: "/route --issue MUL-42 --agent Writer --fresh 请重新分析", want: routeCommand{Action: "set", Issue: "MUL-42", Agent: "Writer", Message: "请重新分析", Fresh: true}},
+		{name: "fresh next message", input: "/route --agent Writer --fresh", want: routeCommand{Action: "set", Agent: "Writer", Fresh: true}},
 		{name: "inline multiline message", input: "/route --agent Writer 第一行\n第二行", want: routeCommand{Action: "set", Agent: "Writer", Message: "第一行\n第二行"}},
 		{name: "inline message delimiter", input: "/route --agent Writer -- --check config", want: routeCommand{Action: "set", Agent: "Writer", Message: "--check config"}},
 		{name: "legacy at agent remains accepted", input: "/route --agent @Writer", want: routeCommand{Action: "set", Agent: "@Writer"}},

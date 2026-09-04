@@ -1328,10 +1328,12 @@ FROM channel_media_pending_object;
 -- name: UpsertChannelRouteContext :one
 INSERT INTO channel_route_context (
     workspace_id, installation_id, channel_type, conversation_key,
-    channel_user_id, issue_id, agent_id, source_message_id, expires_at
+    channel_user_id, issue_id, agent_id, source_message_id, expires_at,
+    force_fresh_session
 ) VALUES (
     @workspace_id, @installation_id, @channel_type, @conversation_key,
-    @channel_user_id, @issue_id, @agent_id, @source_message_id, @expires_at
+    @channel_user_id, @issue_id, @agent_id, @source_message_id, @expires_at,
+    @force_fresh_session
 )
 ON CONFLICT (installation_id, conversation_key, channel_user_id)
 WHERE consumed_at IS NULL
@@ -1342,6 +1344,7 @@ DO UPDATE SET
     agent_id          = EXCLUDED.agent_id,
     source_message_id = EXCLUDED.source_message_id,
     expires_at        = EXCLUDED.expires_at,
+    force_fresh_session = EXCLUDED.force_fresh_session,
     updated_at        = now()
 RETURNING *;
 

@@ -116,9 +116,12 @@ type RouteResolution struct {
 	// InputText replaces the route directive with an inline message body. An
 	// empty value preserves the existing one-shot route command behavior.
 	InputText string
-	Handled   bool
-	Ignored   bool
-	Message   string
+	// ForceFresh starts the routed message in a new model session while keeping
+	// the selected issue, agent, skills, and checkout context.
+	ForceFresh bool
+	Handled    bool
+	Ignored    bool
+	Message    string
 }
 
 // RouteResolver applies reply routing and one-shot route context after the

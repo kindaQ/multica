@@ -101,6 +101,23 @@ func TestIsNoteComment(t *testing.T) {
 	}
 }
 
+func TestIsFreshComment(t *testing.T) {
+	tests := []struct {
+		content string
+		want    bool
+	}{
+		{content: "/fresh [@Planner](mention://agent/id) reconsider this", want: true},
+		{content: "  /FRESH\nstart again", want: true},
+		{content: "/freshness is useful", want: false},
+		{content: "please /fresh", want: false},
+	}
+	for _, test := range tests {
+		if got := isFreshComment(test.content); got != test.want {
+			t.Errorf("isFreshComment(%q) = %v, want %v", test.content, got, test.want)
+		}
+	}
+}
+
 // TestTriggerTasksForComment_NoteShortCircuits proves a /note comment returns
 // before the cascade tries to resolve mentions, parent ownership, or assignee
 // fallback. A nil-Queries Handler would panic if the /note guard were missing or

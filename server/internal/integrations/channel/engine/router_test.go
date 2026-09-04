@@ -342,9 +342,11 @@ func (f *fakeIssues) Create(_ context.Context, p service.IssueCreateParams, o se
 type fakeIssueIngester struct {
 	result IssueIngressResult
 	err    error
+	params IssueIngressParams
 }
 
-func (f *fakeIssueIngester) IngestIssueMessage(context.Context, IssueIngressParams) (IssueIngressResult, error) {
+func (f *fakeIssueIngester) IngestIssueMessage(_ context.Context, params IssueIngressParams) (IssueIngressResult, error) {
+	f.params = params
 	return f.result, f.err
 }
 
@@ -581,6 +583,21 @@ func TestRouter_IssueRouteStartsTypingWithTaskKey(t *testing.T) {
 	}
 	if got := h.typing.lastKey(); got != taskID {
 		t.Fatalf("typing key = %s, want issue task id %s", uuidString(got), uuidString(taskID))
+	}
+}
+
+func TestRouter_IssueRoutePropagatesFreshFromRoute(t *testing.T) {
+	h := newHarness(t)
+	h.media.noMedia = true
+	issueID := uuidFromString(t, "77777777-7777-4777-8777-777777777777")
+	h.route.result = RouteResolution{IssueID: issueID, ForceFresh: true}
+	h.issueIngest.result = IssueIngressResult{DedupMarked: true}
+
+	if err := h.router.Handle(context.Background(), p2pMessage(t)); err != nil {
+		t.Fatalf("Handle() error = %v", err)
+	}
+	if !h.issueIngest.params.Message.ForceFresh {
+		t.Fatal("fresh route did not propagate to issue ingestion")
 	}
 }
 

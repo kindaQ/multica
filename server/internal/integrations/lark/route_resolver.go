@@ -95,6 +95,7 @@ func (r *RouteResolver) ResolveRoute(ctx context.Context, inst engine.ResolvedIn
 	if err != nil {
 		return result, fmt.Errorf("load pending route: %w", err)
 	}
+	result.ForceFresh = selected.ForceFreshSession
 	return r.applyRoute(ctx, result, selected.IssueID, selected.AgentID, selected.ID)
 }
 
@@ -144,7 +145,7 @@ func (r *RouteResolver) handleCommand(ctx context.Context, result engine.RouteRe
 		if err != nil {
 			return result, fmt.Errorf("get route status: %w", err)
 		}
-		result.Message = routeSummary(current.IssueID, current.AgentID, current.ExpiresAt.Time)
+		result.Message = routeSummary(current.IssueID, current.AgentID, current.ExpiresAt.Time, current.ForceFreshSession)
 		return result, nil
 	}
 
@@ -166,15 +167,16 @@ func (r *RouteResolver) handleCommand(ctx context.Context, result engine.RouteRe
 	}
 
 	row, err := r.q.UpsertChannelRouteContext(ctx, db.UpsertChannelRouteContextParams{
-		WorkspaceID:     result.Installation.WorkspaceID,
-		InstallationID:  result.Installation.ID,
-		ChannelType:     channelTypeFeishu,
-		ConversationKey: key,
-		ChannelUserID:   msg.Source.SenderID,
-		IssueID:         issueID,
-		AgentID:         agentID,
-		SourceMessageID: textOrNull(msg.MessageID),
-		ExpiresAt:       pgtype.Timestamptz{Time: r.now().Add(routeContextTTL), Valid: true},
+		WorkspaceID:       result.Installation.WorkspaceID,
+		InstallationID:    result.Installation.ID,
+		ChannelType:       channelTypeFeishu,
+		ConversationKey:   key,
+		ChannelUserID:     msg.Source.SenderID,
+		IssueID:           issueID,
+		AgentID:           agentID,
+		SourceMessageID:   textOrNull(msg.MessageID),
+		ExpiresAt:         pgtype.Timestamptz{Time: r.now().Add(routeContextTTL), Valid: true},
+		ForceFreshSession: cmd.Fresh,
 	})
 	if err != nil {
 		return result, fmt.Errorf("save route: %w", err)
@@ -182,6 +184,7 @@ func (r *RouteResolver) handleCommand(ctx context.Context, result engine.RouteRe
 	_ = sender // retained in the signature for future per-issue authorization.
 	if cmd.Message != "" {
 		result.Handled = false
+		result.ForceFresh = cmd.Fresh
 		result, err = r.applyRoute(ctx, result, row.IssueID, row.AgentID, row.ID)
 		if err != nil || result.Handled {
 			return result, err
@@ -189,7 +192,7 @@ func (r *RouteResolver) handleCommand(ctx context.Context, result engine.RouteRe
 		result.InputText = cmd.Message
 		return result, nil
 	}
-	result.Message = routeSummary(row.IssueID, row.AgentID, row.ExpiresAt.Time)
+	result.Message = routeSummary(row.IssueID, row.AgentID, row.ExpiresAt.Time, row.ForceFreshSession)
 	return result, nil
 }
 
@@ -345,6 +348,7 @@ type routeCommand struct {
 	Issue   string
 	Agent   string
 	Message string
+	Fresh   bool
 }
 
 var routeTokenPattern = regexp.MustCompile(`\S+`)
@@ -386,6 +390,8 @@ func parseRouteCommand(text string) (routeCommand, error) {
 			}
 			i++
 			cmd.Agent = token(i)
+		case "--fresh":
+			cmd.Fresh = true
 		case "--":
 			if i+1 < len(spans) {
 				cmd.Message = strings.TrimSpace(text[spans[i+1][0]:])
@@ -412,7 +418,7 @@ func routeConversationKey(msg channel.InboundMessage) string {
 	return msg.Source.ChatID
 }
 
-func routeSummary(issueID, agentID pgtype.UUID, expiresAt time.Time) string {
+func routeSummary(issueID, agentID pgtype.UUID, expiresAt time.Time, fresh ...bool) string {
 	parts := make([]string, 0, 2)
 	if issueID.Valid {
 		parts = append(parts, "issue="+uuidString(issueID))
@@ -420,14 +426,20 @@ func routeSummary(issueID, agentID pgtype.UUID, expiresAt time.Time) string {
 	if agentID.Valid {
 		parts = append(parts, "agent="+uuidString(agentID))
 	}
-	return "Route set for the next accepted message: " + strings.Join(parts, ", ") + ". Expires at " + expiresAt.Local().Format("15:04") + "."
+	mode := ""
+	if len(fresh) > 0 && fresh[0] {
+		mode = ", fresh session"
+	}
+	return "Route set for the next accepted message: " + strings.Join(parts, ", ") + mode + ". Expires at " + expiresAt.Local().Format("15:04") + "."
 }
 
 func routeHelpText() string {
 	return strings.Join([]string{
 		"Route this message, or omit message text to route the next one:",
 		"/route --issue MUL-123 --agent AgentName message text",
+		"/route --issue MUL-123 --agent AgentName --fresh message text",
 		"/route --issue MUL-123 --agent AgentName",
+		"/route --agent AgentName --fresh",
 		"/route --issue MUL-123",
 		"/route --agent AgentName",
 		"/route status",

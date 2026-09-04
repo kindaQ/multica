@@ -440,7 +440,7 @@ SET consumed_at = now(), updated_at = now()
 WHERE id = $1
   AND consumed_at IS NULL
   AND expires_at > now()
-RETURNING id, workspace_id, installation_id, channel_type, conversation_key, channel_user_id, issue_id, agent_id, source_message_id, expires_at, consumed_at, created_at, updated_at
+RETURNING id, workspace_id, installation_id, channel_type, conversation_key, channel_user_id, issue_id, agent_id, source_message_id, expires_at, consumed_at, created_at, updated_at, force_fresh_session
 `
 
 func (q *Queries) ConsumeChannelRouteContext(ctx context.Context, id pgtype.UUID) (ChannelRouteContext, error) {
@@ -460,6 +460,7 @@ func (q *Queries) ConsumeChannelRouteContext(ctx context.Context, id pgtype.UUID
 		&i.ConsumedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ForceFreshSession,
 	)
 	return i, err
 }
@@ -2324,7 +2325,7 @@ func (q *Queries) GetOrCreateProactiveDelivery(ctx context.Context, arg GetOrCre
 }
 
 const getPendingChannelRouteContext = `-- name: GetPendingChannelRouteContext :one
-SELECT id, workspace_id, installation_id, channel_type, conversation_key, channel_user_id, issue_id, agent_id, source_message_id, expires_at, consumed_at, created_at, updated_at FROM channel_route_context
+SELECT id, workspace_id, installation_id, channel_type, conversation_key, channel_user_id, issue_id, agent_id, source_message_id, expires_at, consumed_at, created_at, updated_at, force_fresh_session FROM channel_route_context
 WHERE installation_id = $1
   AND conversation_key = $2
   AND channel_user_id = $3
@@ -2355,6 +2356,7 @@ func (q *Queries) GetPendingChannelRouteContext(ctx context.Context, arg GetPend
 		&i.ConsumedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ForceFreshSession,
 	)
 	return i, err
 }
@@ -4151,10 +4153,12 @@ const upsertChannelRouteContext = `-- name: UpsertChannelRouteContext :one
 
 INSERT INTO channel_route_context (
     workspace_id, installation_id, channel_type, conversation_key,
-    channel_user_id, issue_id, agent_id, source_message_id, expires_at
+    channel_user_id, issue_id, agent_id, source_message_id, expires_at,
+    force_fresh_session
 ) VALUES (
     $1, $2, $3, $4,
-    $5, $6, $7, $8, $9
+    $5, $6, $7, $8, $9,
+    $10
 )
 ON CONFLICT (installation_id, conversation_key, channel_user_id)
 WHERE consumed_at IS NULL
@@ -4165,20 +4169,22 @@ DO UPDATE SET
     agent_id          = EXCLUDED.agent_id,
     source_message_id = EXCLUDED.source_message_id,
     expires_at        = EXCLUDED.expires_at,
+    force_fresh_session = EXCLUDED.force_fresh_session,
     updated_at        = now()
-RETURNING id, workspace_id, installation_id, channel_type, conversation_key, channel_user_id, issue_id, agent_id, source_message_id, expires_at, consumed_at, created_at, updated_at
+RETURNING id, workspace_id, installation_id, channel_type, conversation_key, channel_user_id, issue_id, agent_id, source_message_id, expires_at, consumed_at, created_at, updated_at, force_fresh_session
 `
 
 type UpsertChannelRouteContextParams struct {
-	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
-	InstallationID  pgtype.UUID        `json:"installation_id"`
-	ChannelType     string             `json:"channel_type"`
-	ConversationKey string             `json:"conversation_key"`
-	ChannelUserID   string             `json:"channel_user_id"`
-	IssueID         pgtype.UUID        `json:"issue_id"`
-	AgentID         pgtype.UUID        `json:"agent_id"`
-	SourceMessageID pgtype.Text        `json:"source_message_id"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	InstallationID    pgtype.UUID        `json:"installation_id"`
+	ChannelType       string             `json:"channel_type"`
+	ConversationKey   string             `json:"conversation_key"`
+	ChannelUserID     string             `json:"channel_user_id"`
+	IssueID           pgtype.UUID        `json:"issue_id"`
+	AgentID           pgtype.UUID        `json:"agent_id"`
+	SourceMessageID   pgtype.Text        `json:"source_message_id"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	ForceFreshSession bool               `json:"force_fresh_session"`
 }
 
 // =====================
@@ -4195,6 +4201,7 @@ func (q *Queries) UpsertChannelRouteContext(ctx context.Context, arg UpsertChann
 		arg.AgentID,
 		arg.SourceMessageID,
 		arg.ExpiresAt,
+		arg.ForceFreshSession,
 	)
 	var i ChannelRouteContext
 	err := row.Scan(
@@ -4211,6 +4218,7 @@ func (q *Queries) UpsertChannelRouteContext(ctx context.Context, arg UpsertChann
 		&i.ConsumedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ForceFreshSession,
 	)
 	return i, err
 }

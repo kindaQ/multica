@@ -6621,11 +6621,12 @@ SET coalesced_comment_ids = (
     trigger_evidence_kind = $8,
     trigger_evidence_ref_id = $9::uuid,
     runtime_mcp_overlay = $10,
-    runtime_connected_apps = $11
+    runtime_connected_apps = $11,
+    force_fresh_session = force_fresh_session OR $12::boolean
 WHERE id = (
     SELECT t.id FROM agent_task_queue t
-    WHERE t.issue_id = $12
-      AND t.agent_id = $13
+    WHERE t.issue_id = $13
+      AND t.agent_id = $14
       AND (
           t.status = 'queued'
           OR (t.status = 'deferred' AND t.context->>'channel_issue_media_pending' = 'true')
@@ -6636,8 +6637,8 @@ WHERE id = (
       -- into it would give a new-HEAD comment old-HEAD review coverage. Empty/
       -- absent head_sha (no linked PR) matches any task, preserving coalescing.
       AND (
-          COALESCE($14::text, '') = ''
-          OR t.context->>'head_sha' = $14::text
+          COALESCE($15::text, '') = ''
+          OR t.context->>'head_sha' = $15::text
       )
     ORDER BY t.created_at DESC
     LIMIT 1
@@ -6657,6 +6658,7 @@ type MergeCommentIntoPendingTaskParams struct {
 	NewTriggerEvidenceRefID pgtype.UUID `json:"new_trigger_evidence_ref_id"`
 	NewRuntimeMcpOverlay    []byte      `json:"new_runtime_mcp_overlay"`
 	NewRuntimeConnectedApps []byte      `json:"new_runtime_connected_apps"`
+	ForceFreshSession       bool        `json:"force_fresh_session"`
 	IssueID                 pgtype.UUID `json:"issue_id"`
 	AgentID                 pgtype.UUID `json:"agent_id"`
 	HeadSha                 pgtype.Text `json:"head_sha"`
@@ -6722,6 +6724,7 @@ func (q *Queries) MergeCommentIntoPendingTask(ctx context.Context, arg MergeComm
 		arg.NewTriggerEvidenceRefID,
 		arg.NewRuntimeMcpOverlay,
 		arg.NewRuntimeConnectedApps,
+		arg.ForceFreshSession,
 		arg.IssueID,
 		arg.AgentID,
 		arg.HeadSha,

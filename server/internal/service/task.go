@@ -1065,6 +1065,12 @@ func (s *TaskService) EnqueueTaskForIssue(ctx context.Context, issue db.Issue, t
 	return s.enqueueIssueTask(ctx, issue, commentID, false, "", pgtype.UUID{}, pgtype.UUID{}, pgtype.Timestamptz{})
 }
 
+// EnqueueTaskForIssueFresh starts the assigned agent in a new model session
+// while retaining the issue's existing checkout and injected issue context.
+func (s *TaskService) EnqueueTaskForIssueFresh(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
+	return s.enqueueIssueTask(ctx, issue, triggerCommentID, true, "", pgtype.UUID{}, pgtype.UUID{}, pgtype.Timestamptz{})
+}
+
 // EnqueueDeferredChannelIssueTask persists the assigned task for a media-backed
 // channel /issue turn without making it claimable yet. The fireAt deadline is a
 // crash-safe fallback; the channel router promotes the task as soon as the
@@ -1128,9 +1134,8 @@ func (s *TaskService) EnqueueTaskForIssueWithHandoff(ctx context.Context, issue 
 
 // enqueueIssueTask is the shared implementation behind EnqueueTaskForIssue
 // and the manual rerun path. forceFreshSession=true marks the task so the
-// daemon claim handler skips the (agent_id, issue_id) resume lookup — the
-// user already judged the prior output bad, a fresh agent session is the
-// expected behavior.
+// daemon claim handler omits the prior model session while still reusing the
+// issue checkout. Issue context and skills are injected normally.
 // ResolveIssueReviewSHA returns the head SHA of the commit currently under
 // review for an issue (the head_sha of its most-relevant linked PR), or the
 // empty string when the issue has no linked PR. Callers thread this into both
@@ -1299,11 +1304,26 @@ func (s *TaskService) EnqueueTaskForMention(ctx context.Context, issue db.Issue,
 	return s.enqueueMentionTask(ctx, issue, agentID, triggerCommentID, false, pgtype.UUID{}, false, "", pgtype.UUID{}, pgtype.UUID{})
 }
 
+// EnqueueTaskForMentionFresh is the explicit-agent fresh-session variant.
+func (s *TaskService) EnqueueTaskForMentionFresh(ctx context.Context, issue db.Issue, agentID pgtype.UUID, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
+	return s.enqueueMentionTask(ctx, issue, agentID, triggerCommentID, false, pgtype.UUID{}, true, "", pgtype.UUID{}, pgtype.UUID{})
+}
+
 // EnqueueTaskForMentionWithQueries creates the task through a transaction-
 // scoped query handle without publishing or waking a daemon before commit.
 // The caller must invoke PublishTaskQueued after its surrounding transaction
 // commits successfully.
 func (s *TaskService) EnqueueTaskForMentionWithQueries(ctx context.Context, q *db.Queries, issue db.Issue, agentID, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
+	return s.enqueueTaskForMentionWithQueries(ctx, q, issue, agentID, triggerCommentID, false)
+}
+
+// EnqueueTaskForMentionFreshWithQueries creates a fresh-session mention task
+// inside the caller's transaction.
+func (s *TaskService) EnqueueTaskForMentionFreshWithQueries(ctx context.Context, q *db.Queries, issue db.Issue, agentID, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
+	return s.enqueueTaskForMentionWithQueries(ctx, q, issue, agentID, triggerCommentID, true)
+}
+
+func (s *TaskService) enqueueTaskForMentionWithQueries(ctx context.Context, q *db.Queries, issue db.Issue, agentID, triggerCommentID pgtype.UUID, forceFreshSession bool) (db.AgentTaskQueue, error) {
 	clone := *s
 	clone.Queries = q
 	clone.Hub = nil
@@ -1311,7 +1331,7 @@ func (s *TaskService) EnqueueTaskForMentionWithQueries(ctx context.Context, q *d
 	clone.Wakeup = nil
 	clone.Metrics = nil
 	clone.Composio = nil
-	return clone.EnqueueTaskForMention(ctx, issue, agentID, triggerCommentID)
+	return clone.enqueueMentionTask(ctx, issue, agentID, triggerCommentID, false, pgtype.UUID{}, forceFreshSession, "", pgtype.UUID{}, pgtype.UUID{})
 }
 
 // PublishTaskQueued emits the post-commit task event and daemon wakeup for a
@@ -1327,6 +1347,10 @@ func (s *TaskService) EnqueueTaskForThreadParent(ctx context.Context, issue db.I
 	return s.enqueueMentionTask(ctx, issue, agentID, triggerCommentID, false, pgtype.UUID{}, false, "", pgtype.UUID{}, pgtype.UUID{})
 }
 
+func (s *TaskService) EnqueueTaskForThreadParentFresh(ctx context.Context, issue db.Issue, agentID pgtype.UUID, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
+	return s.enqueueMentionTask(ctx, issue, agentID, triggerCommentID, false, pgtype.UUID{}, true, "", pgtype.UUID{}, pgtype.UUID{})
+}
+
 // EnqueueTaskForSquadLeader is the leader-role variant of EnqueueTaskForMention.
 // The resulting task carries is_leader_task=true so that downstream
 // self-trigger guards can distinguish a comment posted while the agent was
@@ -1340,6 +1364,10 @@ func (s *TaskService) EnqueueTaskForThreadParent(ctx context.Context, issue db.I
 // sub-issue done callback). See migration 127.
 func (s *TaskService) EnqueueTaskForSquadLeader(ctx context.Context, issue db.Issue, leaderID pgtype.UUID, squadID pgtype.UUID, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
 	return s.enqueueMentionTask(ctx, issue, leaderID, triggerCommentID, true, squadID, false, "", pgtype.UUID{}, pgtype.UUID{})
+}
+
+func (s *TaskService) EnqueueTaskForSquadLeaderFresh(ctx context.Context, issue db.Issue, leaderID pgtype.UUID, squadID pgtype.UUID, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
+	return s.enqueueMentionTask(ctx, issue, leaderID, triggerCommentID, true, squadID, true, "", pgtype.UUID{}, pgtype.UUID{})
 }
 
 // EnqueueTaskForSquadLeaderWithHandoff is the assign/promote variant carrying a

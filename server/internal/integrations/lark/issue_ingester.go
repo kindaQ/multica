@@ -78,7 +78,12 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 		return engine.IssueIngressResult{}, fmt.Errorf("create member comment: %w", err)
 	}
 
-	task, err := i.tasks.EnqueueTaskForMentionWithQueries(ctx, qtx, issue, p.Installation.AgentID, comment.ID)
+	var task db.AgentTaskQueue
+	if p.Message.ForceFresh {
+		task, err = i.tasks.EnqueueTaskForMentionFreshWithQueries(ctx, qtx, issue, p.Installation.AgentID, comment.ID)
+	} else {
+		task, err = i.tasks.EnqueueTaskForMentionWithQueries(ctx, qtx, issue, p.Installation.AgentID, comment.ID)
+	}
 	if err != nil {
 		return engine.IssueIngressResult{}, fmt.Errorf("create explicit issue task: %w", err)
 	}

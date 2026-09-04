@@ -474,19 +474,20 @@ type ChannelOutboundMessage struct {
 }
 
 type ChannelRouteContext struct {
-	ID              pgtype.UUID        `json:"id"`
-	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
-	InstallationID  pgtype.UUID        `json:"installation_id"`
-	ChannelType     string             `json:"channel_type"`
-	ConversationKey string             `json:"conversation_key"`
-	ChannelUserID   string             `json:"channel_user_id"`
-	IssueID         pgtype.UUID        `json:"issue_id"`
-	AgentID         pgtype.UUID        `json:"agent_id"`
-	SourceMessageID pgtype.Text        `json:"source_message_id"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
-	ConsumedAt      pgtype.Timestamptz `json:"consumed_at"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	InstallationID    pgtype.UUID        `json:"installation_id"`
+	ChannelType       string             `json:"channel_type"`
+	ConversationKey   string             `json:"conversation_key"`
+	ChannelUserID     string             `json:"channel_user_id"`
+	IssueID           pgtype.UUID        `json:"issue_id"`
+	AgentID           pgtype.UUID        `json:"agent_id"`
+	SourceMessageID   pgtype.Text        `json:"source_message_id"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt        pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	ForceFreshSession bool               `json:"force_fresh_session"`
 }
 
 type ChannelTaskDelivery struct {

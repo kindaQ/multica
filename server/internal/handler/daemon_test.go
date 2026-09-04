@@ -3119,8 +3119,8 @@ func TestClaimTask_IssuePriorSessionRuntimeGuard(t *testing.T) {
 	if task.PriorSessionID != "" {
 		t.Fatalf("force fresh: expected empty PriorSessionID, got %q", task.PriorSessionID)
 	}
-	if task.PriorWorkDir != "" {
-		t.Fatalf("force fresh: expected empty PriorWorkDir, got %q", task.PriorWorkDir)
+	if task.PriorWorkDir != "/tmp/force-fresh-prior-workdir" {
+		t.Fatalf("force fresh: expected existing issue workdir, got %q", task.PriorWorkDir)
 	}
 }
 
@@ -3130,8 +3130,9 @@ func TestClaimTask_IssuePriorSessionRuntimeGuard(t *testing.T) {
 // the conversation AND the source ran on the claiming runtime. The rerun row's
 // force_fresh_session is always true (rollback-safe); the session decision is
 // computed here from the source task, including the legacy 400 error-text guard.
-// Contrast with a plain force_fresh task carrying no rerun lineage, which resumes
-// nothing — covered by TestClaimTask_IssuePriorSessionRuntimeGuard.
+// Contrast with a plain force_fresh task carrying no rerun lineage, which starts
+// a new model session but retains the issue checkout — covered by
+// TestClaimTask_IssuePriorSessionRuntimeGuard.
 func TestClaimTask_ManualRetryReusesWorkdir(t *testing.T) {
 	if testHandler == nil {
 		t.Skip("database not available")

@@ -380,6 +380,9 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 			msg.Text = resolved.InputText
 			msg.CommandText = resolved.InputText
 		}
+		if resolved.ForceFresh {
+			msg.ForceFresh = true
+		}
 		if resolved.Ignored {
 			return r.drop(ctx, set, msg, inst.ID, DropReasonNotAddressedInGroup), finalizeMark, nil
 		}

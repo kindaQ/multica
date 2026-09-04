@@ -1073,6 +1073,30 @@ func TestCreateComment_NoteMentionDoesNotQueueAgent(t *testing.T) {
 	}
 }
 
+func TestCreateComment_FreshMentionQueuesFreshSession(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+
+	agentID := createHandlerTestAgent(t, "Create Fresh Agent", nil)
+	issueID := createCommentTriggerPreviewIssue(t, "comment trigger fresh", "agent", agentID)
+	content := fmt.Sprintf("/fresh [@Agent](mention://agent/%s) reconsider this", agentID)
+
+	postCommentForTriggerPreviewTest(t, issueID, map[string]any{"content": content})
+
+	var forceFresh bool
+	if err := testPool.QueryRow(context.Background(), `
+		SELECT force_fresh_session
+		FROM agent_task_queue
+		WHERE issue_id = $1 AND agent_id = $2 AND status = 'queued'
+	`, issueID, agentID).Scan(&forceFresh); err != nil {
+		t.Fatalf("load fresh task: %v", err)
+	}
+	if !forceFresh {
+		t.Fatal("/fresh mention queued a resumable task")
+	}
+}
+
 func TestPreviewCommentTriggers_AssigneeAndSuppress(t *testing.T) {
 	if testHandler == nil || testPool == nil {
 		t.Skip("database not available")

@@ -31,7 +31,7 @@ import { isTriggerArmedAt } from "./suggestion-trigger-arming";
 const MAX_ITEMS = 20;
 
 /** Known built-in command ids — the keys under editor `slash_command.commands`. */
-export type BuiltinCommandKey = "note";
+export type BuiltinCommandKey = "note" | "fresh";
 
 export interface SlashCommandItem {
   id: string;
@@ -127,10 +127,16 @@ export const SlashCommandList = forwardRef<
 
   // Built-in commands carry an i18n key so the visible description stays
   // localized; skills carry a raw description string from their config.
-  const describe = (item: SlashCommandItem): string | undefined =>
-    item.descriptionKey === "note"
-      ? t(($) => $.slash_command.commands.note)
-      : item.description;
+  const describe = (item: SlashCommandItem): string | undefined => {
+    switch (item.descriptionKey) {
+      case "note":
+        return t(($) => $.slash_command.commands.note);
+      case "fresh":
+        return t(($) => $.slash_command.commands.fresh);
+      default:
+        return item.description;
+    }
+  };
 
   return (
     // Height budget clamps to min(design max, viewport-aware
@@ -279,12 +285,12 @@ export function createSlashCommandSuggestion(qc: QueryClient): Omit<
 /**
  * Built-in slash commands offered in the issue comment composer. Unlike the
  * chat `/` picker (which lists the active agent's skills), these are a fixed,
- * hand-curated set. Currently only `/note`, which marks a comment as a
- * human-only note that won't trigger the assigned agent — mirrors the backend
- * `noteCommentPrefix` in server/internal/handler/comment.go.
+ * hand-curated set. `/note` suppresses agent dispatch; `/fresh` dispatches the
+ * selected agent in a new model session while retaining the issue context.
  */
 export const BUILTIN_COMMANDS: SlashCommandItem[] = [
   { id: "note", label: "note", descriptionKey: "note" },
+  { id: "fresh", label: "fresh", descriptionKey: "fresh" },
 ];
 
 /** Marks a menu entry as a configured quick action rather than a built-in. */

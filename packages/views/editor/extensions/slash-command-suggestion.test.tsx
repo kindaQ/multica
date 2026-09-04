@@ -558,6 +558,7 @@ describe("buildBuiltinCommandItems", () => {
   it("includes /note while the query is a prefix of the label", () => {
     expect(buildBuiltinCommandItems("no").map((c) => c.id)).toEqual(["note"]);
     expect(buildBuiltinCommandItems("NOTE").map((c) => c.id)).toEqual(["note"]);
+    expect(buildBuiltinCommandItems("fre").map((c) => c.id)).toEqual(["fresh"]);
   });
 
   it("matches the label as a prefix only — not the description", () => {
