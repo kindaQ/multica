@@ -50,7 +50,7 @@ func (n *RelayNotifier) NotifyTaskAvailable(runtimeID, taskID string) {
 }
 
 func (n *RelayNotifier) NotifyTaskSteerAvailable(payload protocol.TaskSteerAvailablePayload) {
-	if payload.RuntimeID == "" || payload.ActiveTaskID == "" || payload.CarrierTaskID == "" {
+	if payload.RuntimeID == "" || payload.ActiveTaskID == "" || (payload.CarrierTaskID == "" && payload.InputID == "") {
 		return
 	}
 	eventID := ulid.Make().String()
@@ -64,7 +64,7 @@ func (n *RelayNotifier) NotifyTaskSteerAvailable(payload protocol.TaskSteerAvail
 	if err != nil {
 		return
 	}
-	if err := n.relay.PublishWithID(realtime.ScopeDaemonRuntime, payload.CarrierTaskID, "", frame, eventID); err != nil {
+	if err := n.relay.PublishWithID(realtime.ScopeDaemonRuntime, payload.RuntimeID, "", frame, eventID); err != nil {
 		slog.Warn("daemon websocket steer publish failed", "error", err, "runtime_id", payload.RuntimeID, "carrier_task_id", payload.CarrierTaskID)
 	}
 }

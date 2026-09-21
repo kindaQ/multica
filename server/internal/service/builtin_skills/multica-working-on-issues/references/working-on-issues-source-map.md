@@ -207,6 +207,16 @@ about the issue — there is no assignee gate (MUL-6417).
 | Shared actor-reference types and helpers | `packages/core/types/property.ts` (`parseActorRef`, `actorRefsFromValue`, `MAX_ISSUE_PROPERTY_ACTOR_VALUES`) |
 | API routes (`/api/properties`, PUT/DELETE `/api/issues/{id}/properties/{propertyId}`) | `server/cmd/server/router.go` |
 
+## Running-task input
+
+- `server/internal/service/task_live_input.go`: `PrepareIssueSteer` checks the
+  runtime capability; `ClaimIssueSteer` supplies the source comment and receipt
+  semantics without enqueueing a task.
+- `server/internal/daemon/issue_steer.go`: `handleIssueSteer` calls the existing
+  session controller's `Steer` method; no cancellation or session creation.
+- `server/internal/integrations/lark/issue_steer.go`: replies addressed to a
+  live input use only that input's Feishu destination.
+
 ## Verification command
 
 Re-derive any line above before depending on it:

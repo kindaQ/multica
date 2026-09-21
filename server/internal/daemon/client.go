@@ -197,6 +197,7 @@ func daemonClientCapabilities() string {
 		protocol.DaemonCapabilitySourceContextQuickCreateV1,
 		protocol.DaemonCapabilityRPCV1,
 		protocol.DaemonCapabilityCodexSteerV1,
+		protocol.DaemonCapabilityIssueSteerV1,
 	}, ",")
 }
 

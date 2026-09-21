@@ -360,7 +360,7 @@ func (h *Hub) notifyTaskAvailable(runtimeID, taskID, eventID string) {
 }
 
 func (h *Hub) notifyTaskSteerAvailable(payload protocol.TaskSteerAvailablePayload, eventID string) {
-	if h == nil || payload.RuntimeID == "" || payload.ActiveTaskID == "" || payload.CarrierTaskID == "" {
+	if h == nil || payload.RuntimeID == "" || payload.ActiveTaskID == "" || (payload.CarrierTaskID == "" && payload.InputID == "") {
 		return
 	}
 	data, err := taskSteerAvailableFrame(payload)

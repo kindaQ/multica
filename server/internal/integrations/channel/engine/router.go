@@ -396,6 +396,9 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 			}, finalizeMark, nil
 		}
 		if resolved.IssueID.Valid {
+			if _, steer := service.ParseIssueSteer(commandTextForSteer(msg)); steer && set.Media != nil && set.Media.HasMedia(msg) {
+				return Result{Outcome: OutcomeControl, InstallationID: inst.ID, Sender: msg.Source.SenderID, Message: "当前 /steer 仅支持纯文本，请去掉附件后重新发送。"}, finalizeMark, nil
+			}
 			if set.Issue == nil {
 				return Result{}, finalizeRelease, errors.New("channel router: issue route selected without issue ingester")
 			}
@@ -415,6 +418,9 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 			if ingested.DedupMarked {
 				finalize = finalizeNone
 			}
+			if ingested.ControlMessage != "" {
+				return Result{Outcome: OutcomeControl, InstallationID: inst.ID, Sender: msg.Source.SenderID, IssueID: resolved.IssueID, Message: ingested.ControlMessage}, finalize, nil
+			}
 			return Result{
 				Outcome:        OutcomeIngested,
 				InstallationID: inst.ID,
@@ -426,6 +432,9 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 		}
 	}
 
+	if _, steer := service.ParseIssueSteer(commandTextForSteer(msg)); steer {
+		return Result{Outcome: OutcomeControl, InstallationID: inst.ID, Sender: msg.Source.SenderID, Message: "请先用 /route 指定 Issue 和 Agent，或引用该 Issue 的飞书消息，再发送 /steer。未创建新任务。"}, finalizeMark, nil
+	}
 	// 6. Resolve the chat_session. Group sessions are created by the INSTALLER
 	//    (stable workspace identity that won't churn with group membership);
 	//    p2p sessions by the sole human sender.

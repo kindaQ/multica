@@ -1832,7 +1832,8 @@ func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 			// unaffected.
 			if task.IssueID.Valid && uuidToString(task.IssueID) == uuidToString(issue.ID) {
 				if task.TriggerCommentID.Valid {
-					if !taskCoversReplyParent(task, parentID) {
+					liveParent, liveErr := h.Queries.TaskCanReplyToLiveInput(r.Context(), db.TaskCanReplyToLiveInputParams{TaskID: task.ID, CommentID: parentID})
+					if !taskCoversReplyParent(task, parentID) && (liveErr != nil || !liveParent) {
 						// Keep this error actionable for agents (MUL-4417 / GH #5266).
 						// The two rejections need different copy. A resumed
 						// session carrying a previous turn's --parent forward
@@ -2039,6 +2040,10 @@ func (h *Handler) triggerTasksForComment(ctx context.Context, issue db.Issue, co
 		AutopilotDelegationAuthorityUserID: delegationAuthorityUserID,
 	})
 	triggers = filterSuppressedCommentAgentTriggers(triggers, suppressAgentIDs)
+	if text, steer := service.ParseIssueSteer(comment.Content); steer {
+		h.triggerIssueSteer(ctx, issue, comment, actorType, triggers, text)
+		return nil
+	}
 	h.noteBlockedRuntimeTargets(ctx, issue, targets)
 	forceFreshSession := actorType == "member" && isFreshComment(comment.Content)
 	enqueued := h.enqueueCommentAgentTriggers(ctx, issue, comment.ID, triggers, forceFreshSession)
@@ -3716,6 +3721,9 @@ func (h *Handler) retriggerCancelledTaskSurvivors(ctx context.Context, issue db.
 
 	for i := range comments {
 		comment := comments[i]
+		if _, steer := service.ParseIssueSteer(comment.Content); steer {
+			continue
+		}
 		if isNoteComment(comment.Content) {
 			continue
 		}

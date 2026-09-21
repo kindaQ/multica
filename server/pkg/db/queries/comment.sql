@@ -588,6 +588,9 @@ WITH locked_issue AS MATERIALIZED (
     -- acquired before DELETE can lock the comment. MATERIALIZED only prevents
     -- folding/re-evaluation and is not, by itself, a lock-order guarantee.
     SELECT count(*) AS locked_count FROM locked_issue
+), cleared_live_inputs AS (
+    DELETE FROM task_live_input WHERE comment_id = $1 AND workspace_id = $2
+      AND (SELECT locked_count FROM issue_fence) > 0
 ), deleted_comment AS (
     DELETE FROM comment
     USING issue_fence
