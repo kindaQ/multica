@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
@@ -586,6 +587,7 @@ func (h *Handler) GetLarkInstallStatus(w http.ResponseWriter, r *http.Request) {
 type createLarkDeliveryRequest struct {
 	InstallationID string          `json:"installation_id"`
 	IssueID        string          `json:"issue_id,omitempty"`
+	ParentID       string          `json:"parent_id,omitempty"`
 	Content        string          `json:"content"`
 	Post           json.RawMessage `json:"post,omitempty"`
 	IdempotencyKey string          `json:"idempotency_key"`
@@ -639,9 +641,38 @@ func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var sourceTaskID, parentCommentID pgtype.UUID
-	if issueID.Valid {
-		if task, found := h.taskFromRequestHeader(r); found {
-			sourceTaskID, parentCommentID = proactiveCommentLineage(task, issueID, agentID)
+	task, found := h.taskFromRequestHeader(r)
+	if issueID.Valid && found {
+		sourceTaskID, parentCommentID = proactiveCommentLineage(task, issueID, agentID)
+	}
+	if strings.TrimSpace(body.ParentID) != "" {
+		parentCommentID, ok = parseUUIDOrBadRequest(w, body.ParentID, "parent id")
+		if !ok {
+			return
+		}
+		if !issueID.Valid || !sourceTaskID.Valid {
+			writeError(w, http.StatusBadRequest, "parent_id requires the current task's issue")
+			return
+		}
+		parent, err := h.Queries.GetCommentInWorkspace(r.Context(), db.GetCommentInWorkspaceParams{ID: parentCommentID, WorkspaceID: workspaceUUID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusInternalServerError, "failed to validate reply source")
+			return
+		}
+		if errors.Is(err, pgx.ErrNoRows) || parent.IssueID != issueID {
+			writeError(w, http.StatusBadRequest, "parent comment does not belong to this issue")
+			return
+		}
+		if !taskCoversReplyParent(task, parentCommentID) {
+			allowed, err := h.Queries.TaskCanReplyToLiveInput(r.Context(), db.TaskCanReplyToLiveInputParams{TaskID: sourceTaskID, CommentID: parentCommentID})
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to validate reply source")
+				return
+			}
+			if !allowed {
+				writeError(w, http.StatusConflict, "parent_id is not a comment this task may reply under")
+				return
+			}
 		}
 	}
 	result, err := h.LarkDelivery.Push(r.Context(), lark.ProactivePushParams{

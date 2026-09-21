@@ -209,6 +209,9 @@ about the issue — there is no assignee gate (MUL-6417).
 
 ## Running-task input
 
+- `server/cmd/multica/cmd_feishu.go` and `server/internal/handler/lark.go`:
+  `feishu push --parent` passes the explicit comment ID and validates task reply access.
+
 - `server/internal/service/task_live_input.go`: `PrepareIssueSteer` checks the
   runtime capability; `ClaimIssueSteer` supplies the source comment and receipt
   semantics without enqueueing a task.

@@ -11,9 +11,61 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
+	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
+
+func TestCreateLarkDeliveryReplyParentValidation(t *testing.T) {
+	runtime := dbfx.Runtime(t, "reply-parent")
+	agent := dbfx.Agent(t, "reply-parent", runtime)
+	issue := dbfx.Issue(t, "reply-parent")
+	trigger := dbfx.Comment(t, issue, "original")
+	coalesced := dbfx.Comment(t, issue, "coalesced")
+	unrelated := dbfx.Comment(t, issue, "unrelated")
+	otherIssue := dbfx.Issue(t, "other")
+	foreign := dbfx.Comment(t, otherIssue, "foreign")
+	task := dbfx.Task(t, agent, testutil.Cols{"issue_id": issue, "runtime_id": runtime, "status": "running", "trigger_comment_id": trigger,
+		"coalesced_comment_ids": testutil.Raw("ARRAY['" + coalesced + "']::uuid[]")})
+	h := *testHandler
+	// Stop at the delivery boundary: no outbound Feishu request is made.
+	h.LarkDelivery = &lark.DeliveryService{}
+	check := func(parent, issueID, want string, status int) {
+		t.Helper()
+		req := withURLParam(newRequest("POST", "/lark/deliveries", map[string]any{"parent_id": parent, "issue_id": issueID, "content": "reply", "idempotency_key": "test"}), "id", testWorkspaceID)
+		req.Header.Set("X-Agent-ID", agent)
+		req.Header.Set("X-Task-ID", task)
+		w := httptest.NewRecorder()
+		h.CreateLarkDelivery(w, req)
+		if w.Code != status || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("parent=%s: status=%d body=%s", parent, w.Code, w.Body.String())
+		}
+	}
+	const deliveryBoundary = "Feishu delivery was rejected by workspace or squad policy"
+	check("", issue, deliveryBoundary, 400)
+	check(trigger, issue, deliveryBoundary, 400)
+	check(coalesced, issue, deliveryBoundary, 400)
+	check("not-a-uuid", issue, "invalid parent id", 400)
+	check(trigger, "", "requires the current task's issue", 400)
+	check(foreign, issue, "does not belong", 400)
+	check(unrelated, issue, "not a comment this task may reply", 409)
+	for _, status := range []string{"pending", "delivering", "delivered", "unknown", "unavailable"} {
+		t.Run(status, func(t *testing.T) {
+			comment := dbfx.Comment(t, issue, status)
+			dbfx.Insert(t, "task_live_input", testutil.Cols{
+				"id":           testutil.Raw("gen_random_uuid()"),
+				"workspace_id": testWorkspaceID, "issue_id": issue, "agent_id": agent,
+				"task_id": task, "runtime_id": runtime, "comment_id": comment,
+				"receipt_comment_id": comment, "content": status, "status": status,
+			})
+			if status == "pending" || status == "unavailable" {
+				check(comment, issue, "not a comment this task may reply", 409)
+			} else {
+				check(comment, issue, deliveryBoundary, 400)
+			}
+		})
+	}
+}
 
 // Lark-handler unit tests focus on the no-config short-circuits —
 // verifying that a self-host deployment without MULTICA_LARK_SECRET_KEY

@@ -24,6 +24,9 @@ ID: use that ID as `--parent` when replying to this input. Other replies retain
 their original thread. Multica supplies delivery receipts; no extra receipt
 comment is needed. How the new instruction changes the work is up to the model.
 
+For a Feishu reply, pass the same source ID to
+`multica feishu push --issue-id <issueUUID> --parent <commentUUID>`.
+
 ## PR linking and close intent are two distinct contracts
 
 The GitHub webhook runs two separate scans over an incoming PR. They are not the

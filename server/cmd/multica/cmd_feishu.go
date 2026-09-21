@@ -24,6 +24,7 @@ var feishuPushCmd = &cobra.Command{
 func init() {
 	feishuPushCmd.Flags().String("installation-id", "", "Feishu installation ID (optional when exactly one Bot is available to this agent)")
 	feishuPushCmd.Flags().String("issue-id", "", "Optional issue ID used for quoted-reply routing")
+	feishuPushCmd.Flags().String("parent", "", "Source comment UUID to reply under (requires --issue-id)")
 	feishuPushCmd.Flags().String("content", "", "Message content (mutually exclusive with --post-file)")
 	feishuPushCmd.Flags().String("post-file", "", "Path to a Feishu post JSON payload (mutually exclusive with --content)")
 	feishuPushCmd.Flags().String("idempotency-key", "", "Stable retry key (required)")
@@ -68,6 +69,12 @@ func runFeishuPush(cmd *cobra.Command, _ []string) error {
 	}
 	if policy, _ := cmd.Flags().GetString("reply-policy"); strings.TrimSpace(policy) != "" {
 		body["reply_policy"] = policy
+	}
+	if parent, _ := cmd.Flags().GetString("parent"); strings.TrimSpace(parent) != "" {
+		if body["issue_id"] == nil {
+			return errors.New("--parent requires --issue-id")
+		}
+		body["parent_id"] = strings.TrimSpace(parent)
 	}
 	var result map[string]any
 	path := "/api/workspaces/" + workspaceID + "/lark/deliveries"
