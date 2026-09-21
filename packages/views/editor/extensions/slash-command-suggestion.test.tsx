@@ -559,6 +559,8 @@ describe("buildBuiltinCommandItems", () => {
     expect(buildBuiltinCommandItems("no").map((c) => c.id)).toEqual(["note"]);
     expect(buildBuiltinCommandItems("NOTE").map((c) => c.id)).toEqual(["note"]);
     expect(buildBuiltinCommandItems("fre").map((c) => c.id)).toEqual(["fresh"]);
+    expect(buildBuiltinCommandItems("st").map((c) => c.id)).toEqual(["steer"]);
+    expect(buildBuiltinCommandItems("STEER").map((c) => c.id)).toEqual(["steer"]);
   });
 
   it("matches the label as a prefix only — not the description", () => {
@@ -574,6 +576,29 @@ describe("buildBuiltinCommandItems", () => {
 });
 
 describe("SlashCommandList built-in command rendering", () => {
+  it("inserts /steer as a plain-text prefix", () => {
+    const chain = {
+      focus: vi.fn().mockReturnThis(),
+      insertContentAt: vi.fn().mockReturnThis(),
+      run: vi.fn(),
+    };
+    const range = { from: 1, to: 4 };
+    const selection = vi.spyOn(window, "getSelection").mockReturnValue(null);
+    try {
+      createBuiltinCommandSuggestion().command!({
+        editor: { chain: () => chain },
+        range,
+        props: buildBuiltinCommandItems("steer")[0],
+      } as never);
+    } finally {
+      selection.mockRestore();
+    }
+    expect(chain.insertContentAt).toHaveBeenCalledWith(range, [
+      { type: "text", text: "/steer " },
+    ]);
+    expect(chain.run).toHaveBeenCalledOnce();
+  });
+
   it("renders the localized description for a built-in command", () => {
     const { getByText } = render(
       <I18nWrapper>
@@ -587,6 +612,8 @@ describe("SlashCommandList built-in command rendering", () => {
     );
 
     expect(getByText("/note")).toBeInTheDocument();
+    expect(getByText("/steer")).toBeInTheDocument();
+    expect(getByText(enEditor.slash_command.commands.steer)).toBeInTheDocument();
     expect(
       getByText("Add a note — won't trigger any agents"),
     ).toBeInTheDocument();

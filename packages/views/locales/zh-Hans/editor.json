@@ -85,7 +85,8 @@
     "no_results": "没有匹配的技能",
     "commands": {
       "note": "添加备注——不触发任何 Agent",
-      "fresh": "使用新会话启动指定 Agent"
+      "fresh": "使用新会话启动指定 Agent",
+      "steer": "向正在运行的 Codex 会话追加指令，不新建会话"
     }
   },
   "code_block": {
