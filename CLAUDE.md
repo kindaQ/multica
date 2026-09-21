@@ -84,6 +84,8 @@ make destroy          # stop, then drop the database and free the slot
 make dev              # auto-setup and start the app in the foreground
 make start            # start backend + frontend
 make stop             # stop app processes for this checkout
+make selfhost-build   # build backend/web from this checkout and run via docker compose
+make selfhost-stop    # stop the self-hosted Docker Compose stack
 make db-drop          # permanently drop this checkout's local database
 make remove-worktree WORKTREE=../path  # drop a linked worktree DB, then remove it
 make server           # run Go server only
@@ -257,3 +259,89 @@ Do not claim verification passed unless you ran it. If you skip checks because t
 
 - All queries filter by `workspace_id`; membership gates access; `X-Workspace-ID` selects the workspace.
 - Issue assignees are polymorphic: `assignee_type` plus `assignee_id` can reference a member or an agent.
+
+## Self-Host Deploy Workflow
+
+The repository's self-hosted stack runs in Docker Compose using
+`docker-compose.selfhost.yml` (services, ports, volumes) plus
+`docker-compose.selfhost.build.yml` (override that builds `multica-backend:dev`
+and `multica-web:dev` from this checkout instead of pulling GHCR images). The
+`Makefile` targets wrap the common case; the raw commands below let you skip
+the wait helper and restart only what changed.
+
+Default ports on this checkout:
+
+- Frontend: `http://localhost:23000` (host `FRONTEND_PORT=23000`)
+- Backend:  `http://localhost:28080` (host `BACKEND_PORT=28080`)
+- Postgres: container-local only, `pgvector/pgvector:pg17`
+
+End-to-end workflow (run from the repo root):
+
+```bash
+# 1. Pull latest code, stashing any uncommitted local edits first.
+git stash push -m "deploy stash $(date +%s)"
+git pull
+git stash pop
+
+# 2. Check whether the pull introduced new SQL migrations.
+git diff HEAD@{1} HEAD --stat -- server/migrations/
+
+# 3. Build backend + frontend images from the current checkout.
+docker compose \
+  -f docker-compose.selfhost.yml \
+  -f docker-compose.selfhost.build.yml \
+  build
+
+# 4. Restart only backend + frontend (keep the running Postgres container).
+docker compose \
+  -f docker-compose.selfhost.yml \
+  -f docker-compose.selfhost.build.yml \
+  up -d --force-recreate --no-deps backend frontend
+
+# 5. Verify.
+docker compose \
+  -f docker-compose.selfhost.yml \
+  -f docker-compose.selfhost.build.yml \
+  ps
+curl -sS -o /dev/null -w "web %{http_code}\n" http://localhost:23000
+docker compose \
+  -f docker-compose.selfhost.yml \
+  -f docker-compose.selfhost.build.yml \
+  exec -T backend wget -qO- http://localhost:8080/health
+
+# 6. Confirm migrations applied.
+docker compose \
+  -f docker-compose.selfhost.yml \
+  -f docker-compose.selfhost.build.yml \
+  exec -T postgres psql -U multica -d multica \
+  -c "SELECT version, applied_at FROM schema_migrations ORDER BY version DESC LIMIT 6;"
+```
+
+Equivalent one-shot via Makefile (also generates `.env` from `.env.example`
+with random `JWT_SECRET` / `POSTGRES_PASSWORD` / `MULTICA_VCS_SECRET_KEY` when
+missing, and waits for healthy startup):
+
+```bash
+make selfhost-build   # build + up --build + wait
+make selfhost-stop    # docker compose -f docker-compose.selfhost.yml down
+```
+
+Rules of thumb:
+
+- Use `--no-deps backend frontend` on update so Postgres keeps running and the
+  migration ledger survives across deploys. The backend image applies pending
+  migrations on startup.
+- Migrations run on the backend container, but the ledger lives in Postgres.
+  Inspect it with the `schema_migrations` query above; the column is `version`
+  (text), not `version_num`. Some seed versions start with `001_init` and are
+  not lexicographically ordered.
+- The published host ports (`FRONTEND_PORT`, `BACKEND_PORT`) are read from
+  `.env`. Containers always listen on `3000` / `8080` internally, so changing
+  them never needs a rebuild.
+- `docker-compose.selfhost.yml` binds the published ports to `0.0.0.0`. On
+  multi-tenant hosts, front it with a reverse proxy; do not rely on the host
+  firewall alone.
+- Always run `git stash` / `git stash pop` around `git pull` if you keep local
+  edits to `Dockerfile`, `Dockerfile.web`, `.npmrc`, etc. The build overlay
+  reads from the working tree, so an aborted pull leaves stale sources in the
+  next build.
