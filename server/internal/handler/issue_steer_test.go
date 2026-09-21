@@ -163,3 +163,50 @@ func TestIssueSteerExpiredAndEndedInputsAreNotReplayed(t *testing.T) {
 		}
 	}
 }
+
+func TestIssueSteerCompletionNeverRequeuesInput(t *testing.T) {
+	for _, state := range []string{"pending", "delivering", "delivered", "unknown", "unavailable", "unsupported"} {
+		t.Run(state, func(t *testing.T) {
+			ctx := context.Background()
+			capabilities := `'{"capabilities":["issue-steer-v1"]}'::jsonb`
+			if state == "unsupported" {
+				capabilities = `'{}'::jsonb`
+			}
+			runtime := dbfx.Runtime(t, "steer completion", testutil.Cols{"provider": "codex", "metadata": testutil.Raw(capabilities)})
+			agent := dbfx.Agent(t, "steer completion", runtime)
+			issue := dbfx.Issue(t, "steer completion", testutil.Cols{"assignee_type": "agent", "assignee_id": agent})
+			task := dbfx.Task(t, agent, testutil.Cols{"issue_id": issue, "runtime_id": runtime, "status": "running"})
+			dbfx.Cleanup(t, "DELETE FROM task_live_input WHERE issue_id=$1", issue)
+			notifier := &issueSteerNotifier{}
+			previous := testHandler.TaskService.Wakeup
+			testHandler.TaskService.Wakeup = notifier
+			t.Cleanup(func() { testHandler.TaskService.Wakeup = previous })
+			req := withURLParam(newRequest("POST", "/api/issues/"+issue+"/comments", map[string]any{"content": "/steer change the requested city"}), "id", issue)
+			testutil.Call(t, testHandler.CreateComment, req).Want(201)
+			if state != "unsupported" {
+				if len(notifier.inputs) != 1 {
+					t.Fatalf("expected live input, got %+v", notifier)
+				}
+				inputID := parseUUID(notifier.inputs[0].InputID)
+				if state != "pending" {
+					claim, err := testHandler.TaskService.ClaimIssueSteer(ctx, parseUUID(task), inputID)
+					if err != nil || !claim.Claimed {
+						t.Fatalf("claim=%+v err=%v", claim, err)
+					}
+					if state != "delivering" {
+						if err := testHandler.TaskService.FinishIssueSteer(ctx, parseUUID(task), inputID, state); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+			complete := withURLParam(newDaemonTokenRequest("POST", "/api/daemon/tasks/"+task+"/complete", map[string]any{"output": "done"}, testWorkspaceID, "legit-daemon"), "taskId", task)
+			testutil.Call(t, testHandler.CompleteTask, complete).Want(200)
+			var count int
+			dbfx.QueryRow(t, "SELECT count(*) FROM agent_task_queue WHERE issue_id=$1", issue).Scan(&count)
+			if count != 1 || pendingTaskCountForAgentIssue(t, issue, agent) != 0 {
+				t.Fatalf("completion replayed /steer: tasks=%d", count)
+			}
+		})
+	}
+}
