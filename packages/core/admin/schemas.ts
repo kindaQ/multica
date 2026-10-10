@@ -97,7 +97,7 @@ export const InstanceIssueTaskDetailSchema = z.object({
   tool_messages: z.array(z.object({ seq: count, type: z.enum(["tool_use", "tool_result"]), tool: z.string().default(""), input: z.unknown().nullable().default(null), output: z.string().default(""), created_at: z.string().default("") })).default([]),
 });
 
-export const InstanceAdminDimensionSchema=z.object({entity:z.object({id:z.string(),dimension:z.enum(["user","workspace","issue","agent","runtime"]),name:z.string().default(""),subtitle:z.string().default("")}),summary:z.object({task_count:count,completed_task_count:count,failed_task_count:count,input_tokens:count,output_tokens:count,cache_read_tokens:count,cache_write_tokens:count,token_count:count}),trend:z.array(z.object({day:z.string().default(""),task_count:count,completed_count:count,failed_count:count,token_count:count})).default([])});
+export const InstanceAdminDimensionSchema=z.object({entity:z.object({id:z.string(),dimension:z.enum(["user","workspace","issue","agent","runtime"]),name:z.string().default(""),subtitle:z.string().default(""),workspace_id:z.string().nullable().default(null),workspace_slug:z.string().nullable().default(null)}),summary:z.object({task_count:count,completed_task_count:count,failed_task_count:count,input_tokens:count,output_tokens:count,cache_read_tokens:count,cache_write_tokens:count,token_count:count}),trend:z.array(z.object({day:z.string().default(""),task_count:count,completed_count:count,failed_count:count,token_count:count})).default([])});
 
 export const InstanceAdminSchema = z.object({
   email: z.string(), user_id: z.string().nullable().default(null), user_name: z.string().default(""), avatar_url: z.string().nullable().default(null),

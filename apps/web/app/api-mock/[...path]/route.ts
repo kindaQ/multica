@@ -261,6 +261,89 @@ function notFound() {
   return NextResponse.json({ error: "not found" }, { status: 404 });
 }
 
+// Product-side issue detail used by the shared IssueDetail component on
+// `/admin/issues/{id}`. Builds the same IssueSchema shape the real backend
+// returns. Description / properties are lightly populated so the page has
+// something to render; everything heavy (comments, attachments, etc.) is
+// answered by stub branches below.
+function issueDetailResponse(id: string) {
+  const found = ALL_ISSUES.find((issue) => issue.id === id);
+  if (!found) return notFound();
+  const seed = ISSUE_SEEDS.find((seed) => seed.workspaceId === found.workspace_id && seed.number === found.number);
+  const prefix = workspacePrefix(found.workspace_id);
+  const description = [
+    "## 背景",
+    "",
+    seed ? `${found.title} 是 ${found.workspace_name} 当前季度的一个例行跟进项。` : `${found.title}`,
+    "",
+    "## 当前进展",
+    "",
+    "- 已完成问题定义与影响范围评估",
+    "- 与负责人同步过处理路径，待执行推进",
+    "- 暂未触发 Agent 自动处理",
+  ].join("\n");
+  return NextResponse.json({
+    id: found.id,
+    workspace_id: found.workspace_id,
+    number: found.number,
+    identifier: `${prefix}-${found.number}`,
+    title: found.title,
+    description,
+    status: found.status,
+    status_category: found.status,
+    priority: found.priority,
+    assignee_type: found.agent_id ? "agent" : null,
+    assignee_id: found.agent_id,
+    creator_type: "user",
+    creator_id: ME_ID,
+    parent_issue_id: null,
+    project_id: null,
+    position: 0,
+    stage: null,
+    start_date: null,
+    due_date: null,
+    metadata: {},
+    properties: {},
+    reactions: [],
+    labels: [],
+    created_at: found.created_at,
+    updated_at: found.updated_at,
+    revision: 1,
+    last_activity_at: found.updated_at,
+  });
+}
+
+// Instance-admin dimension detail for issues. Reuses the admin list view's
+// entity shape but extends it with `workspace_id` / `workspace_slug` so the
+// admin-side issue detail page can publish the workspace to the platform
+// singleton before mounting the product IssueDetail.
+function issueDimensionResponse(id: string) {
+  const found = ALL_ISSUES.find((issue) => issue.id === id);
+  if (!found) return notFound();
+  const prefix = workspacePrefix(found.workspace_id);
+  return NextResponse.json({
+    entity: {
+      id: found.id,
+      dimension: "issue",
+      name: `${prefix}-${found.number} ${found.title}`,
+      subtitle: found.workspace_name,
+      workspace_id: found.workspace_id,
+      workspace_slug: workspaceSlug(found.workspace_id),
+    },
+    summary: {
+      task_count: found.direct_task_count,
+      completed_task_count: 0,
+      failed_task_count: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      token_count: found.direct_token_count,
+    },
+    trend: [],
+  });
+}
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
   const segments = (path ?? []).map((segment) => String(segment));
@@ -290,6 +373,54 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ path
         // `api.listWorkspaces` returns the array directly (no envelope),
         // unlike the `/api/admin/workspaces` shape used by the admin pages.
         return NextResponse.json(WORKSPACES_MINE);
+      // IssueDetail sub-queries used by the shared detail component. Each
+      // returns an empty / minimal shape so the panel renders without error.
+      case "comments":
+        return NextResponse.json({ comments: [] });
+      case "labels":
+        return NextResponse.json([]);
+      case "properties":
+        return NextResponse.json({ properties: [] });
+      // Workspace-scoped list endpoints used by the shared IssueDetail
+      // (members, agents, issue list, project properties). Empty stubs.
+      case "agents": {
+        // Real backend returns the agent array directly (no envelope).
+        // `api.listAgents` parses query string, so resolve the workspace from
+        // either segments[2] (legacy path form) or the `workspace_id` query.
+        const wsId = segments[2]
+          ?? req.nextUrl.searchParams.get("workspace_id")
+          ?? "";
+        const agents = (AGENT_BY_WORKSPACE[wsId] ?? []).map((agent) => ({
+          id: agent.id, name: agent.name, status: "active", runtime_mode: "managed",
+          workspace_id: wsId, archived_at: null,
+        }));
+        return NextResponse.json(agents);
+      }
+      case "issues": {
+        // Product issue API used by the shared IssueDetail component. Only
+        // the admin-side admin/issues/{id} path actually navigates here in
+        // the mock — IssueDetail's many sub-queries (comments, timeline,
+        // attachments, properties, labels, members, agents) are answered
+        // by stub branches further down in this handler.
+        const id = segments[2];
+        if (id) {
+          // /api/issues/{id}/{sub} — comments / timeline / properties /
+          // attachments / labels / active-task / etc. — empty stub.
+          if (segments[3]) {
+            if (segments[3] === "comments") return NextResponse.json({ comments: [] });
+            if (segments[3] === "timeline") return NextResponse.json([]);
+            if (segments[3] === "properties") return NextResponse.json({ values: {} });
+            if (segments[3] === "attachments") return NextResponse.json({ attachments: [] });
+            if (segments[3] === "active-task") return NextResponse.json({ active_task: null });
+            if (segments[3] === "reactions") return NextResponse.json([]);
+            if (segments[3] === "subscribers") return NextResponse.json([]);
+            if (segments[3] === "task-runs") return NextResponse.json({ tasks: [] });
+            return notFound();
+          }
+          return issueDetailResponse(id);
+        }
+        return NextResponse.json({ issues: ALL_ISSUES, total: ALL_ISSUES.length });
+      }
       case "admin":
         switch (segments[2]) {
           case "overview":
@@ -298,8 +429,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ path
             return NextResponse.json({ users: USERS });
           case "workspaces":
             return NextResponse.json({ workspaces: ADMIN_WORKSPACES });
-          case "issues":
+          case "issues": {
+            const id = segments[3];
+            if (id) return issueDimensionResponse(id);
             return NextResponse.json({ issues: applyIssueFilters(req) });
+          }
           default:
             return notFound();
         }

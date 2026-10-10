@@ -1,34 +1,137 @@
 "use client";
 
-import Link from "next/link";
+import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { instanceIssueTasksOptions } from "@multica/core/admin";
-import { paths } from "@multica/core/paths";
-import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@multica/ui/components/ui/table";
-import { ArrowUpRight, Wrench } from "lucide-react";
-import { AdminDimensionDetailPage } from "./dimension-detail-page";
-import { AdminDate, AdminStatus } from "./resource-page";
-import { formatDuration } from "./task-format";
+import { setCurrentWorkspace } from "@multica/core/platform";
+import { instanceDimensionOptions } from "@multica/core/admin";
+import {
+  IssueDetail,
+  IssueDetailSkeleton,
+} from "@multica/views/issues/components";
+import { ErrorBoundary } from "@multica/ui/components/common/error-boundary";
+import { Button } from "@multica/ui/components/ui/button";
+import { useNavigation } from "@multica/views/navigation";
+import {
+  paths,
+  WorkspaceOverrideProvider,
+  WorkspacePathsProvider,
+  type WorkspacePaths,
+} from "@multica/core/paths";
+import type { Workspace } from "@multica/core/types";
+import { ArrowLeft } from "lucide-react";
 
+/**
+ * Admin-side issue detail page. Mirrors the product's `/{ws}/issues/{id}`
+ * surface so a viewer who lands here from the instance-admin issue board
+ * sees the same title bar, description, comments, properties and
+ * attachments that the workspace's own members see.
+ *
+ * The admin URL has no workspace segment, so before mounting the shared
+ * `IssueDetail` we resolve the issue's workspace through the admin
+ * dimension endpoint, publish the slug/id to the platform singleton for
+ * the data layer, and inject a `WorkspaceOverrideProvider` (slug + identity
+ * for `useCurrentWorkspace` / `useWorkspaceId`) and `WorkspacePathsProvider`
+ * (precomputed paths for `useWorkspacePaths`) so the product components
+ * resolve their hooks without a `/[workspaceSlug]/...` URL segment.
+ *
+ * The server-side workspace membership middleware lets instance admins
+ * through with a synthetic member (`buildMiddleware` in workspace.go),
+ * so the product `api.getIssue` and its companions succeed without the
+ * caller being a real workspace member. The detail UI may still surface
+ * its built-in write affordances; that read/write split is a separate
+ * concern.
+ */
 export function AdminIssueDetailPage({ id }: { id: string }) {
-  const query = useQuery(instanceIssueTasksOptions(id));
-  return <>
-    <AdminDimensionDetailPage resource="issues" id={id} />
-    <Card id="tasks" className="mt-6 scroll-mt-20 overflow-hidden border-border/80 shadow-sm">
-      <CardHeader className="border-b border-border/60 bg-muted/20"><CardTitle>Task 执行记录</CardTitle></CardHeader>
-      <CardContent className="overflow-x-auto px-0"><Table>
-        <TableHeader><TableRow><TableHead className="px-4">Task</TableHead><TableHead>状态</TableHead><TableHead>Agent / Runtime</TableHead><TableHead>工具调用</TableHead><TableHead>Token</TableHead><TableHead>总时长</TableHead><TableHead>开始 / 完成</TableHead></TableRow></TableHeader>
-        <TableBody>{query.isLoading ? <TableRow><TableCell colSpan={7} className="h-28 text-center">正在加载…</TableCell></TableRow> : (query.data?.length ?? 0) === 0 ? <TableRow><TableCell colSpan={7} className="h-28 text-center text-muted-foreground">暂无 Task</TableCell></TableRow> : query.data?.map(task => <TableRow key={task.id}>
-          <TableCell className="px-4"><Link href={paths.admin.issueTask(id, task.id)} className="group flex items-center gap-1 font-mono text-caption font-medium hover:underline">{task.id.slice(0, 8)}<ArrowUpRight className="size-3 text-muted-foreground transition-transform group-hover:translate-x-0.5" /></Link><div className="mt-1 text-micro text-muted-foreground">{task.providers || "—"}</div></TableCell>
-          <TableCell><AdminStatus value={task.status} /></TableCell>
-          <TableCell><Link href={paths.admin.agent(task.agent_id)} className="font-medium hover:underline">{task.agent_name}</Link><div className="text-caption text-muted-foreground">{task.runtime_name}</div></TableCell>
-          <TableCell><Link href={paths.admin.issueTaskTools(id, task.id)} className="inline-flex items-center gap-1.5 font-medium hover:underline"><Wrench className="size-3.5 text-brand" />{task.tool_call_count.toLocaleString()}</Link><div className="text-micro text-muted-foreground">{task.tool_result_count} 条结果</div></TableCell>
-          <TableCell className="font-mono">{task.token_count.toLocaleString()}</TableCell>
-          <TableCell className="font-mono">{formatDuration(task.duration_ms)}</TableCell>
-          <TableCell><AdminDate value={task.started_at ?? task.created_at} /><div className="text-caption text-muted-foreground"><AdminDate value={task.completed_at} /></div></TableCell>
-        </TableRow>)}</TableBody>
-      </Table></CardContent>
-    </Card>
-  </>;
+  return (
+    <ErrorBoundary resetKeys={[id]}>
+      <AdminIssueDetailBody id={id} />
+    </ErrorBoundary>
+  );
+}
+
+function AdminIssueDetailBody({ id }: { id: string }) {
+  const nav = useNavigation();
+  const dimension = useQuery(instanceDimensionOptions("issues", id));
+  const entity = dimension.data?.entity;
+
+  // Publish the issue's workspace to the platform singleton so the product
+  // data layer (api client, query keys) routes product API calls under
+  // X-Workspace-Slug matching this issue.
+  useEffect(() => {
+    if (!entity?.workspace_slug || !entity.workspace_id) return;
+    setCurrentWorkspace(entity.workspace_slug, entity.workspace_id);
+  }, [entity?.workspace_slug, entity?.workspace_id]);
+
+  // The detail component reads the current workspace through hooks that
+  // normally resolve from the workspace list. Build the minimal identity
+  // here so those hooks return a non-null Workspace under the admin URL.
+  // Both memos must run on every render — they sit before any conditional
+  // return so hook order is stable.
+  const overrideWorkspace = useMemo<Workspace | null>(() => {
+    if (!entity?.workspace_slug || !entity.workspace_id) return null;
+    return {
+      id: entity.workspace_id,
+      slug: entity.workspace_slug,
+      name: entity.workspace_slug,
+    };
+  }, [entity?.workspace_slug, entity?.workspace_id]);
+
+  const detailPaths = useMemo<WorkspacePaths | null>(
+    () => (entity?.workspace_slug ? paths.workspace(entity.workspace_slug) : null),
+    [entity?.workspace_slug],
+  );
+
+  if (dimension.isLoading) {
+    return (
+      <div className="px-5 py-7 lg:px-8 lg:py-8">
+        <IssueDetailSkeleton />
+      </div>
+    );
+  }
+
+  if (dimension.isError || !entity || entity.dimension !== "issue") {
+    return (
+      <div className="px-5 py-7 lg:px-8 lg:py-8">
+        <BackToAdminIssues />
+        <div className="rounded-xl border border-white/[0.09] bg-white/[0.045] p-8 text-center text-body text-white/55">
+          未找到该 issue（可能已被删除或无权访问）。
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-5 py-7 lg:px-8 lg:py-8">
+      <BackToAdminIssues />
+      {overrideWorkspace && detailPaths ? (
+        <WorkspaceOverrideProvider
+          slug={overrideWorkspace.slug}
+          workspace={overrideWorkspace}
+        >
+          <WorkspacePathsProvider paths={detailPaths}>
+            <IssueDetail issueId={entity.id} />
+          </WorkspacePathsProvider>
+        </WorkspaceOverrideProvider>
+      ) : (
+        <IssueDetail issueId={entity.id} />
+      )}
+    </div>
+  );
+}
+
+function BackToAdminIssues() {
+  const nav = useNavigation();
+  return (
+    <div className="mb-4">
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => nav.replace(paths.admin.issues())}
+        className="text-white/60 hover:bg-white/8 hover:text-white"
+      >
+        <ArrowLeft className="size-3.5" />
+        返回 Issue 看板
+      </Button>
+    </div>
+  );
 }

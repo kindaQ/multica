@@ -32,8 +32,10 @@ export type {
 export { resolvePostAuthDestination, useHasOnboarded } from "./resolve";
 export {
   WorkspaceSlugProvider,
+  WorkspaceOverrideProvider,
   useWorkspaceSlug,
   useRequiredWorkspaceSlug,
   useCurrentWorkspace,
   useWorkspacePaths,
+  WorkspacePathsProvider,
 } from "./hooks";

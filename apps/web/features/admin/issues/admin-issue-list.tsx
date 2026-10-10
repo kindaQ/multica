@@ -71,7 +71,7 @@ export function AdminIssueList({ issues, writableIds }: AdminIssueListProps) {
               <TableRow key={issue.id} className="border-white/[0.07] hover:bg-white/[0.04]">
                 <TableCell className="px-4 py-3">
                   <Link
-                    href={adminIssueHref(issue, writable)}
+                    href={adminIssueHref(issue)}
                     className={`max-w-[420px] font-medium hover:underline ${
                       writable ? "cursor-pointer text-white/90" : "cursor-default text-white/70"
                     }`}

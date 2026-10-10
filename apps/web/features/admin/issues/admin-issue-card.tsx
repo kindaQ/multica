@@ -26,12 +26,11 @@ export interface AdminIssueCardProps {
   showWorkspace?: boolean;
 }
 
-export function adminIssueHref(issue: InstanceIssue, writable: boolean): string {
-  // Writable → the product page, where the full editing surface lives.
-  // Otherwise → the admin detail page, which has no mutation affordances.
-  return writable
-    ? paths.workspace(issue.workspace_slug).issueDetail(issue.id)
-    : paths.admin.issue(issue.id);
+export function adminIssueHref(issue: InstanceIssue): string {
+  // All admin-side entry points land on the admin detail page so the view
+  // stays uniform regardless of whether the admin is a member of the
+  // issue's workspace.
+  return paths.admin.issue(issue.id);
 }
 
 export function AdminIssueCard({ issue, writable, showWorkspace = true }: AdminIssueCardProps) {

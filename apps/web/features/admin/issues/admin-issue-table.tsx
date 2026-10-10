@@ -122,7 +122,7 @@ export function AdminIssueTable({
                         <span className="mr-1 w-5" />
                       )}
                       <Link
-                        href={adminIssueHref(row, writable)}
+                        href={adminIssueHref(row)}
                         className={`max-w-[420px] font-medium hover:underline ${
                           writable ? "cursor-pointer text-white/90" : "cursor-default text-white/70"
                         }`}
