@@ -512,7 +512,7 @@ export function LarkSquadBindButton({
   }
   if (leaderInstallation) {
     return (
-      <div className="flex w-full items-center justify-center gap-2 text-xs text-muted-foreground">
+      <div className="flex w-full items-center justify-center gap-2 text-caption text-muted-foreground">
         <RefreshCw className={cn("h-3.5 w-3.5", adopting && "animate-spin")} />
         {t(($) => $.lark.using_leader_bot)}
       </div>
