@@ -93,7 +93,7 @@ function AdminIssueDetailBody({ id }: { id: string }) {
 
   if (dimension.isLoading) {
     return (
-      <div className="px-5 py-7 lg:px-8 lg:py-8">
+      <div className="flex h-full min-h-0 flex-col px-5 py-7 lg:px-8 lg:py-8">
         <IssueDetailSkeleton />
       </div>
     );
@@ -101,7 +101,7 @@ function AdminIssueDetailBody({ id }: { id: string }) {
 
   if (dimension.isError || !entity || entity.dimension !== "issue") {
     return (
-      <div className="px-5 py-7 lg:px-8 lg:py-8">
+      <div className="flex h-full min-h-0 flex-col px-5 py-7 lg:px-8 lg:py-8">
         <BackToAdminIssues />
         <div className="rounded-xl border border-white/[0.09] bg-white/[0.045] p-8 text-center text-body text-white/55">
           未找到该 issue（可能已被删除或无权访问）。
@@ -111,20 +111,22 @@ function AdminIssueDetailBody({ id }: { id: string }) {
   }
 
   return (
-    <div className="px-5 py-7 lg:px-8 lg:py-8">
+    <div className="flex h-full min-h-0 flex-col px-5 py-7 lg:px-8 lg:py-8">
       <BackToAdminIssues />
-      {overrideWorkspace && detailPaths ? (
-        <WorkspaceOverrideProvider
-          slug={overrideWorkspace.slug}
-          workspace={overrideWorkspace}
-        >
-          <WorkspacePathsProvider paths={detailPaths}>
-            <IssueDetail issueId={entity.id} />
-          </WorkspacePathsProvider>
-        </WorkspaceOverrideProvider>
-      ) : (
-        <IssueDetail issueId={entity.id} />
-      )}
+      <div className="min-h-0 flex-1">
+        {overrideWorkspace && detailPaths ? (
+          <WorkspaceOverrideProvider
+            slug={overrideWorkspace.slug}
+            workspace={overrideWorkspace}
+          >
+            <WorkspacePathsProvider paths={detailPaths}>
+              <IssueDetail issueId={entity.id} />
+            </WorkspacePathsProvider>
+          </WorkspaceOverrideProvider>
+        ) : (
+          <IssueDetail issueId={entity.id} />
+        )}
+      </div>
     </div>
   );
 }

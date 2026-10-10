@@ -71,11 +71,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-y-auto bg-[#080b0a]" style={{ backgroundImage: "radial-gradient(circle at 62% 18%, rgba(24,232,121,.055), transparent 27%)" }}>
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#080b0a]" style={{ backgroundImage: "radial-gradient(circle at 62% 18%, rgba(24,232,121,.055), transparent 27%)" }}>
         <nav aria-label="实例管理导航" className="flex gap-1 overflow-x-auto border-b border-white/[0.1] bg-[linear-gradient(100deg,rgba(255,255,255,.06),rgba(8,11,10,.78))] px-4 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,.07)] backdrop-blur-2xl lg:hidden">
           {items.map(([href, label, Icon]) => { const active = pathname === href || pathname.startsWith(`${href}/`); return <Link key={href} href={href} className={cn("flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-caption text-white/55", active && "bg-white/12 font-medium text-white")}><Icon className="size-3.5" />{label}</Link>; })}
         </nav>
-        <div className="mx-auto max-w-[1500px] px-5 py-7 lg:px-8 lg:py-8">{children}</div>
+        <div className="mx-auto flex h-full w-full min-w-0 max-w-[1500px] flex-1 min-h-0 flex-col px-5 py-7 lg:px-8 lg:py-8">{children}</div>
       </main>
     </div>
   );

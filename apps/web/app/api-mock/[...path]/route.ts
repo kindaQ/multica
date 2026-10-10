@@ -408,7 +408,27 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ path
           // attachments / labels / active-task / etc. — empty stub.
           if (segments[3]) {
             if (segments[3] === "comments") return NextResponse.json({ comments: [] });
-            if (segments[3] === "timeline") return NextResponse.json([]);
+            if (segments[3] === "timeline") {
+              // Stuff in enough fake timeline events to overflow the detail
+              // page's scroll container — admins rely on the floating
+              // scroll-to-top / scroll-to-bottom buttons that the product
+              // IssueDetail reveals only when the container is taller than
+              // the viewport. Fields follow TimelineEntrySchema.
+              const now = Date.now();
+              const events = Array.from({ length: 40 }).map((_, i) => ({
+                id: `evt-${id}-${i}`,
+                type: i % 2 === 0 ? "comment" : "status_changed",
+                actor_type: i % 3 === 0 ? "user" : "agent",
+                actor_id: i % 3 === 0 ? ME_ID : "agent-stub",
+                created_at: new Date(now - i * 60_000).toISOString(),
+                content: i % 2 === 0
+                  ? `占位时间线条目 #${i + 1}：用于让 issue 详情页的 scroll 容器溢出，验证管理员视角下产品 IssueDetail 的浮动上下箭头按钮是否正常显示。`
+                  : undefined,
+                action: i % 2 === 0 ? undefined : "status_changed",
+                details: i % 2 === 0 ? undefined : { from: "todo", to: "in_progress" },
+              }));
+              return NextResponse.json(events);
+            }
             if (segments[3] === "properties") return NextResponse.json({ values: {} });
             if (segments[3] === "attachments") return NextResponse.json({ attachments: [] });
             if (segments[3] === "active-task") return NextResponse.json({ active_task: null });
