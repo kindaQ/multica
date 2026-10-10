@@ -63,16 +63,26 @@ function AdminIssueDetailBody({ id }: { id: string }) {
   }, [entity?.workspace_slug, entity?.workspace_id]);
 
   // The detail component reads the current workspace through hooks that
-  // normally resolve from the workspace list. Build the minimal identity
-  // here so those hooks return a non-null Workspace under the admin URL.
-  // Both memos must run on every render — they sit before any conditional
-  // return so hook order is stable.
+  // normally resolve from the workspace list. Build a stub identity here
+  // so those hooks return a non-null Workspace under the admin URL. Only
+  // the slug and id carry real information; the other fields satisfy the
+  // type contract and are never rendered in this surface. Both memos must
+  // run on every render — they sit before any conditional return so hook
+  // order is stable.
   const overrideWorkspace = useMemo<Workspace | null>(() => {
     if (!entity?.workspace_slug || !entity.workspace_id) return null;
     return {
       id: entity.workspace_id,
       slug: entity.workspace_slug,
       name: entity.workspace_slug,
+      description: null,
+      context: null,
+      settings: {},
+      repos: [],
+      issue_prefix: "",
+      avatar_url: null,
+      created_at: "",
+      updated_at: "",
     };
   }, [entity?.workspace_slug, entity?.workspace_id]);
 

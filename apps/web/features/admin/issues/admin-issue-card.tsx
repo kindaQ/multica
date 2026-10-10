@@ -35,7 +35,7 @@ export function adminIssueHref(issue: InstanceIssue): string {
 
 export function AdminIssueCard({ issue, writable, showWorkspace = true }: AdminIssueCardProps) {
   const priority = PRIORITY_CONFIG[issue.priority as IssuePriority];
-  const href = adminIssueHref(issue, writable);
+  const href = adminIssueHref(issue);
 
   return (
     <Link
