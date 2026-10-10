@@ -172,7 +172,7 @@ func (h *Handler) GetInstanceAdminDimension(w http.ResponseWriter, r *http.Reque
 	case "workspaces":
 		entitySQL, dimension = `SELECT id, name, slug FROM workspace WHERE id=$1`, "workspace"
 	case "issues":
-		entitySQL, dimension = `SELECT i.id, w.issue_prefix || '-' || i.number::text || ' ' || i.title, w.name FROM issue i JOIN workspace w ON w.id=i.workspace_id WHERE i.id=$1`, "issue"
+		entitySQL, dimension = `SELECT i.id, w.issue_prefix || '-' || i.number::text || ' ' || i.title, w.name, w.id, w.slug FROM issue i JOIN workspace w ON w.id=i.workspace_id WHERE i.id=$1`, "issue"
 	case "agents":
 		entitySQL, dimension = `SELECT a.id, a.name, w.name FROM agent a JOIN workspace w ON w.id=a.workspace_id WHERE a.id=$1`, "agent"
 	case "runtimes":
@@ -183,12 +183,27 @@ func (h *Handler) GetInstanceAdminDimension(w http.ResponseWriter, r *http.Reque
 	}
 	var entityID pgtype.UUID
 	var name, subtitle string
-	if err := h.DB.QueryRow(r.Context(), entitySQL, id).Scan(&entityID, &name, &subtitle); errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "resource not found")
-		return
-	} else if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load resource")
-		return
+	// Only the issues dimension needs the workspace identity alongside the
+	// entity (for the admin-side issue detail page to find the product
+	// surface). Other dimensions leave workspaceID / workspaceSlug empty.
+	var workspaceID pgtype.UUID
+	var workspaceSlug string
+	if dimension == "issue" {
+		if err := h.DB.QueryRow(r.Context(), entitySQL, id).Scan(&entityID, &name, &subtitle, &workspaceID, &workspaceSlug); errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "resource not found")
+			return
+		} else if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load resource")
+			return
+		}
+	} else {
+		if err := h.DB.QueryRow(r.Context(), entitySQL, id).Scan(&entityID, &name, &subtitle); errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "resource not found")
+			return
+		} else if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load resource")
+			return
+		}
 	}
 	scope := adminTaskScope{}
 	switch dimension {
@@ -232,5 +247,15 @@ func (h *Handler) GetInstanceAdminDimension(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, "failed to read trend")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entity": map[string]any{"id": uuidToString(entityID), "dimension": dimension, "name": name, "subtitle": subtitle}, "summary": map[string]any{"task_count": taskCount, "completed_task_count": completed, "failed_task_count": failed, "input_tokens": input, "output_tokens": output, "cache_read_tokens": cacheRead, "cache_write_tokens": cacheWrite, "token_count": tokens}, "trend": trend})
+	entityPayload := map[string]any{
+		"id":        uuidToString(entityID),
+		"dimension": dimension,
+		"name":      name,
+		"subtitle":  subtitle,
+	}
+	if dimension == "issue" {
+		entityPayload["workspace_id"] = uuidToString(workspaceID)
+		entityPayload["workspace_slug"] = workspaceSlug
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entity": entityPayload, "summary": map[string]any{"task_count": taskCount, "completed_task_count": completed, "failed_task_count": failed, "input_tokens": input, "output_tokens": output, "cache_read_tokens": cacheRead, "cache_write_tokens": cacheWrite, "token_count": tokens}, "trend": trend})
 }

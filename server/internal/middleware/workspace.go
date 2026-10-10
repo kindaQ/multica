@@ -235,7 +235,29 @@ func buildMiddleware(queries *db.Queries, resolve workspaceResolver, roles []str
 				writeError(w, http.StatusBadRequest, "invalid workspace_id")
 				return
 			}
-			member, err := queries.GetMemberByUserAndWorkspace(r.Context(), db.GetMemberByUserAndWorkspaceParams{
+
+			// Instance administrators are not members of any workspace by
+			// definition, so the membership check below would reject them
+			// outright. Let them through with a synthetic member so the
+			// rest of the stack (read APIs and the products' IssueDetail
+			// surface) keeps working for them; the marker Role value
+			// `instance_admin` is recognised by handlers that need to
+			// reject writes from this path.
+			isInstanceAdmin, _ := queries.IsInstanceAdmin(r.Context(), userUUID)
+			var member db.Member
+			if isInstanceAdmin {
+				member = db.Member{
+					ID:          pgtype.UUID{},
+					UserID:      userUUID,
+					WorkspaceID: wsUUID,
+					Role:        "instance_admin",
+				}
+				ctx := SetMemberContext(r.Context(), workspaceID, member)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+
+			member, err = queries.GetMemberByUserAndWorkspace(r.Context(), db.GetMemberByUserAndWorkspaceParams{
 				UserID:      userUUID,
 				WorkspaceID: wsUUID,
 			})
