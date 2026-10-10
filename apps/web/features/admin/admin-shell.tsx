@@ -9,7 +9,7 @@ import { paths } from "@multica/core/paths";
 import { workspaceListOptions } from "@multica/core/workspace";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { Activity, ArrowLeft, Bot, Boxes, CircleGauge, ClipboardList, LogOut, Settings2, ShieldCheck, Users } from "lucide-react";
+import { Activity, ArrowLeft, Bot, Boxes, CircleGauge, ClipboardList, LogOut, Plus, Settings2, ShieldCheck, Users } from "lucide-react";
 
 const items = [
   [paths.admin.overview(), "实例总览", CircleGauge],
@@ -28,7 +28,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const loading = useAuthStore((s) => s.isLoading);
   const logout = useAuthStore((s) => s.logout);
   const {data:workspaces=[]}=useQuery(workspaceListOptions());
-  const workspaceHref=workspaces[0]?paths.workspace(workspaces[0].slug).issues():null;
+  // Admin users with no workspace membership see a "create workspace" entry
+  // instead of "return to workspace" — keeps them in the product onboarding
+  // path that NoAccessPage sends them to, rather than trapping them in admin
+  // with no way out.
+  const firstWorkspace=workspaces[0];
 
   useEffect(() => {
     if (!loading && !user) router.replace(paths.login());
@@ -60,7 +64,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <div className="mt-3 flex items-center gap-1.5 text-micro text-success"><span className="size-1.5 rounded-full bg-success" />管理员访问已启用</div>
           </div>
           <div className="space-y-1">
-            {workspaceHref&&<Button variant="ghost" size="sm" className="w-full justify-start text-white/60 hover:bg-white/8 hover:text-white" render={<Link href={workspaceHref}/> }><ArrowLeft className="size-4"/>返回工作区</Button>}
+            {firstWorkspace
+              ? <Button variant="ghost" size="sm" className="w-full justify-start text-white/60 hover:bg-white/8 hover:text-white" render={<Link href={paths.workspace(firstWorkspace.slug).issues()}/> }><ArrowLeft className="size-4"/>返回工作区</Button>
+              : <Button variant="ghost" size="sm" className="w-full justify-start text-white/60 hover:bg-white/8 hover:text-white" render={<Link href={paths.newWorkspace()}/> }><Plus className="size-4"/>创建工作空间</Button>}
             <Button variant="ghost" size="sm" className="w-full justify-start text-white/60 hover:bg-white/8 hover:text-white" onClick={() => { logout(); router.replace(paths.login()); }}><LogOut className="size-4" />退出登录</Button>
           </div>
         </div>
