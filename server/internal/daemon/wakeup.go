@@ -452,6 +452,10 @@ func (d *Daemon) readTaskWakeupMessagesForConnection(conn *websocket.Conn, taskW
 }
 
 func (d *Daemon) handleTaskSteerAvailable(parent context.Context, payload protocol.TaskSteerAvailablePayload) {
+	if payload.InputID != "" {
+		d.handleIssueSteer(parent, payload)
+		return
+	}
 	if payload.ActiveTaskID == "" || payload.CarrierTaskID == "" || strings.TrimSpace(payload.Content) == "" {
 		return
 	}

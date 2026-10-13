@@ -31,7 +31,7 @@ import { isTriggerArmedAt } from "./suggestion-trigger-arming";
 const MAX_ITEMS = 20;
 
 /** Known built-in command ids — the keys under editor `slash_command.commands`. */
-export type BuiltinCommandKey = "note" | "fresh";
+export type BuiltinCommandKey = "note" | "fresh" | "steer";
 
 export interface SlashCommandItem {
   id: string;
@@ -133,6 +133,8 @@ export const SlashCommandList = forwardRef<
         return t(($) => $.slash_command.commands.note);
       case "fresh":
         return t(($) => $.slash_command.commands.fresh);
+      case "steer":
+        return t(($) => $.slash_command.commands.steer);
       default:
         return item.description;
     }
@@ -287,10 +289,12 @@ export function createSlashCommandSuggestion(qc: QueryClient): Omit<
  * chat `/` picker (which lists the active agent's skills), these are a fixed,
  * hand-curated set. `/note` suppresses agent dispatch; `/fresh` dispatches the
  * selected agent in a new model session while retaining the issue context.
+ * `/steer` sends an instruction to the selected agent's running Codex session.
  */
 export const BUILTIN_COMMANDS: SlashCommandItem[] = [
   { id: "note", label: "note", descriptionKey: "note" },
   { id: "fresh", label: "fresh", descriptionKey: "fresh" },
+  { id: "steer", label: "steer", descriptionKey: "steer" },
 ];
 
 /** Marks a menu entry as a configured quick action rather than a built-in. */

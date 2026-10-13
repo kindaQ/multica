@@ -19,6 +19,9 @@ batch AS MATERIALIZED (
 deleted_task_usage AS (
     DELETE FROM task_usage WHERE task_id IN (SELECT id FROM batch)
 ),
+deleted_live_inputs AS (
+    DELETE FROM task_live_input WHERE task_id IN (SELECT id FROM batch)
+),
 deleted_task_messages AS (
     DELETE FROM task_message WHERE task_id IN (SELECT id FROM batch)
 ),
@@ -182,6 +185,7 @@ func (q *Queries) DeleteWorkspaceChatMessages(ctx context.Context, workspaceID p
 }
 
 const deleteWorkspaceComments = `-- name: DeleteWorkspaceComments :exec
+WITH cleared_live_inputs AS (DELETE FROM task_live_input WHERE workspace_id = $1)
 DELETE FROM comment WHERE comment.workspace_id = $1
 `
 

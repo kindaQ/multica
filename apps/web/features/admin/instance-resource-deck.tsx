@@ -76,10 +76,10 @@ function MetricDeckCard({ card, index, selectedIndex, dragOffset, dragging, onSe
       <span className="ml-auto flex size-8 items-center justify-center rounded-full border border-black/10 bg-white/18"><Icon className="size-4" /></span>
     </div>
     <div className="relative mt-auto">
-      <div className="font-heading text-[23px] font-semibold leading-tight tracking-[-0.035em]">{card.title}</div>
+      <div className="font-heading text-display-sm font-semibold leading-tight tracking-[-0.035em]">{card.title}</div>
       <div className="mt-5 flex items-end justify-between gap-3 border-t border-current/15 pt-3.5">
-        <div><div className="font-heading text-[34px] font-semibold leading-none tracking-[-0.045em]">{card.value}</div><div className="mt-1.5 text-[10px] opacity-52">{card.meta}</div></div>
-        <span className="max-w-[76px] text-right text-[10px] font-medium leading-tight opacity-62">{card.status}</span>
+        <div><div className="font-heading text-display font-semibold leading-none tracking-[-0.045em]">{card.value}</div><div className="mt-1.5 text-micro opacity-52">{card.meta}</div></div>
+        <span className="max-w-[76px] text-right text-micro font-medium leading-tight opacity-62">{card.status}</span>
       </div>
     </div>
   </button>;
@@ -179,8 +179,8 @@ export function InstanceResourceDeck({ cards }: { cards: InstanceMetricCard[] })
 
       <aside aria-live="polite" className="relative z-10 m-3 rounded-[18px] border border-white/[0.11] bg-[linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.018))] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,.11),0_18px_45px_rgba(0,0,0,.24)] backdrop-blur-xl sm:p-6 lg:ml-0">
         <div className="flex size-10 items-center justify-center rounded-full border border-[#18e879]/30 bg-[#18e879]/10 text-[#18e879]"><SelectedIcon className="size-4.5" /></div>
-        <h3 className="mt-4 font-heading text-[22px] font-semibold tracking-[-0.03em] text-white">{selected.title}</h3>
-        <div className="mt-4 font-heading text-[42px] font-semibold leading-none tracking-[-0.05em] text-white">{selected.value}</div>
+        <h3 className="mt-4 font-heading text-display-sm font-semibold tracking-[-0.03em] text-white">{selected.title}</h3>
+        <div className="mt-4 font-heading text-display font-semibold leading-none tracking-[-0.05em] text-white">{selected.value}</div>
         <div className="mt-5 space-y-3 border-y border-white/[0.08] py-4 text-caption"><div className="flex items-center justify-between gap-3"><span className="text-white/35">当前状态</span><span className="truncate text-right text-white/75">{selected.status}</span></div><div className="flex items-center justify-between gap-3"><span className="text-white/35">关联数据</span><span className="truncate text-right text-white/75">{selected.meta}</span></div></div>
         <Link href={selected.href} className="mt-5 flex items-center justify-between rounded-xl bg-white/[0.06] px-3.5 py-3 text-caption font-medium text-white/75 transition hover:bg-[#18e879] hover:text-[#04150c]">查看{selected.title}<ArrowRight className="size-4" /></Link>
       </aside>

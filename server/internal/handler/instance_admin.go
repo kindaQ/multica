@@ -117,9 +117,22 @@ func (h *Handler) ListInstanceAdminIssues(w http.ResponseWriter, r *http.Request
 		return
 	}
 	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	// workspace_id may carry one or many UUIDs, comma-separated. Each must be
+	// a valid UUID; the SQL filter accepts the whole string and parses it
+	// server-side so a single hit on an empty value still means "all".
 	workspaceID := strings.TrimSpace(r.URL.Query().Get("workspace_id"))
 	if workspaceID != "" {
-		if _, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace_id"); !ok {
+		parts := strings.Split(workspaceID, ",")
+		cleaned := make([]string, 0, len(parts))
+		for _, part := range parts {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				cleaned = append(cleaned, part)
+			}
+		}
+		if len(cleaned) == 0 {
+			workspaceID = ""
+		} else if _, ok := parseUUIDSliceOrBadRequest(w, cleaned, "workspace_id"); !ok {
 			return
 		}
 	}
@@ -151,7 +164,7 @@ matches AS (
   SELECT i.id, i.parent_issue_id
   FROM issue i JOIN workspace w ON w.id=i.workspace_id
   WHERE ($1::text='' OR i.title ILIKE '%'||$1||'%' OR (w.issue_prefix||'-'||i.number::text) ILIKE '%'||$1||'%')
-    AND ($2::text='' OR i.workspace_id=$2::uuid) AND ($3::text='' OR i.status=$3)
+    AND ($2::text='' OR i.workspace_id = ANY(string_to_array($2, ',')::uuid[])) AND ($3::text='' OR i.status=$3)
     AND ($4::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft JOIN agent fa ON fa.id=ft.agent_id WHERE ft.issue_id=i.id AND fa.owner_id=$4::uuid))
     AND ($5::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft WHERE ft.issue_id=i.id AND ft.agent_id=$5::uuid))
     AND ($6::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft WHERE ft.issue_id=i.id AND ft.runtime_id=$6::uuid))

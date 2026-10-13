@@ -79,7 +79,16 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 	}
 
 	var task db.AgentTaskQueue
-	if p.Message.ForceFresh {
+	var liveInput db.TaskLiveInput
+	var controlMessage string
+	steerText, steering := service.ParseIssueSteer(content)
+	if steering {
+		if p.Message.ForceFresh {
+			steerText += " /fresh"
+		}
+		liveInput, controlMessage, err = i.tasks.PrepareIssueSteer(ctx, qtx, issue, p.Installation.AgentID, comment.ID, pgtype.UUID{}, steerText)
+		task.ID = liveInput.TaskID
+	} else if p.Message.ForceFresh {
 		task, err = i.tasks.EnqueueTaskForMentionFreshWithQueries(ctx, qtx, issue, p.Installation.AgentID, comment.ID)
 	} else {
 		task, err = i.tasks.EnqueueTaskForMentionWithQueries(ctx, qtx, issue, p.Installation.AgentID, comment.ID)
@@ -87,22 +96,35 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 	if err != nil {
 		return engine.IssueIngressResult{}, fmt.Errorf("create explicit issue task: %w", err)
 	}
-	if _, err := qtx.CreateChannelDelivery(ctx, db.CreateChannelDeliveryParams{
-		WorkspaceID:          issue.WorkspaceID,
-		InstallationID:       p.Installation.ID,
-		ChannelType:          channelTypeFeishu,
-		Kind:                 "conversation_reply",
-		RouteType:            "issue",
-		ReplyPolicy:          "issue_route",
-		TaskID:               task.ID,
-		IssueID:              issue.ID,
-		AgentID:              p.Installation.AgentID,
-		SourceUserID:         p.Sender.UserID,
-		DestinationChatID:    textOrNull(p.Message.Source.ChatID),
-		DestinationThreadID:  textOrNull(p.Message.Source.ThreadID),
-		DestinationMessageID: textOrNull(p.Message.MessageID),
-	}); err != nil {
-		return engine.IssueIngressResult{}, fmt.Errorf("create delivery intent: %w", err)
+	if task.ID.Valid {
+		deliveryTaskID := task.ID
+		if steering {
+			deliveryTaskID = pgtype.UUID{}
+		}
+		delivery, deliveryErr := qtx.CreateChannelDelivery(ctx, db.CreateChannelDeliveryParams{
+			WorkspaceID:          issue.WorkspaceID,
+			InstallationID:       p.Installation.ID,
+			ChannelType:          channelTypeFeishu,
+			Kind:                 "conversation_reply",
+			RouteType:            "issue",
+			ReplyPolicy:          "issue_route",
+			TaskID:               deliveryTaskID,
+			IssueID:              issue.ID,
+			AgentID:              p.Installation.AgentID,
+			SourceUserID:         p.Sender.UserID,
+			DestinationChatID:    textOrNull(p.Message.Source.ChatID),
+			DestinationThreadID:  textOrNull(p.Message.Source.ThreadID),
+			DestinationMessageID: textOrNull(p.Message.MessageID),
+		})
+		if deliveryErr != nil {
+			return engine.IssueIngressResult{}, fmt.Errorf("create delivery intent: %w", deliveryErr)
+		}
+		if liveInput.ID.Valid {
+			if err := qtx.SetTaskLiveInputDelivery(ctx, db.SetTaskLiveInputDeliveryParams{ID: liveInput.ID, DeliveryID: delivery.ID}); err != nil {
+				return engine.IssueIngressResult{}, err
+			}
+			liveInput.DeliveryID = delivery.ID
+		}
 	}
 
 	if p.ClaimToken.Valid && p.Message.MessageID != "" {
@@ -128,6 +150,10 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 	}
 
 	i.publishCommentCreated(issue, comment)
+	if steering {
+		i.tasks.PublishIssueSteer(ctx, liveInput)
+		return engine.IssueIngressResult{CommentID: comment.ID, TaskID: task.ID, DedupMarked: p.ClaimToken.Valid, ControlMessage: controlMessage}, nil
+	}
 	i.tasks.PublishTaskQueued(ctx, task)
 	return engine.IssueIngressResult{CommentID: comment.ID, TaskID: task.ID, DedupMarked: p.ClaimToken.Valid}, nil
 }

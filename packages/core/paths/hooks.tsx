@@ -19,6 +19,36 @@ import { paths, type WorkspacePaths } from "./paths";
  */
 const WorkspaceSlugContext = createContext<string | null>(null);
 
+/**
+ * Per-tree override for slug + workspace. Pages that render the product
+ * workspace-scoped components from outside a `/[workspaceSlug]/...` route
+ * (currently only the instance-admin issue detail page) populate this so
+ * the `useWorkspaceSlug` / `useCurrentWorkspace` hooks can answer the
+ * product components without an extra URL segment.
+ */
+interface WorkspaceOverride {
+  slug: string;
+  workspace: Workspace;
+}
+
+const WorkspaceOverrideContext = createContext<WorkspaceOverride | null>(null);
+
+export function WorkspaceOverrideProvider({
+  slug,
+  workspace,
+  children,
+}: {
+  slug: string;
+  workspace: Workspace;
+  children: ReactNode;
+}) {
+  return (
+    <WorkspaceOverrideContext.Provider value={{ slug, workspace }}>
+      {children}
+    </WorkspaceOverrideContext.Provider>
+  );
+}
+
 export function WorkspaceSlugProvider({
   slug,
   children,
@@ -35,6 +65,8 @@ export function WorkspaceSlugProvider({
 
 /** Current workspace slug from URL, or null outside workspace-scoped routes. */
 export function useWorkspaceSlug(): string | null {
+  const override = use(WorkspaceOverrideContext);
+  if (override) return override.slug;
   return use(WorkspaceSlugContext);
 }
 
@@ -54,6 +86,8 @@ export function useRequiredWorkspaceSlug(): string {
  * Returns null if slug is missing or doesn't match any workspace in the list.
  */
 export function useCurrentWorkspace(): Workspace | null {
+  const override = use(WorkspaceOverrideContext);
+  if (override) return override.workspace;
   const slug = useWorkspaceSlug();
   const { data: list = [] } = useQuery(workspaceListOptions());
   if (!slug) return null;
@@ -61,10 +95,37 @@ export function useCurrentWorkspace(): Workspace | null {
 }
 
 /**
+ * Optional override for `useWorkspacePaths()`. Renders outside the normal
+ * workspace route tree (e.g. instance-admin pages) can supply a precomputed
+ * `WorkspacePaths` so the product components still resolve their in-app
+ * links without forcing the page into a `/[workspaceSlug]/...` route.
+ *
+ * Use `paths.workspace(slug)` to build the value when you have a known slug.
+ */
+const WorkspacePathsContext = createContext<WorkspacePaths | null>(null);
+
+export function WorkspacePathsProvider({
+  paths: value,
+  children,
+}: {
+  paths: WorkspacePaths;
+  children: ReactNode;
+}) {
+  return (
+    <WorkspacePathsContext.Provider value={value}>
+      {children}
+    </WorkspacePathsContext.Provider>
+  );
+}
+
+/**
  * Path builder bound to the current workspace. Throws if called outside a
- * workspace route — for cross-workspace links use paths.workspace(slug) directly.
+ * workspace route and no override is in scope — for cross-workspace links
+ * use `paths.workspace(slug)` directly.
  */
 export function useWorkspacePaths(): WorkspacePaths {
+  const override = use(WorkspacePathsContext);
+  if (override) return override;
   const slug = useRequiredWorkspaceSlug();
   return paths.workspace(slug);
 }

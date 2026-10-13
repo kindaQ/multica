@@ -223,7 +223,7 @@ export interface InstanceAdminUsageSummary {
   task_count: number; completed_task_count: number; failed_task_count: number; input_tokens: number; output_tokens: number;
   cache_read_tokens: number; cache_write_tokens: number; token_count: number;
 }
-export interface InstanceAdminDimensionEntity { id: string; dimension: "user" | "workspace" | "issue" | "agent" | "runtime"; name: string; subtitle: string; }
+export interface InstanceAdminDimensionEntity { id: string; dimension: "user" | "workspace" | "issue" | "agent" | "runtime"; name: string; subtitle: string; workspace_id?: string | null; workspace_slug?: string | null; }
 export interface InstanceAdminDimensionDetail { entity: InstanceAdminDimensionEntity; summary: InstanceAdminUsageSummary; trend: InstanceTaskTrendPoint[]; }
 
 export interface InstanceAdmin {

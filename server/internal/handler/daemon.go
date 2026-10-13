@@ -4006,6 +4006,11 @@ func (h *Handler) reconcileCommentsOnCompletion(ctx context.Context, task *db.Ag
 	scheduled := 0
 	for i := range comments {
 		c := comments[i]
+		// Live input has its own delivery/receipt lifecycle. Never turn it
+		// into a queued task, even when delivery failed or is uncertain.
+		if _, steer := service.ParseIssueSteer(c.Content); steer {
+			continue
+		}
 		if _, ok := delivered[uuidToString(c.ID)]; ok {
 			// Already delivered to this run (trigger or pre-claim coalesced).
 			continue

@@ -648,6 +648,7 @@ func main() {
 		h.ChannelMediaReconciler.Metrics = channelMediaMetrics
 		go h.ChannelMediaReconciler.Run(sweepCtx)
 	}
+	go h.TaskService.RunIssueSteerReceipts(sweepCtx)
 
 	// MUL-2957: DB-backed execution scheduler. The scheduler turns the
 	// `sys_cron_executions` table into the distributed lease + audit

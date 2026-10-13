@@ -52,6 +52,25 @@ pnpm typecheck        # TypeScript check
 pnpm test             # TS unit tests (Vitest)
 make test             # Go tests
 make check            # Full verification pipeline
+make selfhost-build   # Build backend/web from this checkout and run via docker compose
+make selfhost-stop    # Stop the self-hosted Docker Compose stack
 ```
 
-See CLAUDE.md for the authoritative rules and common commands.
+### Self-Host Deploy (Docker Compose)
+
+`docker-compose.selfhost.yml` + `docker-compose.selfhost.build.yml` build
+`multica-backend:dev` and `multica-web:dev` from this checkout. Default ports:
+frontend `23000`, backend `28080`. Backend applies pending SQL migrations on
+startup; the ledger is in Postgres `schema_migrations`.
+
+```bash
+git stash push -m "deploy $(date +%s)" && git pull && git stash pop
+git diff HEAD@{1} HEAD --stat -- server/migrations/
+docker compose -f docker-compose.selfhost.yml -f docker-compose.selfhost.build.yml build
+docker compose -f docker-compose.selfhost.yml -f docker-compose.selfhost.build.yml up -d --force-recreate --no-deps backend frontend
+curl -sS -o /dev/null -w "web %{http_code}\n" http://localhost:23000
+docker compose -f docker-compose.selfhost.yml -f docker-compose.selfhost.build.yml exec -T backend wget -qO- http://localhost:8080/health
+docker compose -f docker-compose.selfhost.yml -f docker-compose.selfhost.build.yml exec -T postgres psql -U multica -d multica -c "SELECT version, applied_at FROM schema_migrations ORDER BY version DESC LIMIT 6;"
+```
+
+See CLAUDE.md "Self-Host Deploy Workflow" for the authoritative procedure.

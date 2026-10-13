@@ -302,6 +302,7 @@ func (p *Patcher) SetTypingIndicatorManager(m *TypingIndicatorManager) {
 // avoids the prior "Done." overwrite regression where the no-content
 // EventTaskCompleted payload would wipe the real reply.
 func (p *Patcher) Register(bus *events.Bus) {
+	bus.Subscribe("task:live_input_receipt", p.handleEvent)
 	bus.Subscribe(protocol.EventTaskFailed, p.handleEvent)
 	bus.Subscribe(protocol.EventTaskCancelled, p.handleEvent)
 	bus.Subscribe(protocol.EventTaskCompleted, p.handleEvent)
@@ -328,6 +329,9 @@ func (p *Patcher) handleEvent(e events.Event) {
 }
 
 func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
+	if e.Type == "task:live_input_receipt" {
+		return p.processLiveInputReceipt(ctx, e)
+	}
 	if e.Type == protocol.EventCommentCreated {
 		return p.processIssueComment(ctx, e)
 	}
@@ -484,6 +488,12 @@ func (p *Patcher) processIssueReaction(ctx context.Context, e events.Event) erro
 	if err != nil {
 		return fmt.Errorf("list reaction deliveries: %w", err)
 	}
+	var reactionParent pgtype.UUID
+	_ = reactionParent.Scan(stringValue(reaction["comment_id"]))
+	deliveries, err = p.liveInputReplyDeliveries(ctx, taskID, reactionParent, deliveries)
+	if err != nil {
+		return err
+	}
 	for _, delivery := range deliveries {
 		if delivery.ChannelType != channelTypeFeishu || delivery.RouteType != "issue" || delivery.Status == "cancelled" || !delivery.DestinationMessageID.Valid {
 			continue
@@ -578,6 +588,10 @@ func (p *Patcher) processIssueComment(ctx context.Context, e events.Event) error
 	if err != nil {
 		return fmt.Errorf("list issue deliveries: %w", err)
 	}
+	deliveries, err = p.liveInputReplyDeliveries(ctx, comment.taskID, comment.parentID, deliveries)
+	if err != nil {
+		return err
+	}
 	for _, delivery := range deliveries {
 		if delivery.ChannelType != channelTypeFeishu || delivery.RouteType != "issue" || delivery.Status == "cancelled" {
 			continue
@@ -641,6 +655,7 @@ func (p *Patcher) processIssueTerminal(ctx context.Context, taskID pgtype.UUID, 
 }
 
 type deliveryComment struct {
+	parentID    pgtype.UUID
 	id          pgtype.UUID
 	taskID      pgtype.UUID
 	authorType  string
@@ -660,6 +675,7 @@ func commentDeliveryPayload(payload any) (deliveryComment, bool) {
 	var out deliveryComment
 	_ = out.id.Scan(stringValue(comment["id"]))
 	_ = out.taskID.Scan(stringValue(comment["source_task_id"]))
+	_ = out.parentID.Scan(stringValue(comment["parent_id"]))
 	out.authorType = stringValue(comment["author_type"])
 	out.commentType = stringValue(comment["type"])
 	out.content = stringValue(comment["content"])

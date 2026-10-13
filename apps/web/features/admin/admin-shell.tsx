@@ -9,7 +9,7 @@ import { paths } from "@multica/core/paths";
 import { workspaceListOptions } from "@multica/core/workspace";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { Activity, ArrowLeft, Bot, Boxes, CircleGauge, ClipboardList, LogOut, Settings2, ShieldCheck, Users } from "lucide-react";
+import { Activity, ArrowLeft, Bot, Boxes, CircleGauge, ClipboardList, LogOut, Plus, Settings2, ShieldCheck, Users } from "lucide-react";
 
 const items = [
   [paths.admin.overview(), "实例总览", CircleGauge],
@@ -28,7 +28,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const loading = useAuthStore((s) => s.isLoading);
   const logout = useAuthStore((s) => s.logout);
   const {data:workspaces=[]}=useQuery(workspaceListOptions());
-  const workspaceHref=workspaces[0]?paths.workspace(workspaces[0].slug).issues():null;
+  // Admin users with no workspace membership see a "create workspace" entry
+  // instead of "return to workspace" — keeps them in the product onboarding
+  // path that NoAccessPage sends them to, rather than trapping them in admin
+  // with no way out.
+  const firstWorkspace=workspaces[0];
 
   useEffect(() => {
     if (!loading && !user) router.replace(paths.login());
@@ -60,16 +64,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <div className="mt-3 flex items-center gap-1.5 text-micro text-success"><span className="size-1.5 rounded-full bg-success" />管理员访问已启用</div>
           </div>
           <div className="space-y-1">
-            {workspaceHref&&<Button variant="ghost" size="sm" className="w-full justify-start text-white/60 hover:bg-white/8 hover:text-white" render={<Link href={workspaceHref}/> }><ArrowLeft className="size-4"/>返回工作区</Button>}
+            {firstWorkspace
+              ? <Button variant="ghost" size="sm" className="w-full justify-start text-white/60 hover:bg-white/8 hover:text-white" render={<Link href={paths.workspace(firstWorkspace.slug).issues()}/> }><ArrowLeft className="size-4"/>返回工作区</Button>
+              : <Button variant="ghost" size="sm" className="w-full justify-start text-white/60 hover:bg-white/8 hover:text-white" render={<Link href={paths.newWorkspace()}/> }><Plus className="size-4"/>创建工作空间</Button>}
             <Button variant="ghost" size="sm" className="w-full justify-start text-white/60 hover:bg-white/8 hover:text-white" onClick={() => { logout(); router.replace(paths.login()); }}><LogOut className="size-4" />退出登录</Button>
           </div>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-y-auto bg-[#080b0a]" style={{ backgroundImage: "radial-gradient(circle at 62% 18%, rgba(24,232,121,.055), transparent 27%)" }}>
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#080b0a]" style={{ backgroundImage: "radial-gradient(circle at 62% 18%, rgba(24,232,121,.055), transparent 27%)" }}>
         <nav aria-label="实例管理导航" className="flex gap-1 overflow-x-auto border-b border-white/[0.1] bg-[linear-gradient(100deg,rgba(255,255,255,.06),rgba(8,11,10,.78))] px-4 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,.07)] backdrop-blur-2xl lg:hidden">
           {items.map(([href, label, Icon]) => { const active = pathname === href || pathname.startsWith(`${href}/`); return <Link key={href} href={href} className={cn("flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-caption text-white/55", active && "bg-white/12 font-medium text-white")}><Icon className="size-3.5" />{label}</Link>; })}
         </nav>
-        <div className="mx-auto max-w-[1500px] px-5 py-7 lg:px-8 lg:py-8">{children}</div>
+        <div className="mx-auto flex h-full w-full min-w-0 max-w-[1500px] flex-1 min-h-0 flex-col px-5 py-7 lg:px-8 lg:py-8">{children}</div>
       </main>
     </div>
   );

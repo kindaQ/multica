@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -45,6 +46,20 @@ func TestFeishuPushOmitsInstallationForServerDiscovery(t *testing.T) {
 	if _, exists := body["installation_id"]; exists {
 		t.Fatalf("installation_id should be omitted for automatic discovery: %#v", body)
 	}
+	if _, exists := body["parent_id"]; exists {
+		t.Fatal("an unspecified parent must remain omitted")
+	}
+	_ = cmd.Flags().Set("parent", "parent-1")
+	if err := runFeishuPush(cmd, nil); err == nil || !strings.Contains(err.Error(), "--parent requires --issue-id") {
+		t.Fatalf("missing issue: %v", err)
+	}
+	_ = cmd.Flags().Set("issue-id", "issue-1")
+	if err := runFeishuPush(cmd, nil); err != nil {
+		t.Fatal(err)
+	}
+	if body["parent_id"] != "parent-1" {
+		t.Fatalf("parent_id = %v", body["parent_id"])
+	}
 }
 
 func newFeishuPushTestCommand() *cobra.Command {
@@ -52,6 +67,7 @@ func newFeishuPushTestCommand() *cobra.Command {
 	cmd.SetContext(context.Background())
 	cmd.Flags().String("installation-id", "", "")
 	cmd.Flags().String("issue-id", "", "")
+	cmd.Flags().String("parent", "", "")
 	cmd.Flags().String("content", "", "")
 	cmd.Flags().String("post-file", "", "")
 	cmd.Flags().String("idempotency-key", "", "")
@@ -84,6 +100,8 @@ func TestFeishuPushAcceptsWebhookPostFile(t *testing.T) {
 	cmd := newFeishuPushTestCommand()
 	_ = cmd.Flags().Set("post-file", path)
 	_ = cmd.Flags().Set("idempotency-key", "task-1:completed")
+	_ = cmd.Flags().Set("issue-id", "issue-1")
+	_ = cmd.Flags().Set("parent", "parent-1")
 	if err := runFeishuPush(cmd, nil); err != nil {
 		t.Fatalf("runFeishuPush() error = %v", err)
 	}
@@ -91,6 +109,9 @@ func TestFeishuPushAcceptsWebhookPostFile(t *testing.T) {
 		t.Fatalf("content should be omitted for a post delivery: %#v", body)
 	}
 	post, ok := body["post"].(map[string]any)
+	if body["parent_id"] != "parent-1" {
+		t.Fatalf("reply parent not forwarded: %#v", body)
+	}
 	if !ok || post["zh_cn"] == nil {
 		t.Fatalf("post payload = %#v, want zh_cn locale", body["post"])
 	}

@@ -141,9 +141,10 @@ type IssueIngressParams struct {
 }
 
 type IssueIngressResult struct {
-	CommentID   pgtype.UUID
-	TaskID      pgtype.UUID
-	DedupMarked bool
+	ControlMessage string
+	CommentID      pgtype.UUID
+	TaskID         pgtype.UUID
+	DedupMarked    bool
 }
 
 // IssueIngester persists a member comment, one explicit agent task, delivery
