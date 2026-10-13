@@ -499,7 +499,8 @@ func (s *ChatSession) StartSession(ctx context.Context, in StartSessionInput) (S
 		ChatSessionID: session.ID, InstallationID: in.InstallationID,
 		ChannelType: string(s.channelType), ChannelChatID: in.BindingKey,
 		ChatType: string(in.ChatType), Config: config, RouteRevision: nextRevision,
-		HistoryStartMessageID:  startMessageID,
+		AgentID:              in.AgentID,
+		HistoryStartMessageID: startMessageID,
 		HistoryBoundaryPending: in.HistoryBoundaryPending && in.MessageID == "",
 	})
 	if err != nil {

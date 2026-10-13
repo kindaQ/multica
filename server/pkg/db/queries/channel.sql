@@ -672,10 +672,10 @@ WITH next_route AS (
 ), binding AS (
 INSERT INTO channel_chat_session_binding (
     chat_session_id, installation_id, channel_type, channel_chat_id, chat_type,
-    config, route_revision, history_start_message_id, history_boundary_pending
+    config, agent_id, route_revision, history_start_message_id, history_boundary_pending
 ) SELECT
     @chat_session_id, @installation_id, @channel_type, @channel_chat_id, @chat_type,
-    @config, next_route.route_revision, sqlc.narg('history_start_message_id'), @history_boundary_pending
+    @config, @agent_id, next_route.route_revision, sqlc.narg('history_start_message_id'), @history_boundary_pending
 FROM next_route
 RETURNING *
 ), generation AS (
