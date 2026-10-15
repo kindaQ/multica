@@ -189,8 +189,15 @@ func memberHitsInvocationTargets(targets []db.AgentInvocationTarget, userID stri
 // list endpoint avoids an N+1. Workspace owner/admin and the agent owner see
 // everything; a regular member sees a public_to agent only when on its
 // allow-list, and never sees other members' private agents.
+//
+// `instance_admin` is the synthetic role middleware.buildMiddleware assigns
+// when an instance administrator reads a workspace they are not a member of.
+// Without it an admin opening someone else's issue detail page sees
+// "Unknown Agent" for every private agent, because the names come from this
+// list and the admin's list omits exactly the rows the page wants to name.
+// It widens read access only; the write paths gate on a real member row.
 func memberAllowedToViewAgent(agent db.Agent, targets []db.AgentInvocationTarget, userID, role string) bool {
-	if roleAllowed(role, "owner", "admin") {
+	if roleAllowed(role, "owner", "admin", "instance_admin") {
 		return true
 	}
 	if uuidToString(agent.OwnerID) == userID {

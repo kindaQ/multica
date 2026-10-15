@@ -86,10 +86,24 @@ function AdminIssueDetailBody({ id }: { id: string }) {
     };
   }, [entity?.workspace_slug, entity?.workspace_id]);
 
-  const detailPaths = useMemo<WorkspacePaths | null>(
-    () => (entity?.workspace_slug ? paths.workspace(entity.workspace_slug) : null),
-    [entity?.workspace_slug],
-  );
+  // The shared IssueDetail builds every in-page issue link (subtasks, the
+  // parent breadcrumb, comment sub-issue previews) from `useWorkspacePaths`.
+  // The product table emits /{slug}/issues/{id}, which an instance admin
+  // cannot follow: they are not a member of that workspace, so the product
+  // guard renders "工作区不可用". Reroute the issue entry points at the admin
+  // surface so admin-to-admin navigation stays inside the admin tree. Every
+  // other destination (agents, projects, settings) keeps the product path —
+  // an admin who needs those uses the admin console's own pages.
+  const detailPaths = useMemo<WorkspacePaths | null>(() => {
+    if (!entity?.workspace_slug) return null;
+    const scoped = paths.workspace(entity.workspace_slug);
+    return {
+      ...scoped,
+      root: () => paths.admin.issues(),
+      issues: () => paths.admin.issues(),
+      issueDetail: (issueId: string) => paths.admin.issue(issueId),
+    };
+  }, [entity?.workspace_slug]);
 
   if (dimension.isLoading) {
     return (
