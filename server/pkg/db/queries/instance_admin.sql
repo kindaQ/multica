@@ -105,7 +105,7 @@ LIMIT @page_limit OFFSET @page_offset;
 
 -- name: ListInstanceWorkspaces :many
 WITH workspace_metrics AS (
-    SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
+    SELECT w.id, w.name, w.slug, w.issue_prefix, w.default_visible, w.created_at, w.updated_at,
            (SELECT owner_user.id FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1) AS owner_id,
            COALESCE((SELECT owner_user.name FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1),'') AS owner_name,
            COALESCE((SELECT owner_user.email FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1),'') AS owner_email,
@@ -130,6 +130,11 @@ ORDER BY CASE WHEN @sort_by::text = 'issues' THEN issue_count END DESC,
          CASE WHEN @sort_by::text = 'tokens' THEN token_count END DESC,
          updated_at DESC
 LIMIT @page_limit OFFSET @page_offset;
+
+-- name: SetWorkspaceDefaultVisible :exec
+UPDATE workspace
+SET default_visible = @default_visible
+WHERE id = @id;
 
 -- name: ListInstanceAgents :many
 SELECT a.id, a.name, a.status, a.runtime_mode, a.created_at, a.updated_at,

@@ -259,6 +259,50 @@ func (h *Handler) ListInstanceAdminWorkspaces(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, map[string]any{"workspaces": rows})
 }
 
+// UpdateInstanceWorkspaceDefaultVisible toggles the `default_visible` flag the
+// admin issue surface uses to seed the workspace filter. Callable by either an
+// instance administrator or the workspace's owner so a non-admin owner can
+// still curate their own row in the admin workspace list.
+func (h *Handler) UpdateInstanceWorkspaceDefaultVisible(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	idUUID, ok := parseUUIDOrBadRequest(w, id, "id")
+	if !ok {
+		return
+	}
+	userID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+	userUUID, ok := parseUUIDOrBadRequest(w, userID, "user_id")
+	if !ok {
+		return
+	}
+	var req struct {
+		DefaultVisible bool `json:"default_visible"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	isAdmin, err := h.Queries.IsInstanceAdmin(r.Context(), userUUID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to verify instance administrator")
+		return
+	}
+	if !isAdmin {
+		member, err := h.Queries.GetMemberByUserAndWorkspace(r.Context(), db.GetMemberByUserAndWorkspaceParams{UserID: userUUID, WorkspaceID: idUUID})
+		if err != nil || member.Role != "owner" {
+			writeError(w, http.StatusForbidden, "instance administrator or workspace owner required")
+			return
+		}
+	}
+	if err := h.Queries.SetWorkspaceDefaultVisible(r.Context(), db.SetWorkspaceDefaultVisibleParams{ID: idUUID, DefaultVisible: req.DefaultVisible}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update workspace default visibility")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": uuidToString(idUUID), "default_visible": req.DefaultVisible})
+}
+
 func (h *Handler) ListInstanceAdminAgents(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.requireInstanceAdmin(w, r); !ok {
 		return

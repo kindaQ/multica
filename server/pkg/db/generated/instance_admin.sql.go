@@ -515,7 +515,7 @@ func (q *Queries) ListInstanceUsers(ctx context.Context, arg ListInstanceUsersPa
 
 const listInstanceWorkspaces = `-- name: ListInstanceWorkspaces :many
 WITH workspace_metrics AS (
-    SELECT w.id, w.name, w.slug, w.issue_prefix, w.created_at, w.updated_at,
+    SELECT w.id, w.name, w.slug, w.issue_prefix, w.default_visible, w.created_at, w.updated_at,
            (SELECT owner_user.id FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1) AS owner_id,
            COALESCE((SELECT owner_user.name FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1),'') AS owner_name,
            COALESCE((SELECT owner_user.email FROM member owner_member JOIN "user" owner_user ON owner_user.id=owner_member.user_id WHERE owner_member.workspace_id=w.id AND owner_member.role='owner' ORDER BY owner_member.created_at ASC LIMIT 1),'') AS owner_email,
@@ -535,7 +535,7 @@ WITH workspace_metrics AS (
       AND ($5::text = '' OR EXISTS (SELECT 1 FROM member filtered_member WHERE filtered_member.workspace_id=w.id AND filtered_member.user_id=$5::uuid))
     GROUP BY w.id
 )
-SELECT id, name, slug, issue_prefix, created_at, updated_at, owner_id, owner_name, owner_email, member_count, agent_count, issue_count, runtime_count, task_count, token_count FROM workspace_metrics
+SELECT id, name, slug, issue_prefix, default_visible, created_at, updated_at, owner_id, owner_name, owner_email, member_count, agent_count, issue_count, runtime_count, task_count, token_count FROM workspace_metrics
 ORDER BY CASE WHEN $1::text = 'issues' THEN issue_count END DESC,
          CASE WHEN $1::text = 'tokens' THEN token_count END DESC,
          updated_at DESC
@@ -551,21 +551,22 @@ type ListInstanceWorkspacesParams struct {
 }
 
 type ListInstanceWorkspacesRow struct {
-	ID           pgtype.UUID        `json:"id"`
-	Name         string             `json:"name"`
-	Slug         string             `json:"slug"`
-	IssuePrefix  string             `json:"issue_prefix"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	OwnerID      pgtype.UUID        `json:"owner_id"`
-	OwnerName    interface{}        `json:"owner_name"`
-	OwnerEmail   interface{}        `json:"owner_email"`
-	MemberCount  int64              `json:"member_count"`
-	AgentCount   int64              `json:"agent_count"`
-	IssueCount   int64              `json:"issue_count"`
-	RuntimeCount int64              `json:"runtime_count"`
-	TaskCount    int64              `json:"task_count"`
-	TokenCount   int64              `json:"token_count"`
+	ID             pgtype.UUID        `json:"id"`
+	Name           string             `json:"name"`
+	Slug           string             `json:"slug"`
+	IssuePrefix    string             `json:"issue_prefix"`
+	DefaultVisible bool               `json:"default_visible"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	OwnerName      interface{}        `json:"owner_name"`
+	OwnerEmail     interface{}        `json:"owner_email"`
+	MemberCount    int64              `json:"member_count"`
+	AgentCount     int64              `json:"agent_count"`
+	IssueCount     int64              `json:"issue_count"`
+	RuntimeCount   int64              `json:"runtime_count"`
+	TaskCount      int64              `json:"task_count"`
+	TokenCount     int64              `json:"token_count"`
 }
 
 func (q *Queries) ListInstanceWorkspaces(ctx context.Context, arg ListInstanceWorkspacesParams) ([]ListInstanceWorkspacesRow, error) {
@@ -588,6 +589,7 @@ func (q *Queries) ListInstanceWorkspaces(ctx context.Context, arg ListInstanceWo
 			&i.Name,
 			&i.Slug,
 			&i.IssuePrefix,
+			&i.DefaultVisible,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.OwnerID,
@@ -625,4 +627,20 @@ func (q *Queries) RevokeInstanceAdmin(ctx context.Context, email string) (string
 	var email_2 string
 	err := row.Scan(&email_2)
 	return email_2, err
+}
+
+const setWorkspaceDefaultVisible = `-- name: SetWorkspaceDefaultVisible :exec
+UPDATE workspace
+SET default_visible = $1
+WHERE id = $2
+`
+
+type SetWorkspaceDefaultVisibleParams struct {
+	DefaultVisible bool        `json:"default_visible"`
+	ID             pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) SetWorkspaceDefaultVisible(ctx context.Context, arg SetWorkspaceDefaultVisibleParams) error {
+	_, err := q.db.Exec(ctx, setWorkspaceDefaultVisible, arg.DefaultVisible, arg.ID)
+	return err
 }

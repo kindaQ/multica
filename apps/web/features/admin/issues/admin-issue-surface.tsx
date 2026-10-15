@@ -3,6 +3,7 @@
 import { useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { instanceIssuesOptions, instanceWorkspacesOptions } from "@multica/core/admin";
+import type { InstanceIssueFilters } from "@multica/core/admin";
 import { STATUS_CONFIG } from "@multica/core/issues/config";
 import { cn } from "@multica/ui/lib/utils";
 import { AdminPageHeader } from "../page-header";
@@ -41,7 +42,7 @@ import { AdminIssueTable } from "./admin-issue-table";
 
 interface AdminIssueSurfaceProps {
   /** Server-side filters, already normalised from the URL. */
-  filters: Record<string, string | undefined>;
+  filters: InstanceIssueFilters;
   /**
    * Rendered between the status-column toggles and the views. The server-side
    * filter form lives here so it shares the page's single header block instead

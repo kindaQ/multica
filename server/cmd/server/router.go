@@ -1501,6 +1501,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			r.Get("/users/{id}", h.GetInstanceAdminDimension)
 			r.Get("/workspaces", h.ListInstanceAdminWorkspaces)
 			r.Get("/workspaces/{id}", h.GetInstanceAdminDimension)
+			r.Patch("/workspaces/{id}/default-visible", h.UpdateInstanceWorkspaceDefaultVisible)
 			r.Get("/issues", h.ListInstanceAdminIssues)
 			r.Get("/issues/{id}", h.GetInstanceAdminDimension)
 			r.Get("/issues/{id}/tasks", h.ListInstanceAdminIssueTasks)
