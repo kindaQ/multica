@@ -58,6 +58,7 @@ export const InstanceUsersSchema = z.object({ users: z.array(z.object({
 
 export const InstanceWorkspacesSchema = z.object({ workspaces: z.array(z.object({
   ...common, name: z.string().default(""), slug: z.string().default(""), issue_prefix: z.string().default(""),
+  default_visible: z.boolean().default(false),
   owner_id: z.string().nullable().default(null), owner_name: z.string().default(""), owner_email: z.string().default(""),
   member_count: count, agent_count: count, issue_count: count, runtime_count: count, task_count: count, token_count: count,
 })).default([]) });
