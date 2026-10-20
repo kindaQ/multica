@@ -163,32 +163,43 @@ func (q *Queries) IsInstanceAdminEmail(ctx context.Context, email string) (bool,
 	return exists, err
 }
 
-const listActiveInstanceAdminUserIDs = `-- name: ListActiveInstanceAdminUserIDs :many
-SELECT user_id FROM instance_admin
-WHERE user_id = ANY($1::uuid[])
-  AND status = 'active'
-  AND user_id IS NOT NULL
+const listActiveInstanceAdminUsers = `-- name: ListActiveInstanceAdminUsers :many
+SELECT ia.user_id, COALESCE(u.name, '') AS user_name
+FROM instance_admin ia
+JOIN "user" u ON u.id = ia.user_id
+WHERE ia.user_id = ANY($1::uuid[])
+  AND ia.status = 'active'
+  AND ia.user_id IS NOT NULL
 `
 
-// The subset of @user_ids that holds an active instance-admin grant.
+type ListActiveInstanceAdminUsersRow struct {
+	UserID   pgtype.UUID `json:"user_id"`
+	UserName string      `json:"user_name"`
+}
+
+// The subset of @user_ids that holds an active instance-admin grant, with the
+// display name attached.
 //
 // Used to flag comments an instance administrator left inside a workspace
 // they do not belong to, so the workspace's own members can tell an admin
-// remark from a colleague's. A pending grant has no user_id yet, so it never
-// matches.
-func (q *Queries) ListActiveInstanceAdminUserIDs(ctx context.Context, userIds []pgtype.UUID) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listActiveInstanceAdminUserIDs, userIds)
+// remark from a colleague's — and to name them. The name has to travel with
+// the flag: the client resolves member names from the workspace member
+// directory, and an instance administrator is by definition in none, so
+// without this the comment renders as "Unknown". A pending grant has no
+// user_id yet, so it never matches.
+func (q *Queries) ListActiveInstanceAdminUsers(ctx context.Context, userIds []pgtype.UUID) ([]ListActiveInstanceAdminUsersRow, error) {
+	rows, err := q.db.Query(ctx, listActiveInstanceAdminUsers, userIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []pgtype.UUID{}
+	items := []ListActiveInstanceAdminUsersRow{}
 	for rows.Next() {
-		var user_id pgtype.UUID
-		if err := rows.Scan(&user_id); err != nil {
+		var i ListActiveInstanceAdminUsersRow
+		if err := rows.Scan(&i.UserID, &i.UserName); err != nil {
 			return nil, err
 		}
-		items = append(items, user_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

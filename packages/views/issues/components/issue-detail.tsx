@@ -6,6 +6,7 @@ import {
   issueStatusCategory,
   statusCategoryOfKey,
 } from "@multica/core/issues";
+import { resolveActorDisplayName } from "@multica/core/issues/actor-display-name";
 import { useStatusLabel } from "../utils/status-label";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment, type ReactNode } from "react";
@@ -641,7 +642,7 @@ function ActivityBlock({
               {leadIcon}
             </div>
             <div className="flex min-w-0 flex-1 items-center gap-1">
-              <span className="shrink-0 font-medium">{getActorName(entry.actor_type, entry.actor_id)}</span>
+              <span className="shrink-0 font-medium">{resolveActorDisplayName(entry, getActorName)}</span>
               <span className="truncate">{formatActivity(entry, t, getActorName, resolveStatusLabel)}</span>
               {(entry.coalesced_count ?? 1) > 1 &&
                 entry.action !== "task_completed" &&

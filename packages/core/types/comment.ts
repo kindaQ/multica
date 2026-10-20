@@ -48,6 +48,11 @@ export interface Comment {
    * members need to be able to recognise an admin remark. Attribution label
    * only — it grants nothing. */
   author_is_instance_admin?: boolean;
+  /** The author's own name, for comments the client cannot resolve on its
+   * own. Member names come from the workspace member directory and an
+   * instance administrator is in none of them, so without this their comments
+   * render as "Unknown". */
+  author_display_name?: string;
 }
 
 // The domain result of one explicitly-mentioned trigger target. Success-shaped
