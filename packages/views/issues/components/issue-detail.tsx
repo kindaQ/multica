@@ -5,6 +5,7 @@ import {
   issueBehavesAsAny,
   issueStatusCategory,
 } from "@multica/core/issues";
+import { resolveActorDisplayName } from "@multica/core/issues/actor-display-name";
 import { useStatusLabel } from "../utils/status-label";
 import { priorityLabel } from "../utils/priority-label";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
@@ -778,7 +779,7 @@ function ActivityBlock({
               {/* The platform's own entries read as a sentence without an actor. */}
               {!(isWakeup && entry.actor_type === "system") && (
                 <span className="shrink-0 font-medium">
-                  {entry.actor_name || getActorName(entry.actor_type, entry.actor_id)}
+                  {entry.actor_name || resolveActorDisplayName(entry, getActorName)}
                 </span>
               )}
               <span className="truncate">

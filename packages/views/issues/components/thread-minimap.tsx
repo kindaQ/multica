@@ -3,6 +3,7 @@ import { CheckCircle2 } from "lucide-react";
 import type { TimelineEntry } from "@multica/core/types";
 import { isDeletedComment } from "@multica/core/issues/comment-deletion";
 import { useActorName } from "@multica/core/workspace/hooks";
+import { resolveActorDisplayName } from "@multica/core/issues/actor-display-name";
 import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
@@ -486,7 +487,7 @@ export function ThreadMinimap({
   if (threads.length < MIN_THREADS) return null;
 
   const actorName = (entry: TimelineEntry) =>
-    entry.actor_name || getActorName(entry.actor_type, entry.actor_id);
+    entry.actor_name || resolveActorDisplayName(entry, getActorName);
   const itemTitle = (item: MinimapItem, index: number) =>
     isDeletedComment(item.entry)
       ? t(($) => $.comment.deleted_placeholder)

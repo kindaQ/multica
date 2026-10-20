@@ -72,6 +72,7 @@ function commentToTimelineEntry(c: Comment): TimelineEntry {
     supplement_delivered_at: c.supplement_delivered_at,
     deleted_at: c.deleted_at,
     author_is_instance_admin: c.author_is_instance_admin,
+    author_display_name: c.author_display_name,
   };
 }
 

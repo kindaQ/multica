@@ -3816,10 +3816,15 @@ func (c *codexClient) emitAgentMessageChunk(text string) bool {
 		return true
 	}
 	if c.onAgentMessageChunk != nil {
-		return c.onAgentMessageChunk(text)
+		if !c.onAgentMessageChunk(text) {
+			return false
+		}
+		c.sawAgentText.Store(true)
+		return true
 	}
 	if c.onMessage != nil {
 		c.onMessage(Message{Type: MessageText, Content: text})
+		c.sawAgentText.Store(true)
 		return true
 	}
 	return false

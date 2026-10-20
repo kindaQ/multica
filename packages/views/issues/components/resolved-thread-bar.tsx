@@ -3,6 +3,7 @@ import { useActorName } from "@multica/core/workspace/hooks";
 import { Card } from "@multica/ui/components/ui/card";
 import type { TimelineEntry } from "@multica/core/types";
 import { isDeletedComment } from "@multica/core/issues/comment-deletion";
+import { resolveActorDisplayName } from "@multica/core/issues/actor-display-name";
 import { useT } from "../../i18n";
 
 interface ResolvedThreadBarProps {
@@ -28,21 +29,21 @@ function useAuthorsLabel(entries: TimelineEntry[]): string {
   const { getActorName } = useActorName();
 
   const seen = new Set<string>();
-  const authors: Array<{ type: string; id: string; name?: string }> = [];
+  const authors: TimelineEntry[] = [];
   for (const e of entries) {
     if (isDeletedComment(e)) continue;
     const key = `${e.actor_type}:${e.actor_id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    authors.push({ type: e.actor_type, id: e.actor_id, name: e.actor_name });
+    authors.push(e);
   }
 
   if (authors.length <= MAX_NAMED_AUTHORS) {
-    return authors.map((a) => a.name || getActorName(a.type, a.id)).join(", ");
+    return authors.map((a) => a.actor_name || resolveActorDisplayName(a, getActorName)).join(", ");
   }
   const named = authors
     .slice(0, MAX_NAMED_AUTHORS)
-    .map((a) => a.name || getActorName(a.type, a.id))
+    .map((a) => a.actor_name || resolveActorDisplayName(a, getActorName))
     .join(", ");
   return t(($) => $.comment.resolve.bar_authors_more, {
     names: named,

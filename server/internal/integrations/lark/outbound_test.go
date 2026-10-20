@@ -1293,7 +1293,7 @@ func TestPatcherMentionsSenderInTextReply(t *testing.T) {
 	if len(api.textSent) != 1 {
 		t.Fatalf("expected one text send; got %d", len(api.textSent))
 	}
-	want := `<at user_id="ou_member_1"></at> plain reply`
+	want := appendMessageFooter(`<at user_id="ou_member_1"></at> plain reply`, "from TestAgent")
 	if got := api.textSent[0].Text; got != want {
 		t.Errorf("text = %q, want %q", got, want)
 	}
@@ -1322,7 +1322,7 @@ func TestPatcherMentionsSenderInMarkdownCard(t *testing.T) {
 	if len(api.mdCardSent) != 1 {
 		t.Fatalf("expected one markdown card send; got %d", len(api.mdCardSent))
 	}
-	want := "<at id=ou_member_2></at> # heading\n- bullet"
+	want := appendMessageFooter("<at id=ou_member_2></at> # heading\n- bullet", "from TestAgent")
 	if got := api.mdCardSent[0].Markdown; got != want {
 		t.Errorf("markdown = %q, want %q", got, want)
 	}
@@ -1348,7 +1348,7 @@ func TestPatcherSendsWithoutMentionWhenSenderUnknown(t *testing.T) {
 	if len(api.textSent) != 1 {
 		t.Fatalf("expected one text send; got %d", len(api.textSent))
 	}
-	if got := api.textSent[0].Text; got != "plain reply" {
+	if got := api.textSent[0].Text; got != appendMessageFooter("plain reply", "from TestAgent") {
 		t.Errorf("unknown sender must send the body unchanged; got %q", got)
 	}
 }
@@ -1370,7 +1370,7 @@ func TestPatcherDoesNotMentionInP2P(t *testing.T) {
 
 	api.mu.Lock()
 	defer api.mu.Unlock()
-	if got := api.textSent[0].Text; got != "plain reply" {
+	if got := api.textSent[0].Text; got != appendMessageFooter("plain reply", "from TestAgent") {
 		t.Errorf("p2p reply must carry no mention; got %q", got)
 	}
 }
@@ -1417,7 +1417,10 @@ func TestPatcherMentionsEachTaskOwnSender(t *testing.T) {
 	if len(api.textSent) != 2 {
 		t.Fatalf("expected two text sends; got %d", len(api.textSent))
 	}
-	wantText := []string{`<at user_id="ou_bob"></at> answer`, `<at user_id="ou_alice"></at> answer`}
+	wantText := []string{
+		appendMessageFooter(`<at user_id="ou_bob"></at> answer`, "from TestAgent"),
+		appendMessageFooter(`<at user_id="ou_alice"></at> answer`, "from TestAgent"),
+	}
 	wantReplyTo := []string{"om_bob_msg", "om_alice_msg"}
 	for i := range wantText {
 		if got := api.textSent[i].Text; got != wantText[i] {
@@ -1467,7 +1470,7 @@ func TestPatcherMentionsTriggeringAccountNotSiblingIdentity(t *testing.T) {
 	if len(api.textSent) != 1 {
 		t.Fatalf("expected one text send; got %d", len(api.textSent))
 	}
-	want := `<at user_id="ou_work_account"></at> answer`
+	want := appendMessageFooter(`<at user_id="ou_work_account"></at> answer`, "from TestAgent")
 	if got := api.textSent[0].Text; got != want {
 		t.Errorf("text = %q, want %q — the mention must name the account that sent the trigger", got, want)
 	}
@@ -1558,7 +1561,7 @@ func TestPatcherStillRepliesInOrdinaryGroupWithoutTrigger(t *testing.T) {
 	if api.textSent[0].ChatID != "oc_test_chat" {
 		t.Errorf("chat_id = %q, want the session's own chat", api.textSent[0].ChatID)
 	}
-	if got := api.textSent[0].Text; got != "plain reply" {
+	if got := api.textSent[0].Text; got != appendMessageFooter("plain reply", "from TestAgent") {
 		t.Errorf("text = %q, want the body unchanged", got)
 	}
 }

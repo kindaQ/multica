@@ -1,4 +1,4 @@
--- Migration 257 built this index without a retired_at predicate, so a retired
+-- Migration 577 built this index without a retired_at predicate, so a retired
 -- route generation kept occupying its slot and /new could never install the
 -- next generation: the insert collided with the row StartSession had just
 -- retired in the same transaction. Scope the index to live routes only,

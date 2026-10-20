@@ -49,6 +49,9 @@ export interface TimelineEntry {
   /** True when a member-authored comment came from an instance administrator.
    * Attribution label only. */
   author_is_instance_admin?: boolean;
+  /** The author's own name, for comments the client cannot resolve on its
+   * own (an instance administrator is in no workspace member directory). */
+  author_display_name?: string;
   /** Set by frontend coalescing when consecutive identical activities are merged. */
   coalesced_count?: number;
 }

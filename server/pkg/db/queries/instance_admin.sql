@@ -186,14 +186,20 @@ GROUP BY ar.id, w.id, u.id
 ORDER BY ar.updated_at DESC
 LIMIT @page_limit OFFSET @page_offset;
 
--- name: ListActiveInstanceAdminUserIDs :many
--- The subset of @user_ids that holds an active instance-admin grant.
+-- name: ListActiveInstanceAdminUsers :many
+-- The subset of @user_ids that holds an active instance-admin grant, with the
+-- display name attached.
 --
 -- Used to flag comments an instance administrator left inside a workspace
 -- they do not belong to, so the workspace's own members can tell an admin
--- remark from a colleague's. A pending grant has no user_id yet, so it never
--- matches.
-SELECT user_id FROM instance_admin
-WHERE user_id = ANY(@user_ids::uuid[])
-  AND status = 'active'
-  AND user_id IS NOT NULL;
+-- remark from a colleague's — and to name them. The name has to travel with
+-- the flag: the client resolves member names from the workspace member
+-- directory, and an instance administrator is by definition in none, so
+-- without this the comment renders as "Unknown". A pending grant has no
+-- user_id yet, so it never matches.
+SELECT ia.user_id, COALESCE(u.name, '') AS user_name
+FROM instance_admin ia
+JOIN "user" u ON u.id = ia.user_id
+WHERE ia.user_id = ANY(@user_ids::uuid[])
+  AND ia.status = 'active'
+  AND ia.user_id IS NOT NULL;

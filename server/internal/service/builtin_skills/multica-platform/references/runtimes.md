@@ -143,6 +143,24 @@ hard filesystem confidentiality: a process under the same OS user can still open
 an explicitly known Owner path. Dedicated Unix users, containers, VMs, or an
 equivalent OS boundary are required for that stronger isolation.
 
+## Input that arrives while a task is running
+
+A leading `/steer` comment reaches the current run without creating a new task
+or session. The injected input carries its source comment id: use that id as
+`--parent` when you reply to it, and keep every other reply in its own thread.
+The platform delivers a receipt for the steered input, so do not add one by
+hand. How the new instruction changes the work is the model's call.
+
+```bash
+multica issue comment <issue-id> --parent <comment-id> --body "..."
+```
+
+For a Feishu reply, pass the same source id:
+
+```bash
+multica feishu push --issue-id <issue-uuid> --parent <comment-uuid>
+```
+
 ## Debugging an agent that did not run
 
 Check in this order:
