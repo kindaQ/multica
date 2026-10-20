@@ -11,6 +11,17 @@ import type { MemberRole } from "../types";
 export interface PermissionContext {
   userId: string | null;
   role: MemberRole | null;
+  /**
+   * True when the caller holds an active instance-admin grant.
+   *
+   * An instance administrator is not a member of any workspace by definition,
+   * so `role` is null for them everywhere except inside their own workspaces.
+   * That makes `role === null` ambiguous: it means both "not a member" and
+   * "an admin looking at someone else's workspace". This flag separates the
+   * two. It only relaxes WORKSPACE-scoped grants — a private agent stays
+   * owner-only for everyone, administrators included.
+   */
+  isInstanceAdmin?: boolean;
 }
 
 /**

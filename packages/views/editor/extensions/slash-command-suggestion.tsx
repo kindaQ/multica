@@ -212,11 +212,20 @@ function buildItems(qc: QueryClient, query: string): SlashCommandItem[] {
   const { selectedAgentId } = useChatStore.getState();
   const userId = useAuthStore.getState().user?.id ?? null;
   const memberRole = members.find((m) => m.user_id === userId)?.role ?? null;
+  // Same instance-administrator exemption as the @mention list: outside a
+  // workspace they are not a member, so `memberRole` is null and every
+  // workspace-granted agent would vanish from the slash-command list too.
+  const isInstanceAdmin =
+    useAuthStore.getState().user?.is_instance_admin === true;
 
   const availableAgents = agents.filter(
     (a) =>
       !a.archived_at &&
-      canAssignAgentToIssue(a, { userId, role: memberRole }).allowed,
+      canAssignAgentToIssue(a, {
+        userId,
+        role: memberRole,
+        isInstanceAdmin,
+      }).allowed,
   );
   const activeAgent =
     availableAgents.find((a) => a.id === selectedAgentId) ??
