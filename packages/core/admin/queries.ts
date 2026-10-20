@@ -26,3 +26,11 @@ export const instanceAdminsOptions = () => queryOptions({ queryKey: instanceAdmi
 export const instanceDimensionOptions = (resource:"users"|"workspaces"|"issues"|"agents"|"runtimes",id:string,options?:{include_child_issues?:boolean}) => queryOptions({queryKey:instanceAdminKeys.dimension(resource,id,options?.include_child_issues),queryFn:()=>api.getInstanceAdminDimension(resource,id,options)});
 export const instanceIssueTasksOptions = (issueId: string) => queryOptions({ queryKey: instanceAdminKeys.issueTasks(issueId), queryFn: () => api.listInstanceIssueTasks(issueId) });
 export const instanceIssueTaskOptions = (issueId: string, taskId: string) => queryOptions({ queryKey: instanceAdminKeys.issueTask(issueId, taskId), queryFn: () => api.getInstanceIssueTask(issueId, taskId) });
+
+/** Toggle a workspace's `default_visible` flag. The mutation invalidates the
+ * workspaces list and the issues list so the admin issue surface reseeds its
+ * workspace filter on next mount. */
+export const setInstanceWorkspaceDefaultVisibleOptions = () => ({
+  mutationFn: ({ workspaceId, defaultVisible }: { workspaceId: string; defaultVisible: boolean }) =>
+    api.setInstanceWorkspaceDefaultVisible(workspaceId, defaultVisible),
+});

@@ -862,6 +862,7 @@ export function useCreateComment(issueId: string) {
         created_at: comment.created_at,
         updated_at: comment.updated_at,
         supplements: comment.supplements,
+        author_is_instance_admin: comment.author_is_instance_admin,
       };
       const steered = !!comment.supplements?.length;
       // Dedupe by id: the `comment:created` WS event may have already added

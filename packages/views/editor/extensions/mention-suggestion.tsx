@@ -766,6 +766,13 @@ export function createMentionSuggestion(
     const userId = useAuthStore.getState().user?.id ?? null;
     const myRole =
       members.find((m) => m.user_id === userId)?.role ?? null;
+    // An instance administrator is not a member of the workspace they are
+    // reading, so `myRole` is null and every workspace-granted agent would
+    // be filtered out of the list. The admin console opens other people's
+    // issues, and mentioning an agent there has to work — hence the flag
+    // that separates "admin outside a workspace" from "plain non-member".
+    const isInstanceAdmin =
+      useAuthStore.getState().user?.is_instance_admin === true;
 
     const q = query.toLowerCase();
 
@@ -787,7 +794,7 @@ export function createMentionSuggestion(
         (a) =>
           !a.archived_at &&
           (a.name.toLowerCase().includes(q) || matchesPinyin(a.name, q)) &&
-          canAssignAgentToIssue(a, { userId, role: myRole }).allowed,
+          canAssignAgentToIssue(a, { userId, role: myRole, isInstanceAdmin }).allowed,
       )
       .map((a) => ({
         id: a.id,

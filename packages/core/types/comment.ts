@@ -54,6 +54,11 @@ export interface Comment {
   supplement_status?: "pending" | "delivering" | "delivered" | "failed";
   supplement_failure_reason?: string;
   supplement_delivered_at?: string;
+  /** True when the author holds an active instance-admin grant. An admin can
+   * post into a workspace they are not a member of, so the workspace's own
+   * members need to be able to recognise an admin remark. Attribution label
+   * only — it grants nothing. */
+  author_is_instance_admin?: boolean;
 }
 
 export type CommentSupplementStatus = "pending" | "delivering" | "delivered" | "failed";

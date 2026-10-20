@@ -71,6 +71,7 @@ function commentToTimelineEntry(c: Comment): TimelineEntry {
     supplement_failure_reason: c.supplement_failure_reason,
     supplement_delivered_at: c.supplement_delivered_at,
     deleted_at: c.deleted_at,
+    author_is_instance_admin: c.author_is_instance_admin,
   };
 }
 

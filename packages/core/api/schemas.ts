@@ -1108,6 +1108,10 @@ export const CommentSchema = z.object({
   // Set only on comments a quick action produced (MUL-5465). Server-only.
   quick_action_id: z.string().nullable().optional(),
   deleted_at: z.string().nullable().optional().catch(undefined),
+  // Set when the author holds an active instance-admin grant. Attribution
+  // label only — an administrator can post into a workspace they are not a
+  // member of, and that workspace's members need to be able to tell.
+  author_is_instance_admin: z.boolean().optional(),
 }).loose();
 
 export const CommentsListSchema = z.array(CommentSchema);

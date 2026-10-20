@@ -53,6 +53,11 @@ export function canEditAgent(agent: Agent, ctx: PermissionContext): Decision {
  *   - permission_mode "public_to" + workspace target: any workspace member
  *   - permission_mode "public_to" + member target: only the matching user
  *   - team target: reserved, INERT in v1 (never grants)
+ *
+ * An instance administrator is admitted to the workspace target as well: they
+ * are not a member of any workspace, so `role` is null for them when they read
+ * an issue in someone else's workspace, and the workspace-scoped grant would
+ * otherwise deny them. This mirrors the backend's `invokeAgentDecision`.
  */
 export function canAssignAgentToIssue(
   agent: Agent,
@@ -80,7 +85,7 @@ export function canAssignAgentToIssue(
   // field even though the type says required-array (GH #4915).
   const targets = agent.invocation_targets ?? [];
   if (targets.some((t) => t.target_type === "workspace")) {
-    if (ctx.role === null) {
+    if (ctx.role === null && !ctx.isInstanceAdmin) {
       return deny("not_member", "Join this workspace to assign agents.");
     }
     return ALLOW;

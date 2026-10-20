@@ -91,6 +91,12 @@ type CommentResponse struct {
 	SupplementStatus        string                      `json:"supplement_status,omitempty"`
 	SupplementFailureReason *string                     `json:"supplement_failure_reason,omitempty"`
 	SupplementDeliveredAt   *string                     `json:"supplement_delivered_at,omitempty"`
+	// AuthorIsInstanceAdmin marks a member-authored comment whose author holds
+	// an active instance-admin grant. An administrator can post into a workspace
+	// they are not a member of, so the workspace's own members need to be able
+	// to tell an admin remark from a colleague's. Purely an attribution label —
+	// it grants nothing and changes no behaviour.
+	AuthorIsInstanceAdmin bool `json:"author_is_instance_admin,omitempty"`
 }
 
 // CommentTriggerOutcome is the per-target result of an explicit @agent / @squad
@@ -136,6 +142,60 @@ func commentToResponse(c db.Comment, reactions []ReactionResponse, attachments [
 
 // Shared bound for plugin comments and input sent to a running agent.
 const maxCommentContentBytes = 64 * 1024
+
+// markInstanceAdminAuthors flags the member-authored comments whose author
+// holds an active instance-admin grant.
+//
+// The lookup is one query for the whole batch, not one per comment: a busy
+// issue carries dozens of comments and the per-comment cost would dominate
+// the read. A missing grant lookup is not fatal — the label is attribution
+// only, so a failure leaves every comment unflagged rather than failing the
+// request.
+func (h *Handler) markInstanceAdminAuthors(ctx context.Context, resp ...*CommentResponse) {
+	if len(resp) == 0 {
+		return
+	}
+	candidates := make([]string, 0, len(resp))
+	seen := make(map[string]bool, len(resp))
+	for _, r := range resp {
+		if r == nil || r.AuthorType != "member" || r.AuthorID == "" || seen[r.AuthorID] {
+			continue
+		}
+		seen[r.AuthorID] = true
+		candidates = append(candidates, r.AuthorID)
+	}
+	if len(candidates) == 0 {
+		return
+	}
+	ids := make([]pgtype.UUID, 0, len(candidates))
+	for _, id := range candidates {
+		parsed, err := util.ParseUUID(id)
+		if err != nil {
+			continue
+		}
+		ids = append(ids, parsed)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	rows, err := h.Queries.ListActiveInstanceAdminUserIDs(ctx, ids)
+	if err != nil {
+		slog.Warn("instance admin comment lookup failed", "error", err)
+		return
+	}
+	admins := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		admins[uuidToString(row)] = true
+	}
+	if len(admins) == 0 {
+		return
+	}
+	for _, r := range resp {
+		if r != nil && r.AuthorType == "member" && admins[r.AuthorID] {
+			r.AuthorIsInstanceAdmin = true
+		}
+	}
+}
 
 // summaryContentRunes bounds comment content under summary=true. 200 runes is
 // enough to tell what a comment is about (its opening) while cutting the bulk
@@ -685,6 +745,14 @@ func (h *Handler) ListComments(w http.ResponseWriter, r *http.Request) {
 			resp[i].ContentTruncated = &truncated
 		}
 	}
+
+	// Flag the comments an instance administrator left, so a workspace's own
+	// members can tell an admin remark apart from a colleague's.
+	respPtrs := make([]*CommentResponse, len(resp))
+	for i := range resp {
+		respPtrs[i] = &resp[i]
+	}
+	h.markInstanceAdminAuthors(r.Context(), respPtrs...)
 
 	// Emit the next cursor as response headers when the page is likely not
 	// the last one. The cursor's meaning is context-dependent: under recent
@@ -2016,6 +2084,9 @@ func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	groupedAtt := h.groupAttachments(r, []pgtype.UUID{comment.ID})
 	resp := commentToResponse(comment, nil, groupedAtt[uuidToString(comment.ID)])
 	resp.IssueRevision = created.IssueRevision
+	// An administrator posting into someone else's workspace leaves a comment
+	// their colleagues should be able to recognise.
+	h.markInstanceAdminAuthors(r.Context(), &resp)
 	slog.Info("comment created", append(logger.RequestAttrs(r), "comment_id", uuidToString(comment.ID), "issue_id", issueID)...)
 	h.publish(protocol.EventCommentCreated, uuidToString(issue.WorkspaceID), authorType, authorID, map[string]any{
 		"comment":             resp,

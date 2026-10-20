@@ -78,6 +78,11 @@ export interface InstanceWorkspace {
   name: string;
   slug: string;
   issue_prefix: string;
+  /** When TRUE the admin issue surface seeds its workspace filter with this row
+   * on first load. Read through `default_visible` from `GET /api/admin/workspaces`
+   * and written via `PATCH /api/admin/workspaces/{id}/default-visible` (instance
+   * admin or workspace owner). Off by default; empty list means "show all". */
+  default_visible: boolean;
   created_at: string;
   updated_at: string;
   owner_id: string | null;
@@ -155,7 +160,10 @@ export interface InstanceRuntime {
 
 export interface InstanceIssueFilters {
   search?: string;
-  workspace_id?: string;
+  /** One or many workspace IDs. The client joins them with "," before the
+   * request; the server `string_to_array($2, ',')::uuid[]` filter already
+   * accepts this form, so an empty array means "no workspace filter". */
+  workspace_id?: string[];
   owner_user_id?: string;
   agent_id?: string;
   runtime_id?: string;

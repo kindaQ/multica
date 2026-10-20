@@ -24,6 +24,7 @@ import {
   AlertDialogTitle,
 } from "@multica/ui/components/ui/alert-dialog";
 import { ActorAvatar } from "../../common/actor-avatar";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { ReactionBar } from "@multica/ui/components/common/reaction-bar";
 import { QuickEmojiPicker } from "@multica/ui/components/common/quick-emoji-picker";
 import { cn } from "@multica/ui/lib/utils";
@@ -163,6 +164,30 @@ interface CommentCardProps {
 // ---------------------------------------------------------------------------
 // Shared delete confirmation dialog
 // ---------------------------------------------------------------------------
+
+/**
+ * Marks a comment an instance administrator left inside a workspace they are
+ * not a member of. Attribution only — the admin holds no authority over that
+ * workspace; the label just tells the workspace's own members that the remark
+ * came from outside.
+ */
+function AdminAuthorBadge() {
+  const { t } = useT("issues");
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Badge variant="secondary" className="h-4 px-1.5 text-micro">
+            {t(($) => $.comment.admin_badge)}
+          </Badge>
+        }
+      />
+      <TooltipContent side="top">
+        {t(($) => $.comment.admin_badge_tooltip)}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 function DeleteCommentDialog({
   open,
@@ -715,6 +740,7 @@ function CommentRow({
         <span className="cursor-pointer text-body font-medium">
           {entry.actor_name || getActorName(entry.actor_type, entry.actor_id)}
         </span>
+        {entry.author_is_instance_admin && <AdminAuthorBadge />}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -1204,26 +1230,10 @@ function CommentCardImpl({
             className={cn("px-4 max-md:px-3", open ? "pt-3 pb-2" : "py-3")}
           >
             <div className="flex items-center gap-2.5">
-              {deleted ? (
-                // The thread's root was deleted; its replies still hang off it.
-                <span className="min-w-0 truncate text-body italic text-muted-foreground">
-                  {t(($) => $.comment.deleted_placeholder)}
-                </span>
-              ) : (
-                <>
-                  <ActorAvatar
-                    actorType={entry.actor_type}
-                    actorId={entry.actor_id}
-                    name={entry.actor_name}
-                    avatarUrl={entry.actor_avatar_url}
-                    profileRequiresDirectoryEntry
-                    size="md"
-                    enableHoverCard
-                    showStatusDot
-                  />
                   <span className="shrink-0 cursor-pointer text-body font-medium">
                     {entry.actor_name || getActorName(entry.actor_type, entry.actor_id)}
                   </span>
+                  {entry.author_is_instance_admin && <AdminAuthorBadge />}
                   <Tooltip>
                     <TooltipTrigger
                       render={
