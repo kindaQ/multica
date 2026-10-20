@@ -478,6 +478,8 @@
     "copy_action": "复制",
     "copied_toast": "已复制",
     "more_actions": "评论操作",
+    "admin_badge": "管理员",
+    "admin_badge_tooltip": "由实例管理员发布",
     "edit_action": "编辑",
     "update_failed": "更新评论失败",
     "send_failed": "发送评论失败",

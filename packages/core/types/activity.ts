@@ -30,6 +30,9 @@ export interface TimelineEntry {
   resolved_by_type?: CommentAuthorType | null;
   resolved_by_id?: string | null;
   source_task_id?: string | null;
+  /** True when a member-authored comment came from an instance administrator.
+   * Attribution label only. */
+  author_is_instance_admin?: boolean;
   /** Set by frontend coalescing when consecutive identical activities are merged. */
   coalesced_count?: number;
 }

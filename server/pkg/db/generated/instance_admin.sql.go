@@ -163,6 +163,39 @@ func (q *Queries) IsInstanceAdminEmail(ctx context.Context, email string) (bool,
 	return exists, err
 }
 
+const listActiveInstanceAdminUserIDs = `-- name: ListActiveInstanceAdminUserIDs :many
+SELECT user_id FROM instance_admin
+WHERE user_id = ANY($1::uuid[])
+  AND status = 'active'
+  AND user_id IS NOT NULL
+`
+
+// The subset of @user_ids that holds an active instance-admin grant.
+//
+// Used to flag comments an instance administrator left inside a workspace
+// they do not belong to, so the workspace's own members can tell an admin
+// remark from a colleague's. A pending grant has no user_id yet, so it never
+// matches.
+func (q *Queries) ListActiveInstanceAdminUserIDs(ctx context.Context, userIds []pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listActiveInstanceAdminUserIDs, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var user_id pgtype.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInstanceAdmins = `-- name: ListInstanceAdmins :many
 SELECT ia.email,
        ia.user_id,

@@ -185,3 +185,15 @@ WHERE @search::text = '' OR ar.name ILIKE '%' || @search || '%' OR w.name ILIKE 
 GROUP BY ar.id, w.id, u.id
 ORDER BY ar.updated_at DESC
 LIMIT @page_limit OFFSET @page_offset;
+
+-- name: ListActiveInstanceAdminUserIDs :many
+-- The subset of @user_ids that holds an active instance-admin grant.
+--
+-- Used to flag comments an instance administrator left inside a workspace
+-- they do not belong to, so the workspace's own members can tell an admin
+-- remark from a colleague's. A pending grant has no user_id yet, so it never
+-- matches.
+SELECT user_id FROM instance_admin
+WHERE user_id = ANY(@user_ids::uuid[])
+  AND status = 'active'
+  AND user_id IS NOT NULL;

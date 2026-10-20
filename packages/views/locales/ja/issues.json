@@ -478,6 +478,8 @@
     "copy_action": "コピー",
     "copied_toast": "コピーしました",
     "more_actions": "コメントの操作",
+    "admin_badge": "管理者",
+    "admin_badge_tooltip": "インスタンス管理者によって投稿されました",
     "edit_action": "編集",
     "update_failed": "コメントを更新できませんでした",
     "send_failed": "コメントを送信できませんでした",

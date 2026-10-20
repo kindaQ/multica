@@ -488,6 +488,8 @@
     "copy_action": "Copy",
     "copied_toast": "Copied",
     "more_actions": "Comment actions",
+    "admin_badge": "Admin",
+    "admin_badge_tooltip": "Posted by an instance administrator",
     "edit_action": "Edit",
     "update_failed": "Failed to update comment",
     "send_failed": "Failed to send comment",

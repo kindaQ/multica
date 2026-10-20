@@ -2353,12 +2353,35 @@ type membershipChecker struct {
 	queries *db.Queries
 }
 
+// IsMember decides whether a user may open the realtime channel for a
+// workspace.
+//
+// A real member row passes. An instance administrator is not a member of any
+// workspace by definition, but the admin console opens the detail page of an
+// issue in someone else's workspace, and that page expects the live channel —
+// the product HTTP APIs are already reachable for them through the
+// instance-admin bypass in middleware.buildMiddleware. Without this second
+// branch the socket handshake answers 403 and the whole timeline degrades to
+// whatever the initial fetch managed to load.
+//
+// The websocket is a read channel: its inbound frames are limited to
+// subscribe / unsubscribe / ping (realtime.Client.handleFrame), so admitting
+// an administrator widens the read surface to the workspace's event stream
+// and nothing more.
 func (mc *membershipChecker) IsMember(ctx context.Context, userID, workspaceID string) bool {
 	_, err := mc.queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
 		UserID:      parseUUID(userID),
 		WorkspaceID: parseUUID(workspaceID),
 	})
-	return err == nil
+	if err == nil {
+		return true
+	}
+	userUUID, perr := util.ParseUUID(userID)
+	if perr != nil {
+		return false
+	}
+	admin, aerr := mc.queries.IsInstanceAdmin(ctx, userUUID)
+	return aerr == nil && admin
 }
 
 // patResolver implements realtime.PATResolver using database queries.

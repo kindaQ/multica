@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { setCurrentWorkspace } from "@multica/core/platform";
 import { instanceDimensionOptions } from "@multica/core/admin";
@@ -54,12 +54,27 @@ function AdminIssueDetailBody({ id }: { id: string }) {
   const dimension = useQuery(instanceDimensionOptions("issues", id));
   const entity = dimension.data?.entity;
 
-  // Publish the issue's workspace to the platform singleton so the product
-  // data layer (api client, query keys) routes product API calls under
-  // X-Workspace-Slug matching this issue.
+  // The api client stamps every product request with X-Workspace-Slug read
+  // from the platform singleton, and the server resolves the workspace from
+  // that header BEFORE any workspace_id query param. So the singleton has to
+  // name THIS issue's workspace before the detail surface mounts — otherwise
+  // the first batch of requests lands in whichever workspace the admin was
+  // in before, and the server answers 404 for the issue, the statuses and the
+  // agent list.
+  //
+  // React runs a child's effect before its parent's, so publishing the
+  // workspace in an effect here is too late: IssueDetail's own effects have
+  // already fired. The `workspaceReady` flag is what closes the gap — the
+  // surface stays unmounted until the singleton actually names this
+  // workspace.
+  const [workspaceReady, setWorkspaceReady] = useState(false);
   useEffect(() => {
-    if (!entity?.workspace_slug || !entity.workspace_id) return;
+    if (!entity?.workspace_slug || !entity.workspace_id) {
+      setWorkspaceReady(false);
+      return;
+    }
     setCurrentWorkspace(entity.workspace_slug, entity.workspace_id);
+    setWorkspaceReady(true);
   }, [entity?.workspace_slug, entity?.workspace_id]);
 
   // The detail component reads the current workspace through hooks that
@@ -105,7 +120,7 @@ function AdminIssueDetailBody({ id }: { id: string }) {
     };
   }, [entity?.workspace_slug]);
 
-  if (dimension.isLoading) {
+  if (dimension.isLoading || !workspaceReady) {
     return (
       <div className="flex h-full min-h-0 flex-col px-5 py-7 lg:px-8 lg:py-8">
         <IssueDetailSkeleton />
