@@ -12,6 +12,7 @@ import (
 )
 
 const listSilentExitCandidates = `-- name: ListSilentExitCandidates :many
+WITH candidates AS (
 SELECT
     t.id AS task_id,
     w.id AS workspace_id,
@@ -30,7 +31,13 @@ SELECT
     END AS detection_kind,
     COALESCE(last_output.id, t.trigger_comment_id) AS parent_comment_id,
     COALESCE(last_output.content, NULLIF(t.result->>'output', ''), '') AS last_progress,
-    last_output.created_at AS last_progress_at
+    last_output.created_at AS last_progress_at,
+    EXISTS (
+        SELECT 1 FROM channel_delivery alert
+        WHERE alert.workspace_id = w.id AND alert.issue_id = t.issue_id
+          AND alert.request_key = 'task-watchdog:silent-exit:' || t.id::text
+          AND EXISTS (SELECT 1 FROM channel_delivery_message sent WHERE sent.delivery_id = alert.id AND sent.status = 'sent')
+    ) AS already_alerted
 FROM agent_task_queue t
 JOIN issue i ON i.id = t.issue_id
 JOIN workspace w ON w.id = i.workspace_id
@@ -61,11 +68,61 @@ LEFT JOIN LATERAL (
     ORDER BY c.created_at DESC, c.id DESC
     LIMIT 1
 ) last_output ON TRUE
-WHERE w.id = $1
+LEFT JOIN LATERAL (
+    -- A single task may receive several handoffs. Its attribution parent is
+    -- mutable; planned inputs and claim-time receipts preserve those handoffs.
+    SELECT count(*) AS total, count(*) FILTER (WHERE NOT EXISTS (
+        SELECT 1 FROM agent_task_queue receiver
+        WHERE receiver.issue_id = t.issue_id
+          AND receiver.agent_id = target.agent_id
+          AND receiver.id <> t.id
+          AND receiver.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred', 'completed')
+          AND (
+              target.comment_id = ANY(receiver.delivered_comment_ids)
+              OR (
+                  (receiver.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory')
+                   OR (receiver.status = 'deferred' AND receiver.context->>'channel_issue_media_pending' = 'true'))
+                  AND (receiver.trigger_comment_id = target.comment_id OR target.comment_id = ANY(receiver.coalesced_comment_ids))
+              )
+          )
+    )) AS missing
+    FROM (
+        SELECT c.id AS comment_id, recipient.id AS agent_id
+        FROM comment c
+        CROSS JOIN LATERAL regexp_matches(c.content, 'mention://(agent|squad)/([0-9a-fA-F-]+)', 'g') AS mention(parts)
+        JOIN agent recipient ON recipient.workspace_id = w.id AND (
+            (mention.parts[1] = 'agent' AND recipient.id::text = lower(mention.parts[2]))
+            OR (mention.parts[1] = 'squad' AND EXISTS (
+                SELECT 1 FROM squad s WHERE s.workspace_id = w.id
+                  AND s.id::text = lower(mention.parts[2]) AND s.leader_id = recipient.id
+            ))
+        )
+        WHERE c.source_task_id = t.id AND c.issue_id = t.issue_id
+          AND c.workspace_id = w.id AND c.author_type = 'agent' AND c.type = 'comment'
+          AND c.content NOT LIKE '⚠️ 工作流可能已静默停止%'
+          AND c.content NOT LIKE '⚠️ 工作流可能异常停止，请关注%'
+    ) target
+) handoffs ON TRUE
+WHERE w.id = $2
+  AND ($3::uuid IS NULL OR t.issue_id = $3::uuid)
+  AND issue_effective_status(w.id, i.status) NOT IN ('done', 'cancelled')
+  AND NOT EXISTS (
+      SELECT 1 FROM activity_log evaluation
+      WHERE evaluation.issue_id = t.issue_id AND evaluation.actor_type = 'agent'
+        AND evaluation.actor_id = t.agent_id AND evaluation.action = 'squad_leader_evaluated'
+        AND evaluation.details->>'task_id' = t.id::text AND evaluation.details->>'outcome' = 'no_action'
+  )
+  -- Old watchdog comments were agent-authored and could accidentally dispatch
+  -- tasks through quoted mentions. Those tasks are monitoring noise themselves.
+  AND NOT EXISTS (
+      SELECT 1 FROM comment trigger WHERE trigger.id = t.trigger_comment_id
+        AND trigger.author_type IN ('agent', 'system')
+        AND (trigger.content LIKE '⚠️ 工作流可能已静默停止%' OR trigger.content LIKE '⚠️ 工作流可能异常停止，请关注%')
+  )
   AND t.status = 'completed'
   AND t.issue_id IS NOT NULL
-  AND t.completed_at >= $2
-  AND t.completed_at <= $3
+  AND t.completed_at >= $4
+  AND t.completed_at <= $5
   AND (
       t.delegated_from_task_id IS NOT NULL
       OR EXISTS (
@@ -86,61 +143,77 @@ WHERE w.id = $1
             AND trigger_comment.author_type = 'member'
       )
   )
-  AND NOT EXISTS (
-      SELECT 1
-      FROM agent_task_queue successor
-      WHERE successor.delegated_from_task_id = t.id
-  )
-  AND NOT EXISTS (
+  AND (handoffs.total = 0 OR handoffs.missing > 0)
+  AND (handoffs.missing > 0 OR NOT EXISTS (
+      SELECT 1 FROM agent_task_queue successor
+      WHERE successor.issue_id = t.issue_id AND successor.delegated_from_task_id = t.id
+        AND (successor.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'completed')
+             OR (successor.status = 'deferred' AND successor.context->>'channel_issue_media_pending' = 'true'))
+  ))
+  AND (handoffs.missing > 0 OR NOT EXISTS (
       SELECT 1
       FROM comment outcome_comment
       JOIN channel_delivery_message outcome_message
-        ON outcome_message.source_comment_id = outcome_comment.id
-       AND outcome_message.status = 'sent'
+        ON outcome_message.source_comment_id = outcome_comment.id AND outcome_message.status = 'sent'
       JOIN channel_delivery outcome_delivery
         ON outcome_delivery.id = outcome_message.delivery_id
-       AND outcome_delivery.workspace_id = w.id
-       AND outcome_delivery.issue_id = t.issue_id
-       AND outcome_delivery.route_type = 'issue'
-      WHERE outcome_comment.source_task_id = t.id
-        AND outcome_comment.workspace_id = w.id
-        AND outcome_comment.issue_id = t.issue_id
+       AND outcome_delivery.workspace_id = w.id AND outcome_delivery.issue_id = t.issue_id
+       AND outcome_delivery.route_type = 'issue' AND outcome_delivery.reply_policy = 'issue_route'
+      LEFT JOIN activity_log notification
+        ON notification.id = outcome_delivery.id AND notification.action = 'channel_notification'
+       AND notification.workspace_id = w.id AND notification.issue_id = t.issue_id
+      WHERE outcome_comment.workspace_id = w.id AND outcome_comment.issue_id = t.issue_id
+        AND outcome_comment.author_type = 'agent'
+        AND COALESCE(outcome_delivery.request_key, '') NOT LIKE 'task-watchdog:%'
         AND (
-            -- A task started by a user's reply is closed once that task sends
-            -- any new Feishu message. The user has received a visible result.
+            outcome_comment.source_task_id = t.id
+            OR (
+                -- Share an existing wait with a follow-up that actually received
+                -- the sender's output, including coalesced inputs. An unrelated
+                -- task on the same issue cannot inherit this wait.
+                COALESCE(notification.details->>'event', substring(outcome_delivery.request_key FROM '(?:^|:)(approval_required|human_required)(?::|$)')) IN ('approval_required', 'human_required')
+                AND (
+                    t.delegated_from_task_id = outcome_comment.source_task_id
+                    OR EXISTS (
+                        SELECT 1 FROM comment received
+                        WHERE received.issue_id = t.issue_id AND received.source_task_id = outcome_comment.source_task_id
+                          AND received.created_at >= outcome_comment.created_at
+                          AND (received.id = t.trigger_comment_id OR received.id = ANY(t.delivered_comment_ids))
+                    )
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM comment reply WHERE reply.issue_id = t.issue_id AND reply.author_type = 'member'
+                      AND reply.type = 'comment' AND reply.created_at > outcome_comment.created_at
+                )
+            )
+        )
+        AND (
             t.delegated_from_task_id IS NULL
-            -- A delegated workflow task needs a semantic closeout. Progress
-            -- and node_completed notifications do not replace a successor.
-            OR outcome_delivery.request_key ~ '(^|:)(approval_required|human_required|completed|failed|cancelled|canceled)(:|$)'
+            OR COALESCE(notification.details->>'event', substring(outcome_delivery.request_key FROM '(?:^|:)(approval_required|human_required|completed|failed|cancelled|canceled)(?::|$)'))
+               IN ('approval_required', 'human_required', 'completed', 'failed', 'cancelled', 'canceled')
         )
-  )
-  AND NOT EXISTS (
-      SELECT 1
-      FROM channel_delivery alert_delivery
-      WHERE alert_delivery.workspace_id = w.id
-        AND alert_delivery.issue_id = t.issue_id
-        AND alert_delivery.request_key = 'task-watchdog:silent-exit:' || t.id::text
-  )
-  AND NOT EXISTS (
-      SELECT 1
-      FROM comment alert_comment
-      WHERE alert_comment.workspace_id = w.id
-        AND alert_comment.issue_id = t.issue_id
-        AND alert_comment.source_task_id = t.id
-        AND (
-            alert_comment.content LIKE '⚠️ 工作流可能已静默停止%'
-            OR alert_comment.content LIKE '⚠️ 工作流可能异常停止，请关注%'
-        )
-  )
-ORDER BY t.completed_at ASC
-LIMIT $4
+  ))
+), grouped AS (
+    SELECT candidates.task_id, candidates.workspace_id, candidates.issue_id, candidates.agent_id, candidates.completed_at, candidates.issue_status, candidates.issue_title, candidates.issue_number, candidates.issue_prefix, candidates.workspace_slug, candidates.agent_name, candidates.detection_kind, candidates.parent_comment_id, candidates.last_progress, candidates.last_progress_at, candidates.already_alerted,
+           bool_or(already_alerted) OVER (PARTITION BY issue_id) AS issue_already_alerted,
+           row_number() OVER (PARTITION BY issue_id ORDER BY completed_at DESC, task_id DESC) AS issue_rank
+    FROM candidates
+)
+SELECT task_id, workspace_id, issue_id, agent_id, completed_at, issue_status,
+       issue_title, issue_number, issue_prefix, workspace_slug, agent_name,
+       detection_kind, parent_comment_id, last_progress, last_progress_at
+FROM grouped
+WHERE issue_rank = 1 AND NOT issue_already_alerted
+ORDER BY completed_at ASC, task_id ASC
+LIMIT $1
 `
 
 type ListSilentExitCandidatesParams struct {
+	CandidateLimit  int32              `json:"candidate_limit"`
 	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
 	CompletedAfter  pgtype.Timestamptz `json:"completed_after"`
 	CompletedBefore pgtype.Timestamptz `json:"completed_before"`
-	CandidateLimit  int32              `json:"candidate_limit"`
 }
 
 type ListSilentExitCandidatesRow struct {
@@ -161,12 +234,15 @@ type ListSilentExitCandidatesRow struct {
 	LastProgressAt  pgtype.Timestamptz `json:"last_progress_at"`
 }
 
+// Keep alerted candidates until their underlying obligation is resolved. This
+// lets the monitor coalesce outstanding work per issue without a new state table.
 func (q *Queries) ListSilentExitCandidates(ctx context.Context, arg ListSilentExitCandidatesParams) ([]ListSilentExitCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listSilentExitCandidates,
+		arg.CandidateLimit,
 		arg.WorkspaceID,
+		arg.IssueID,
 		arg.CompletedAfter,
 		arg.CompletedBefore,
-		arg.CandidateLimit,
 	)
 	if err != nil {
 		return nil, err

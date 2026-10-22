@@ -150,6 +150,8 @@ const listActivitiesForIssue = `-- name: ListActivitiesForIssue :many
 SELECT id, workspace_id, issue_id, actor_type, actor_id, action, details, created_at FROM (
     SELECT id, workspace_id, issue_id, actor_type, actor_id, action, details, created_at FROM activity_log
     WHERE issue_id = $1
+      -- Notification transport bookkeeping stays out of the user timeline.
+      AND action <> 'channel_notification'
     ORDER BY created_at DESC, id DESC
     LIMIT $2
 ) AS recent
@@ -203,4 +205,31 @@ func (q *Queries) ListActivitiesForIssue(ctx context.Context, arg ListActivities
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordChannelNotification = `-- name: RecordChannelNotification :exec
+INSERT INTO activity_log (id, workspace_id, issue_id, actor_type, actor_id, action, details)
+VALUES ($1, $2, $3, 'agent', $4, 'channel_notification', $5)
+ON CONFLICT (id) DO NOTHING
+`
+
+type RecordChannelNotificationParams struct {
+	DeliveryID  pgtype.UUID `json:"delivery_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	Details     []byte      `json:"details"`
+}
+
+// Use the delivery UUID as the activity UUID: retries keep the original event
+// and source task. Sent status is read from channel_delivery_message.
+func (q *Queries) RecordChannelNotification(ctx context.Context, arg RecordChannelNotificationParams) error {
+	_, err := q.db.Exec(ctx, recordChannelNotification,
+		arg.DeliveryID,
+		arg.WorkspaceID,
+		arg.IssueID,
+		arg.AgentID,
+		arg.Details,
+	)
+	return err
 }

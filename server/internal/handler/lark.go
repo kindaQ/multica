@@ -585,6 +585,7 @@ func (h *Handler) GetLarkInstallStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 type createLarkDeliveryRequest struct {
+	Event          string          `json:"event,omitempty"`
 	InstallationID string          `json:"installation_id"`
 	IssueID        string          `json:"issue_id,omitempty"`
 	ParentID       string          `json:"parent_id,omitempty"`
@@ -679,7 +680,7 @@ func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID: workspaceUUID, InstallationID: installationID, AgentID: agentID,
 		IssueID: issueID, SourceTaskID: sourceTaskID, ParentCommentID: parentCommentID,
 		Content: body.Content, Post: body.Post, IdempotencyKey: body.IdempotencyKey,
-		ReplyPolicy: body.ReplyPolicy,
+		ReplyPolicy: body.ReplyPolicy, Event: body.Event,
 	})
 	if err != nil {
 		slog.Warn("lark proactive delivery rejected", "workspace_id", workspaceID, "agent_id", actorID, "error", err)
