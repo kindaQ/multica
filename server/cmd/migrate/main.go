@@ -271,6 +271,28 @@ var concurrentIndexCleanups = map[string]string{
 	"428_channel_task_delivery_binding_index":                   "idx_channel_task_delivery_binding",
 	"429_channel_task_delivery_installation_index":              "idx_channel_task_delivery_installation",
 	"430_channel_outbound_message_binding_index":                "idx_channel_outbound_message_binding_route",
+	"442_issue_chat_thread_index":                               "idx_issue_chat_thread_issue",
+	"439_channel_chat_agent_uidx_partial":                       "channel_chat_session_binding_agent_uidx",
+	"256_channel_installation_target_index":                     "channel_installation_target_uidx",
+	"257_channel_chat_session_agent_index":                      "channel_chat_session_binding_agent_uidx",
+	"258_channel_route_context_id_index":                        "channel_route_context_id_uidx",
+	"260_channel_route_context_pending_index":                   "channel_route_context_pending_uidx",
+	"261_channel_route_context_expiry_index":                    "channel_route_context_expiry_idx",
+	"262_channel_delivery_id_index":                             "channel_delivery_id_uidx",
+	"264_channel_delivery_dispatch_index":                       "channel_delivery_dispatch_idx",
+	"265_channel_delivery_task_index":                           "channel_delivery_task_idx",
+	"266_channel_delivery_message_id_index":                     "channel_delivery_message_id_uidx",
+	"268_channel_delivery_message_idempotency_index":            "channel_delivery_message_idempotency_uidx",
+	"269_channel_delivery_message_platform_index":               "channel_delivery_message_platform_uidx",
+	"270_channel_delivery_task_destination_index":               "channel_delivery_task_destination_uidx",
+	"271_channel_delivery_proactive_key_index":                  "channel_delivery_proactive_key_uidx",
+	"273_instance_admin_email_index":                            "idx_instance_admin_email",
+	"274_instance_admin_user_index":                             "idx_instance_admin_user",
+	"275_task_message_tool_analytics_index":                     "idx_task_message_tool_analytics",
+	"434_task_live_input_id":                                    "idx_task_live_input_id",
+	"435_task_live_input_comment":                               "idx_task_live_input_comment",
+	"436_task_live_input_task":                                  "idx_task_live_input_task",
+	"437_task_live_input_pending":                               "idx_task_live_input_pending",
 }
 
 // concurrentDownIndexCleanups covers every migration whose down direction
@@ -293,6 +315,7 @@ var concurrentDownIndexCleanups = map[string]string{
 	"371_comment_content_search_index_strategy":             "idx_comment_content_trgm",
 	"375_drop_issue_last_activity_index":                    "idx_issue_workspace_last_activity",
 	"391_drop_agent_task_queue_dispatched_prepare_index":    "idx_agent_task_queue_dispatched_prepare",
+	"438_channel_chat_agent_uidx_drop":                      "channel_chat_session_binding_agent_uidx",
 }
 
 var preMigrationHooks = func() map[string]preMigrationHook {

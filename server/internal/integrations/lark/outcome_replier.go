@@ -295,7 +295,24 @@ func (r *LarkOutcomeReplier) sendIssueOutcome(ctx context.Context, inst Installa
 	// topics disabled, aggregated message) falls back to a chat-level
 	// send so the product result is not lost; transport/5xx/rate-limit
 	// failures stay failures rather than leaking into the group chat.
-	return sendWithThreadFallback(r.log, "send issue outcome text", inboundReplyTarget(msg), func(t ReplyTarget) error {
+	//
+	// When the workspace opted into issue topics, this confirmation is the
+	// reply that opens the issue's topic: it is the first thing the user sees
+	// for that issue, so anchoring here leaves exactly one topic entry per
+	// issue in the main window and every later reply files itself underneath.
+	issueTarget, dropAnchor := r.issueTopicTargetFor(ctx, issueThreadParams{
+		WorkspaceID:    inst.WorkspaceID,
+		InstallationID: inst.ID,
+		IssueID:        res.IssueID,
+		ChatID:         string(msg.ChatID),
+		RootMessageID:  msg.MessageID,
+		ChatType:       string(msg.ChatType),
+	})
+	target := issueTarget
+	if target.MessageID == "" {
+		target = inboundReplyTarget(msg)
+	}
+	return sendWithThreadFallback(r.log, "send issue outcome text", target, func(t ReplyTarget) error {
 		_, err := r.client.SendTextMessage(ctx, SendTextParams{
 			InstallationID: creds,
 			ChatID:         msg.ChatID,
@@ -303,7 +320,7 @@ func (r *LarkOutcomeReplier) sendIssueOutcome(ctx context.Context, inst Installa
 			ReplyTarget:    t,
 		})
 		return err
-	})
+	}, dropAnchor)
 }
 
 // inboundReplyTarget threads an outbound reply off the inbound trigger

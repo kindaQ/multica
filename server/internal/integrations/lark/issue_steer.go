@@ -57,5 +57,5 @@ func (p *Patcher) processLiveInputReceipt(ctx context.Context, e events.Event) e
 	if err != nil {
 		return err
 	}
-	return p.sendDeliveryMessage(ctx, dq, delivery, input.CommentID, "steer:"+uuidString(input.ID)+":"+input.Status, service.IssueSteerReceipt(input.Status), "")
+	return p.sendDeliveryMessage(ctx, dq, delivery, input.CommentID, "steer:"+uuidString(input.ID)+":"+input.Status, service.IssueSteerReceipt(input.Status), "", "")
 }

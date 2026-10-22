@@ -1575,7 +1575,41 @@ deleted_deliveries AS (
     DELETE FROM channel_delivery
     WHERE channel_delivery.issue_id = sqlc.arg('issue_id')
       AND channel_delivery.workspace_id = sqlc.arg('workspace_id')
+),
+deleted_issue_threads AS (
+    DELETE FROM issue_chat_thread
+    WHERE issue_chat_thread.issue_id = sqlc.arg('issue_id')
+      AND issue_chat_thread.workspace_id = sqlc.arg('workspace_id')
 )
 DELETE FROM channel_route_context
 WHERE channel_route_context.issue_id = sqlc.arg('issue_id')
   AND channel_route_context.workspace_id = sqlc.arg('workspace_id');
+
+-- name: TryClaimIssueChatThread :one
+-- Installs the topic anchor for one (issue, chat) when nobody holds one yet.
+--
+-- This MUST stay a standalone statement rather than a data-modifying CTE with a
+-- UNION fallback: a data-modifying CTE shares the main query's snapshot, so a
+-- caller blocked by ON CONFLICT until a concurrent winner commits still reads an
+-- empty result and never sees the anchor it lost the race to. Callers treat
+-- pgx.ErrNoRows as "someone else won" and re-read through
+-- GetIssueChatThread, which takes a fresh snapshot.
+INSERT INTO issue_chat_thread (workspace_id, installation_id, issue_id, chat_id, root_message_id)
+VALUES (@workspace_id, @installation_id, @issue_id, @chat_id, @root_message_id)
+ON CONFLICT (workspace_id, installation_id, issue_id, chat_id) DO NOTHING
+RETURNING *;
+
+-- name: GetIssueChatThread :one
+-- Reads the anchor a concurrent winner installed. Runs as its own statement so it
+-- observes the committed row.
+SELECT * FROM issue_chat_thread
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND issue_id = @issue_id AND chat_id = @chat_id;
+
+-- name: DeleteIssueChatThread :exec
+-- Drops a topic anchor that Feishu can no longer accept (recalled trigger
+-- message, deleted topic). The next reply for that issue re-claims a fresh
+-- anchor instead of degrading to the main window forever.
+DELETE FROM issue_chat_thread
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND issue_id = @issue_id AND chat_id = @chat_id;

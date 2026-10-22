@@ -1278,6 +1278,11 @@ deleted_deliveries AS (
     DELETE FROM channel_delivery
     WHERE channel_delivery.issue_id = $1
       AND channel_delivery.workspace_id = $2
+),
+deleted_issue_threads AS (
+    DELETE FROM issue_chat_thread
+    WHERE issue_chat_thread.issue_id = $1
+      AND issue_chat_thread.workspace_id = $2
 )
 DELETE FROM channel_route_context
 WHERE channel_route_context.issue_id = $1
@@ -1341,6 +1346,32 @@ func (q *Queries) DeleteExpiredChannelRouteContexts(ctx context.Context, consume
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteIssueChatThread = `-- name: DeleteIssueChatThread :exec
+DELETE FROM issue_chat_thread
+WHERE workspace_id = $1 AND installation_id = $2
+  AND issue_id = $3 AND chat_id = $4
+`
+
+type DeleteIssueChatThreadParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	InstallationID pgtype.UUID `json:"installation_id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+	ChatID         string      `json:"chat_id"`
+}
+
+// Drops a topic anchor that Feishu can no longer accept (recalled trigger
+// message, deleted topic). The next reply for that issue re-claims a fresh
+// anchor instead of degrading to the main window forever.
+func (q *Queries) DeleteIssueChatThread(ctx context.Context, arg DeleteIssueChatThreadParams) error {
+	_, err := q.db.Exec(ctx, deleteIssueChatThread,
+		arg.WorkspaceID,
+		arg.InstallationID,
+		arg.IssueID,
+		arg.ChatID,
+	)
+	return err
 }
 
 const findChannelBindingForMember = `-- name: FindChannelBindingForMember :one
@@ -2034,6 +2065,42 @@ func (q *Queries) GetChannelUserBindingForMulticaUser(ctx context.Context, arg G
 		&i.ChannelUserID,
 		&i.Config,
 		&i.BoundAt,
+	)
+	return i, err
+}
+
+const getIssueChatThread = `-- name: GetIssueChatThread :one
+SELECT id, workspace_id, installation_id, issue_id, chat_id, root_message_id, created_at, updated_at FROM issue_chat_thread
+WHERE workspace_id = $1 AND installation_id = $2
+  AND issue_id = $3 AND chat_id = $4
+`
+
+type GetIssueChatThreadParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	InstallationID pgtype.UUID `json:"installation_id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+	ChatID         string      `json:"chat_id"`
+}
+
+// Reads the anchor a concurrent winner installed. Runs as its own statement so it
+// observes the committed row.
+func (q *Queries) GetIssueChatThread(ctx context.Context, arg GetIssueChatThreadParams) (IssueChatThread, error) {
+	row := q.db.QueryRow(ctx, getIssueChatThread,
+		arg.WorkspaceID,
+		arg.InstallationID,
+		arg.IssueID,
+		arg.ChatID,
+	)
+	var i IssueChatThread
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.InstallationID,
+		&i.IssueID,
+		&i.ChatID,
+		&i.RootMessageID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -3870,6 +3937,51 @@ func (q *Queries) TombstoneChannelMediaPendingObject(ctx context.Context, arg To
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const tryClaimIssueChatThread = `-- name: TryClaimIssueChatThread :one
+INSERT INTO issue_chat_thread (workspace_id, installation_id, issue_id, chat_id, root_message_id)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (workspace_id, installation_id, issue_id, chat_id) DO NOTHING
+RETURNING id, workspace_id, installation_id, issue_id, chat_id, root_message_id, created_at, updated_at
+`
+
+type TryClaimIssueChatThreadParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	InstallationID pgtype.UUID `json:"installation_id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+	ChatID         string      `json:"chat_id"`
+	RootMessageID  string      `json:"root_message_id"`
+}
+
+// Installs the topic anchor for one (issue, chat) when nobody holds one yet.
+//
+// This MUST stay a standalone statement rather than a data-modifying CTE with a
+// UNION fallback: a data-modifying CTE shares the main query's snapshot, so a
+// caller blocked by ON CONFLICT until a concurrent winner commits still reads an
+// empty result and never sees the anchor it lost the race to. Callers treat
+// pgx.ErrNoRows as "someone else won" and re-read through
+// GetIssueChatThread, which takes a fresh snapshot.
+func (q *Queries) TryClaimIssueChatThread(ctx context.Context, arg TryClaimIssueChatThreadParams) (IssueChatThread, error) {
+	row := q.db.QueryRow(ctx, tryClaimIssueChatThread,
+		arg.WorkspaceID,
+		arg.InstallationID,
+		arg.IssueID,
+		arg.ChatID,
+		arg.RootMessageID,
+	)
+	var i IssueChatThread
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.InstallationID,
+		&i.IssueID,
+		&i.ChatID,
+		&i.RootMessageID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const updateChannelChatSessionBindingReplyTarget = `-- name: UpdateChannelChatSessionBindingReplyTarget :exec
