@@ -43,6 +43,16 @@ export interface Comment {
   // Per-target result of every explicit @agent / @squad mention in this comment
   // (MUL-4525 §2). Present only on create/edit responses; older servers omit it.
   trigger_outcomes?: CommentTriggerOutcome[];
+  /** True when the author holds an active instance-admin grant. An admin can
+   * post into a workspace they are not a member of, so the workspace's own
+   * members need to be able to recognise an admin remark. Attribution label
+   * only — it grants nothing. */
+  author_is_instance_admin?: boolean;
+  /** The author's own name, for comments the client cannot resolve on its
+   * own. Member names come from the workspace member directory and an
+   * instance administrator is in none of them, so without this their comments
+   * render as "Unknown". */
+  author_display_name?: string;
 }
 
 // The domain result of one explicitly-mentioned trigger target. Success-shaped

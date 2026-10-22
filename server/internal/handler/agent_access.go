@@ -109,6 +109,16 @@ func (h *Handler) invokeAgentDecision(ctx context.Context, agent db.Agent, actor
 	if effectiveUser != "" {
 		if _, err := h.getWorkspaceMember(ctx, effectiveUser, workspaceID); err == nil {
 			isWorkspaceMember = true
+		} else if h.isInstanceAdminUser(ctx, effectiveUser) {
+			// An instance administrator is not a member of any workspace by
+			// definition, so the membership lookup above fails for them even
+			// though they are allowed to act on this workspace through the
+			// instance-admin bypass in the workspace middleware. The admin
+			// console opens other people's issues and mentions an agent there
+			// to hand it the work, so the workspace-scoped grant has to admit
+			// them. Mirrors the frontend's isInstanceAdmin exemption in
+			// canAssignAgentToIssue.
+			isWorkspaceMember = true
 		}
 	}
 
@@ -189,8 +199,15 @@ func memberHitsInvocationTargets(targets []db.AgentInvocationTarget, userID stri
 // list endpoint avoids an N+1. Workspace owner/admin and the agent owner see
 // everything; a regular member sees a public_to agent only when on its
 // allow-list, and never sees other members' private agents.
+//
+// `instance_admin` is the synthetic role middleware.buildMiddleware assigns
+// when an instance administrator reads a workspace they are not a member of.
+// Without it an admin opening someone else's issue detail page sees
+// "Unknown Agent" for every private agent, because the names come from this
+// list and the admin's list omits exactly the rows the page wants to name.
+// It widens read access only; the write paths gate on a real member row.
 func memberAllowedToViewAgent(agent db.Agent, targets []db.AgentInvocationTarget, userID, role string) bool {
-	if roleAllowed(role, "owner", "admin") {
+	if roleAllowed(role, "owner", "admin", "instance_admin") {
 		return true
 	}
 	if uuidToString(agent.OwnerID) == userID {
@@ -200,6 +217,18 @@ func memberAllowedToViewAgent(agent db.Agent, targets []db.AgentInvocationTarget
 		return false
 	}
 	return memberHitsInvocationTargets(targets, userID)
+}
+
+// isInstanceAdminUser reports whether userID holds an active instance-admin
+// grant. An unparseable id is simply "not an admin" — the caller is asking
+// about a user, not validating one.
+func (h *Handler) isInstanceAdminUser(ctx context.Context, userID string) bool {
+	parsed, err := util.ParseUUID(userID)
+	if err != nil {
+		return false
+	}
+	admin, err := h.Queries.IsInstanceAdmin(ctx, parsed)
+	return err == nil && admin
 }
 
 // invokeOriginatorFromRequest resolves the top-of-chain human user id for an

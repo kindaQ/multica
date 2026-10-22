@@ -64,6 +64,8 @@ function commentToTimelineEntry(c: Comment): TimelineEntry {
     resolved_by_type: c.resolved_by_type,
     resolved_by_id: c.resolved_by_id,
     source_task_id: c.source_task_id,
+    author_is_instance_admin: c.author_is_instance_admin,
+    author_display_name: c.author_display_name,
   };
 }
 

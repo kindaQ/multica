@@ -34,6 +34,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   // with no way out.
   const firstWorkspace=workspaces[0];
 
+  // Only the issue detail route scrolls internally: its comment stream and
+  // property panel own the scroll container so the floating up/down buttons
+  // can track it. Every other admin page is a plain content flow, so the
+  // shell scrolls for them — c20063301 dropped the shell's overflow to fix
+  // the detail page and silently clipped the overview's charts.
+  const detailRoute = /^\/admin\/issues\/[^/]+$/;
+  const scrollsInternally = detailRoute.test(pathname);
+
   useEffect(() => {
     if (!loading && !user) router.replace(paths.login());
     else if (!loading && user?.is_instance_admin !== true) router.replace(paths.root());
@@ -75,7 +83,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <nav aria-label="实例管理导航" className="flex gap-1 overflow-x-auto border-b border-white/[0.1] bg-[linear-gradient(100deg,rgba(255,255,255,.06),rgba(8,11,10,.78))] px-4 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,.07)] backdrop-blur-2xl lg:hidden">
           {items.map(([href, label, Icon]) => { const active = pathname === href || pathname.startsWith(`${href}/`); return <Link key={href} href={href} className={cn("flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-caption text-white/55", active && "bg-white/12 font-medium text-white")}><Icon className="size-3.5" />{label}</Link>; })}
         </nav>
-        <div className="mx-auto flex h-full w-full min-w-0 max-w-[1500px] flex-1 min-h-0 flex-col px-5 py-7 lg:px-8 lg:py-8">{children}</div>
+        <div className={cn("mx-auto flex w-full min-w-0 max-w-[1500px] flex-1 flex-col px-5 py-7 lg:px-8 lg:py-8", scrollsInternally ? "h-full min-h-0" : "overflow-y-auto")}>{children}</div>
       </main>
     </div>
   );

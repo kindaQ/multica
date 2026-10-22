@@ -33,18 +33,22 @@ export function AdminIssuesPage() {
     date_to: params.get("date_to") ?? "",
   }));
 
-  const filters = useMemo(() => ({
-    search: params.get("search") || undefined,
-    workspace_id: params.get("workspace_id") || undefined,
-    owner_user_id: params.get("owner_user_id") || undefined,
-    agent_id: params.get("agent_id") || undefined,
-    runtime_id: params.get("runtime_id") || undefined,
-    status: params.get("status") || undefined,
-    task_status: params.get("task_status") || undefined,
-    task_date: params.get("task_date") || undefined,
-    date_from: params.get("date_from") || undefined,
-    date_to: params.get("date_to") || undefined,
-  }), [params]);
+  const filters = useMemo(() => {
+    const workspaceRaw = params.get("workspace_id");
+    const workspaceIds = workspaceRaw ? workspaceRaw.split(",").map((id) => id.trim()).filter(Boolean) : [];
+    return {
+      search: params.get("search") || undefined,
+      workspace_id: workspaceIds.length > 0 ? workspaceIds : undefined,
+      owner_user_id: params.get("owner_user_id") || undefined,
+      agent_id: params.get("agent_id") || undefined,
+      runtime_id: params.get("runtime_id") || undefined,
+      status: params.get("status") || undefined,
+      task_status: params.get("task_status") || undefined,
+      task_date: params.get("task_date") || undefined,
+      date_from: params.get("date_from") || undefined,
+      date_to: params.get("date_to") || undefined,
+    };
+  }, [params]);
 
   const users = useQuery(instanceUsersOptions("", 0));
 

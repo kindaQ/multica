@@ -902,6 +902,8 @@ const TimelineEntrySchema = z.object({
   attachments: z.array(AttachmentSchema).optional(),
   source_task_id: z.string().nullable().optional(),
   coalesced_count: z.number().optional(),
+  author_is_instance_admin: z.boolean().optional(),
+  author_display_name: z.string().optional(),
 }).loose();
 
 // /timeline returns a flat array of TimelineEntry, oldest first. The
@@ -1000,6 +1002,12 @@ export const CommentSchema = z.object({
   source_task_id: z.string().nullable().optional(),
   // Set only on comments a quick action produced (MUL-5465). Server-only.
   quick_action_id: z.string().nullable().optional(),
+  // Set when the author holds an active instance-admin grant. Attribution
+  // label only — an administrator can post into a workspace they are not a
+  // member of, and that workspace's members need to be able to tell.
+  author_is_instance_admin: z.boolean().optional(),
+  // The author's own name, for comments the client cannot resolve on its own.
+  author_display_name: z.string().optional(),
 }).loose();
 
 export const CommentsListSchema = z.array(CommentSchema);

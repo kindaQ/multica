@@ -24,6 +24,7 @@ import {
   AlertDialogTitle,
 } from "@multica/ui/components/ui/alert-dialog";
 import { ActorAvatar } from "../../common/actor-avatar";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { ReactionBar } from "@multica/ui/components/common/reaction-bar";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
@@ -40,6 +41,7 @@ import type { TimelineEntry, Attachment } from "@multica/core/types";
 import { contentReferencesAttachment } from "@multica/core/types";
 import { selectStandaloneAttachments } from "@multica/core/attachments/image-sequence";
 import { useCommentCollapseStore, useCommentDraftStore } from "@multica/core/issues/stores";
+import { resolveActorDisplayName } from "@multica/core/issues/actor-display-name";
 import { useT } from "../../i18n";
 import { CommentsFoldBar } from "./resolved-thread-bar";
 import { deriveThreadResolution } from "./thread-utils";
@@ -135,6 +137,30 @@ interface CommentCardProps {
 // ---------------------------------------------------------------------------
 // Shared delete confirmation dialog
 // ---------------------------------------------------------------------------
+
+/**
+ * Marks a comment an instance administrator left inside a workspace they are
+ * not a member of. Attribution only — the admin holds no authority over that
+ * workspace; the label just tells the workspace's own members that the remark
+ * came from outside.
+ */
+function AdminAuthorBadge() {
+  const { t } = useT("issues");
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Badge variant="secondary" className="h-4 px-1.5 text-micro">
+            {t(($) => $.comment.admin_badge)}
+          </Badge>
+        }
+      />
+      <TooltipContent side="top">
+        {t(($) => $.comment.admin_badge_tooltip)}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 function DeleteCommentDialog({
   open,
@@ -633,8 +659,9 @@ function CommentRow({
       >
         <ActorAvatar actorType={entry.actor_type} actorId={entry.actor_id} size="md" enableHoverCard showStatusDot />
         <span className="cursor-pointer text-body font-medium">
-          {getActorName(entry.actor_type, entry.actor_id)}
+          {resolveActorDisplayName(entry, getActorName)}
         </span>
+        {entry.author_is_instance_admin && <AdminAuthorBadge />}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -955,8 +982,9 @@ function CommentCardImpl({
               </button>
               <ActorAvatar actorType={entry.actor_type} actorId={entry.actor_id} size="md" enableHoverCard showStatusDot />
               <span className="shrink-0 cursor-pointer text-body font-medium">
-                {getActorName(entry.actor_type, entry.actor_id)}
+                {resolveActorDisplayName(entry, getActorName)}
               </span>
+              {entry.author_is_instance_admin && <AdminAuthorBadge />}
               <Tooltip>
                 <TooltipTrigger
                   render={

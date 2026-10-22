@@ -841,9 +841,30 @@ export class ApiClient {
 
   async listInstanceIssues(filters: InstanceIssueFilters = {}): Promise<InstanceIssue[]> {
     const params = new URLSearchParams();
-    Object.entries(filters).forEach(([key, value]) => { if (value) params.set(key, value); });
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value === undefined || value === null || value === "") return;
+      if (key === "workspace_id" && Array.isArray(value)) {
+        if (value.length > 0) params.set("workspace_id", value.join(","));
+        return;
+      }
+      params.set(key, String(value));
+    });
     const raw = await this.fetch<unknown>(`/api/admin/issues${params.size ? `?${params}` : ""}`);
     return parseWithFallback(raw, InstanceIssuesSchema, { issues: [] }, { endpoint: "GET /api/admin/issues" }).issues;
+  }
+
+  /** Toggle a workspace's `default_visible` flag from the admin workspace list.
+   * The handler is callable by either an instance administrator or the
+   * workspace's owner; a non-admin owner can still curate their own row. */
+  async setInstanceWorkspaceDefaultVisible(workspaceId: string, defaultVisible: boolean): Promise<void> {
+    await this.fetch<unknown>(
+      `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/default-visible`,
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ default_visible: defaultVisible }),
+      },
+    );
   }
 
   async listInstanceIssueTasks(issueId: string): Promise<InstanceIssueTask[]> {

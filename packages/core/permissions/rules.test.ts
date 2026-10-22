@@ -171,6 +171,44 @@ describe("canAssignAgentToIssue", () => {
     expect(d.reason).toBe("not_member");
   });
 
+  it("allows an instance administrator to assign a public_to-workspace agent outside the workspace", () => {
+    // The admin console opens other people's issues and mentions an agent
+    // there to hand it the work. An instance administrator is not a member
+    // of any workspace, so their role is null — the flag separates them from
+    // a plain non-member.
+    const a = makeAgent({
+      visibility: "workspace",
+      permission_mode: "public_to",
+      invocation_targets: workspaceTargets,
+      owner_id: ALICE,
+    });
+    expect(
+      canAssignAgentToIssue(a, {
+        userId: BOB,
+        role: null,
+        isInstanceAdmin: true,
+      }).allowed,
+    ).toBe(true);
+  });
+
+  it("still denies an instance administrator someone else's private agent", () => {
+    // The exemption is workspace-scoped only: a personal agent stays
+    // owner-only, administrators included.
+    const a = makeAgent({
+      visibility: "private",
+      permission_mode: "private",
+      invocation_targets: [],
+      owner_id: ALICE,
+    });
+    const d = canAssignAgentToIssue(a, {
+      userId: BOB,
+      role: null,
+      isInstanceAdmin: true,
+    });
+    expect(d.allowed).toBe(false);
+    expect(d.reason).toBe("private_visibility");
+  });
+
   it("allows the owner to assign their private agent", () => {
     const a = makeAgent({
       visibility: "private",

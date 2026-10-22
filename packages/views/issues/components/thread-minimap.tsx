@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import type { TimelineEntry } from "@multica/core/types";
 import { useActorName } from "@multica/core/workspace/hooks";
+import { resolveActorDisplayName } from "@multica/core/issues/actor-display-name";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
 
@@ -445,7 +446,7 @@ export function ThreadMinimap({
   const activePreview = preview ? previews[preview.index] : undefined;
   const activeTitle = activeThread && activePreview
     ? activePreview.title ||
-      getActorName(activeThread.entry.actor_type, activeThread.entry.actor_id)
+      resolveActorDisplayName(activeThread.entry, getActorName)
     : undefined;
 
   return (
@@ -466,7 +467,7 @@ export function ThreadMinimap({
         {threads.map((thread, i) => {
           const title =
             previews[i]!.title ||
-            getActorName(thread.entry.actor_type, thread.entry.actor_id);
+            resolveActorDisplayName(thread.entry, getActorName);
           return (
             <MinimapTick
               key={thread.id}
