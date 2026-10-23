@@ -10,24 +10,68 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/integrations/channel"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// stubIssueThreadQueries pins the three calls resolveIssueThreadTarget makes so
-// the test can decide, per case, whether the workspace is opted in and whether
-// the anchor was freshly claimed or read back from a concurrent winner.
+// stubIssueThreadQueries pins the calls the topic layer makes so the test can
+// decide, per case, whether the workspace is opted in and whether the topic
+// was freshly claimed or read back from a concurrent winner.
 type stubIssueThreadQueries struct {
 	settings     []byte
 	workspaceErr error
+	// workspace, when set, replaces the workspace row the stub returns.
+	workspace db.Workspace
 
 	// winnerRoot, when set, makes TryClaimIssueChatThread report a conflict and
-	// seeds the anchor that GetIssueChatThread reads back.
+	// seeds the root that GetIssueChatThread reads back.
 	winnerRoot string
+	// pendingRoot, when set, makes GetIssueChatThread report a claimed topic
+	// whose root is not installed yet.
+	pendingRoot bool
+	// pendingRootAfterRead, when set, makes the second read return a root.
+	pendingRootAfterRead bool
+	// readCount counts GetIssueChatThread calls.
+	readCount int
 
 	claimParams  db.TryClaimIssueChatThreadParams
 	claimErr     error
 	deleteParams []db.DeleteIssueChatThreadParams
 	deleteErr    error
+
+	// issue is the issue the topic belongs to.
+	issue db.Issue
+	// issueErr is returned by GetIssue.
+	issueErr error
+	// issueLookups counts GetIssue calls.
+	issueLookups int
+
+	// originIssue is the issue an agent created from this task; nil means the
+	// task produced no issue.
+	originIssue *db.Issue
+	// originParams records the arguments the origin lookup was called with.
+	originParams *db.GetEarliestIssueByOriginParams
+
+	// rootUpdates records the installed topic roots.
+	rootUpdates []db.UpdateIssueChatThreadRootParams
+	// rootUpdateErr is returned by UpdateIssueChatThreadRoot.
+	rootUpdateErr error
+}
+
+func (s *stubIssueThreadQueries) UpdateIssueChatThreadRoot(_ context.Context, arg db.UpdateIssueChatThreadRootParams) error {
+	s.rootUpdates = append(s.rootUpdates, arg)
+	return s.rootUpdateErr
+}
+
+// The stubs record their arguments so the tests can pin what the code
+// actually asked for — an origin lookup that ignores its parameters would
+// pass every assertion while looking up the wrong issue.
+func (s *stubIssueThreadQueries) GetEarliestIssueByOrigin(_ context.Context, arg db.GetEarliestIssueByOriginParams) (db.Issue, error) {
+	s.originParams = &arg
+	if s.originIssue == nil {
+		return db.Issue{}, pgx.ErrNoRows
+	}
+	return *s.originIssue, nil
 }
 
 func (s *stubIssueThreadQueries) TryClaimIssueChatThread(_ context.Context, arg db.TryClaimIssueChatThreadParams) (db.IssueChatThread, error) {
@@ -35,7 +79,7 @@ func (s *stubIssueThreadQueries) TryClaimIssueChatThread(_ context.Context, arg 
 	if s.claimErr != nil {
 		return db.IssueChatThread{}, s.claimErr
 	}
-	if s.winnerRoot != "" {
+	if s.winnerRoot != "" || s.pendingRoot {
 		return db.IssueChatThread{}, pgx.ErrNoRows
 	}
 	return db.IssueChatThread{
@@ -43,22 +87,45 @@ func (s *stubIssueThreadQueries) TryClaimIssueChatThread(_ context.Context, arg 
 		InstallationID: arg.InstallationID,
 		IssueID:        arg.IssueID,
 		ChatID:         arg.ChatID,
-		RootMessageID:  arg.RootMessageID,
+		// The claim installs an empty root: the topic root does not exist until
+		// the bot posts the entry message that becomes it.
+		RootMessageID: "",
 	}, nil
 }
 
 // GetIssueChatThread must be able to return ErrNoRows too: a winner whose row
-// vanished between the two statements leaves the caller with no anchor.
+// vanished between the two statements leaves the caller with no topic.
 func (s *stubIssueThreadQueries) GetIssueChatThread(_ context.Context, key db.GetIssueChatThreadParams) (db.IssueChatThread, error) {
-	if s.winnerRoot == "" {
+	s.readCount++
+	if s.winnerRoot == "" && !s.pendingRoot {
 		return db.IssueChatThread{}, pgx.ErrNoRows
+	}
+	root := s.winnerRoot
+	if s.pendingRoot {
+		root = ""
+		if s.pendingRootAfterRead && s.readCount > 1 {
+			root = "om_root_installed"
+		}
 	}
 	return db.IssueChatThread{
 		WorkspaceID:    key.WorkspaceID,
 		InstallationID: key.InstallationID,
 		IssueID:        key.IssueID,
 		ChatID:         key.ChatID,
-		RootMessageID:  s.winnerRoot,
+		RootMessageID:  root,
+	}, nil
+}
+
+func (s *stubIssueThreadQueries) GetIssueChatThreadByRootMessage(_ context.Context, arg db.GetIssueChatThreadByRootMessageParams) (db.IssueChatThread, error) {
+	if s.winnerRoot == "" {
+		return db.IssueChatThread{}, pgx.ErrNoRows
+	}
+	return db.IssueChatThread{
+		WorkspaceID:    arg.WorkspaceID,
+		InstallationID: arg.InstallationID,
+		IssueID:        s.issue.ID,
+		ChatID:         "oc_chat",
+		RootMessageID:  arg.RootMessageID,
 	}, nil
 }
 
@@ -71,7 +138,23 @@ func (s *stubIssueThreadQueries) GetWorkspace(_ context.Context, id pgtype.UUID)
 	if s.workspaceErr != nil {
 		return db.Workspace{}, s.workspaceErr
 	}
-	return db.Workspace{ID: id, Settings: s.settings}, nil
+	workspace := s.workspace
+	workspace.ID = id
+	if len(workspace.Settings) == 0 {
+		workspace.Settings = s.settings
+	}
+	return workspace, nil
+}
+
+func (s *stubIssueThreadQueries) GetIssue(_ context.Context, id pgtype.UUID) (db.Issue, error) {
+	s.issueLookups++
+	if s.issueErr != nil {
+		return db.Issue{}, s.issueErr
+	}
+	if !s.issue.ID.Valid {
+		return db.Issue{}, pgx.ErrNoRows
+	}
+	return s.issue, nil
 }
 
 // stubPatcherQueries satisfies PatcherQueries by embedding it (never called in
@@ -122,273 +205,537 @@ func TestIssueThreadEnabled(t *testing.T) {
 	}
 }
 
-func TestResolveIssueThreadTarget(t *testing.T) {
+// TestResolveIssueTopic covers the three states a reply can meet: nobody holds
+// the topic yet, somebody else holds it, and somebody else claimed it but has
+// not installed its root yet.
+func TestResolveIssueTopic(t *testing.T) {
 	ctx := context.Background()
-	issue := someUUID(1)
+	issueID := someUUID(1)
 	inst := someUUID(2)
 	ws := someUUID(3)
 
 	base := issueThreadParams{
 		WorkspaceID:    ws,
 		InstallationID: inst,
-		IssueID:        issue,
+		IssueID:        issueID,
 		ChatID:         "oc_chat",
-		RootMessageID:  "om_trigger",
 		ChatType:       string(ChatTypeP2P),
 	}
 
-	t.Run("direct chat with opt in claims the trigger as anchor", func(t *testing.T) {
-		q := &stubIssueThreadQueries{settings: enabledSettings()}
-
-		got, err := resolveIssueThreadTarget(ctx, q, base)
-		if err != nil {
-			t.Fatalf("resolve: %v", err)
-		}
-		want := ReplyTarget{MessageID: "om_trigger", InThread: true}
-		if got != want {
-			t.Fatalf("target = %+v, want %+v", got, want)
-		}
-		if q.claimParams.IssueID != issue || q.claimParams.InstallationID != inst {
-			t.Fatalf("claim keyed by issue=%v installation=%v", q.claimParams.IssueID, q.claimParams.InstallationID)
-		}
-		if q.claimParams.WorkspaceID != ws || q.claimParams.ChatID != "oc_chat" {
-			t.Fatalf("claim keyed by workspace=%v chat=%q", q.claimParams.WorkspaceID, q.claimParams.ChatID)
-		}
-	})
-
-	t.Run("concurrent loser re-reads the winner's anchor", func(t *testing.T) {
-		// The claim statement reports a conflict; only a FRESH read sees the row
-		// the winner committed, which is why this must not be a CTE.
-		q := &stubIssueThreadQueries{settings: enabledSettings(), winnerRoot: "om_winner"}
-		params := base
-		params.RootMessageID = "om_second_trigger"
-
-		got, err := resolveIssueThreadTarget(ctx, q, params)
-		if err != nil {
-			t.Fatalf("resolve: %v", err)
-		}
-		want := ReplyTarget{MessageID: "om_winner", InThread: true}
-		if got != want {
-			t.Fatalf("target = %+v, want %+v", got, want)
-		}
-	})
-
-	t.Run("winner row that vanished leaves no topic", func(t *testing.T) {
-		q := &stubIssueThreadQueries{settings: enabledSettings()}
-		q.winnerRoot = "" // conflict on claim, but nothing to read back
-		q.claimErr = pgx.ErrNoRows
-
-		got, err := resolveIssueThreadTarget(ctx, q, base)
-		if !errors.Is(err, pgx.ErrNoRows) {
-			t.Fatalf("err = %v, want ErrNoRows so the caller degrades", err)
-		}
-		if got != (ReplyTarget{}) {
-			t.Fatalf("target = %+v, want zero", got)
-		}
-	})
-
-	t.Run("opted-out workspace never claims", func(t *testing.T) {
-		q := &stubIssueThreadQueries{settings: []byte(`{"feishu_issue_thread":{"enabled":false}}`)}
-
-		got, err := resolveIssueThreadTarget(ctx, q, base)
-		if err != nil {
-			t.Fatalf("resolve: %v", err)
-		}
-		if got != (ReplyTarget{}) {
-			t.Fatalf("target = %+v, want zero", got)
-		}
-		if q.claimParams.RootMessageID != "" {
-			t.Fatal("opted-out workspace must not write an anchor row")
-		}
-	})
-
-	t.Run("group chat never claims", func(t *testing.T) {
+	t.Run("a group chat never collects issue topics", func(t *testing.T) {
 		q := &stubIssueThreadQueries{settings: enabledSettings()}
 		params := base
 		params.ChatType = string(ChatTypeGroup)
 
-		got, err := resolveIssueThreadTarget(ctx, q, params)
+		plan, err := resolveIssueTopic(ctx, q, params)
 		if err != nil {
 			t.Fatalf("resolve: %v", err)
 		}
-		if got != (ReplyTarget{}) {
-			t.Fatalf("target = %+v, want zero", got)
-		}
-		if q.claimParams.RootMessageID != "" {
-			t.Fatal("group chat must not write an anchor row")
+		if plan.buildRoot || plan.root != "" {
+			t.Fatalf("plan = %+v, want an empty plan", plan)
 		}
 	})
 
-	t.Run("unknown chat type never claims", func(t *testing.T) {
-		q := &stubIssueThreadQueries{settings: enabledSettings()}
-		params := base
-		params.ChatType = ""
-
-		got, err := resolveIssueThreadTarget(ctx, q, params)
-		if err != nil {
-			t.Fatalf("resolve: %v", err)
-		}
-		if got != (ReplyTarget{}) {
-			t.Fatalf("target = %+v, want zero", got)
-		}
-	})
-
-	t.Run("reply without an issue never claims", func(t *testing.T) {
+	t.Run("a reply without an issue has no topic", func(t *testing.T) {
 		q := &stubIssueThreadQueries{settings: enabledSettings()}
 		params := base
 		params.IssueID = pgtype.UUID{}
 
-		got, err := resolveIssueThreadTarget(ctx, q, params)
+		plan, err := resolveIssueTopic(ctx, q, params)
 		if err != nil {
 			t.Fatalf("resolve: %v", err)
 		}
-		if got != (ReplyTarget{}) {
-			t.Fatalf("target = %+v, want zero", got)
+		if plan.buildRoot || plan.root != "" {
+			t.Fatalf("plan = %+v, want an empty plan", plan)
 		}
 	})
 
-	t.Run("reply without a chat id never claims", func(t *testing.T) {
-		q := &stubIssueThreadQueries{settings: enabledSettings()}
-		params := base
-		params.ChatID = ""
+	t.Run("an opted-out workspace keeps the historical path", func(t *testing.T) {
+		q := &stubIssueThreadQueries{settings: []byte(`{"feishu_issue_thread":{"enabled":false}}`)}
 
-		got, err := resolveIssueThreadTarget(ctx, q, params)
+		plan, err := resolveIssueTopic(ctx, q, base)
 		if err != nil {
 			t.Fatalf("resolve: %v", err)
 		}
-		if got != (ReplyTarget{}) {
-			t.Fatalf("target = %+v, want zero", got)
+		if plan.buildRoot || plan.root != "" {
+			t.Fatalf("plan = %+v, want an empty plan", plan)
 		}
-		if q.claimParams.RootMessageID != "" {
-			t.Fatal("a chatless reply must not write an anchor row")
+		if q.claimParams.IssueID.Valid {
+			t.Fatal("the topic must not be claimed for an opted-out workspace")
 		}
 	})
 
-	t.Run("reply without a trigger message never claims", func(t *testing.T) {
-		q := &stubIssueThreadQueries{settings: enabledSettings()}
-		params := base
-		params.RootMessageID = ""
+	t.Run("the first reply claims the topic and owns the root", func(t *testing.T) {
+		q := &stubIssueThreadQueries{
+			settings:  enabledSettings(),
+			workspace: db.Workspace{IssuePrefix: "MUL"},
+			issue:     db.Issue{ID: issueID, Number: 42, Title: "Fix login"},
+		}
 
-		got, err := resolveIssueThreadTarget(ctx, q, params)
+		plan, err := resolveIssueTopic(ctx, q, base)
 		if err != nil {
 			t.Fatalf("resolve: %v", err)
 		}
-		if got != (ReplyTarget{}) {
-			t.Fatalf("target = %+v, want zero", got)
+		if !plan.buildRoot {
+			t.Fatal("the first reply must own the topic root")
+		}
+		if plan.issue.Number != 42 {
+			t.Fatalf("issue number = %d, want 42", plan.issue.Number)
+		}
+		if q.claimParams.ChatID != "oc_chat" {
+			t.Fatalf("claimed chat = %q, want oc_chat", q.claimParams.ChatID)
+		}
+	})
+
+	t.Run("a later reply reads the installed root back", func(t *testing.T) {
+		q := &stubIssueThreadQueries{settings: enabledSettings(), winnerRoot: "om_root"}
+
+		plan, err := resolveIssueTopic(ctx, q, base)
+		if err != nil {
+			t.Fatalf("resolve: %v", err)
+		}
+		if plan.buildRoot {
+			t.Fatal("a later reply must not post a second entry message")
+		}
+		if plan.root != "om_root" {
+			t.Fatalf("root = %q, want om_root", plan.root)
+		}
+	})
+
+	t.Run("a claim whose root is still missing degrades to a flat reply", func(t *testing.T) {
+		q := &stubIssueThreadQueries{settings: enabledSettings(), pendingRoot: true}
+
+		plan, err := resolveIssueTopic(ctx, q, base)
+		if err != nil {
+			t.Fatalf("resolve: %v", err)
+		}
+		if plan.buildRoot {
+			t.Fatal("a loser must never post an entry message")
+		}
+		if plan.root != "" {
+			t.Fatalf("root = %q, want empty", plan.root)
+		}
+		if q.readCount < 2 {
+			t.Fatalf("reads = %d, want the claim to be re-read before giving up", q.readCount)
+		}
+	})
+
+	t.Run("a claim whose root arrives on the re-read is used", func(t *testing.T) {
+		q := &stubIssueThreadQueries{
+			settings:             enabledSettings(),
+			pendingRoot:          true,
+			pendingRootAfterRead: true,
+		}
+
+		plan, err := resolveIssueTopic(ctx, q, base)
+		if err != nil {
+			t.Fatalf("resolve: %v", err)
+		}
+		if plan.root != "om_root_installed" {
+			t.Fatalf("root = %q, want om_root_installed", plan.root)
 		}
 	})
 }
 
-// TestIssueTopicTargetForArmsCleanupOnlyForAnchors guards the bug where the
-// stale-anchor cleanup was wired to whatever target the caller ended up using,
-// so recalling the USER's own trigger message deleted the issue's anchor and
-// opened a second topic on the next reply.
-func TestIssueTopicTargetForArmsCleanupOnlyForAnchors(t *testing.T) {
+// TestOpenIssueTopic pins the entry message: the winner posts it, installs it
+// as the topic root, and the reply hangs under it.
+func TestOpenIssueTopic(t *testing.T) {
 	ctx := context.Background()
+	issueID := someUUID(1)
+	inst := someUUID(2)
+	ws := someUUID(3)
+
 	params := issueThreadParams{
-		WorkspaceID:    someUUID(3),
-		InstallationID: someUUID(2),
-		IssueID:        someUUID(1),
+		WorkspaceID:    ws,
+		InstallationID: inst,
+		IssueID:        issueID,
 		ChatID:         "oc_chat",
-		RootMessageID:  "om_trigger",
 		ChatType:       string(ChatTypeP2P),
 	}
-	patcher := &Patcher{cfg: PatcherConfig{Logger: discardLogger()}}
-	patcher.cfg = patcher.cfg.withDefaults()
 
-	t.Run("opted out returns no cleanup even though a fallback target exists", func(t *testing.T) {
-		q := &stubIssueThreadQueries{settings: []byte(`{"feishu_issue_thread":{"enabled":false}}`)}
-		patcher.queries = stubPatcherQueries{stubIssueThreadQueries: q}
-
-		target, drop := patcher.issueTopicTargetFor(ctx, params)
-		if target.MessageID != "" || drop != nil {
-			t.Fatalf("target=%+v drop=%v, want zero and nil", target, drop != nil)
+	t.Run("the winner posts the entry message and installs it", func(t *testing.T) {
+		q := &stubIssueThreadQueries{settings: enabledSettings()}
+		plan := issueTopicPlan{
+			buildRoot: true,
+			issue:     db.Issue{ID: issueID, Number: 7, Title: "Fix login"},
+			params:    params,
 		}
-		// The caller then falls back to the user's own trigger message. That
-		// fallback must not arm cleanup.
-		if len(q.deleteParams) != 0 {
-			t.Fatal("no delete may be armed when the reply never entered an issue topic")
+		var sent []string
+		target, err := openIssueTopic(ctx, discardLogger(), q, plan, "MUL-7 — Fix login", func(_ context.Context, text string) (string, error) {
+			sent = append(sent, text)
+			return "om_entry", nil
+		})
+		if err != nil {
+			t.Fatalf("open: %v", err)
+		}
+		if len(sent) != 1 || sent[0] != "MUL-7 — Fix login" {
+			t.Fatalf("entry messages = %v, want one entry", sent)
+		}
+		if target.MessageID != "om_entry" || !target.InThread {
+			t.Fatalf("target = %+v, want the entry message as an in-thread target", target)
+		}
+		if len(q.rootUpdates) != 1 {
+			t.Fatalf("root updates = %d, want 1", len(q.rootUpdates))
+		}
+		update := q.rootUpdates[0]
+		if update.RootMessageID != "om_entry" || update.IssueID != issueID || update.ChatID != "oc_chat" {
+			t.Fatalf("root update = %+v, want the entry message installed for this issue", update)
 		}
 	})
 
-	t.Run("opted in arms cleanup for its own anchor only", func(t *testing.T) {
+	t.Run("a failed entry message releases the claim", func(t *testing.T) {
 		q := &stubIssueThreadQueries{settings: enabledSettings()}
-		patcher.queries = stubPatcherQueries{stubIssueThreadQueries: q}
+		plan := issueTopicPlan{buildRoot: true, params: params}
 
-		target, drop := patcher.issueTopicTargetFor(ctx, params)
-		if target.MessageID != "om_trigger" || drop == nil {
-			t.Fatalf("target=%+v drop=%v, want an anchor with cleanup", target, drop != nil)
+		target, err := openIssueTopic(ctx, discardLogger(), q, plan, "entry", func(context.Context, string) (string, error) {
+			return "", errors.New("boom")
+		})
+		if err == nil {
+			t.Fatal("a failed entry message must surface as an error")
 		}
-		drop()
+		if target.MessageID != "" {
+			t.Fatalf("target = %+v, want the zero target", target)
+		}
 		if len(q.deleteParams) != 1 {
-			t.Fatalf("deleted %d anchors, want 1", len(q.deleteParams))
+			t.Fatalf("claim releases = %d, want 1 so the next reply can claim again", len(q.deleteParams))
 		}
-		if got := q.deleteParams[0].ChatID; got != "oc_chat" {
-			t.Fatalf("deleted anchor for chat %q, want oc_chat", got)
+		if len(q.rootUpdates) != 0 {
+			t.Fatalf("root updates = %d, want 0", len(q.rootUpdates))
+		}
+	})
+
+	t.Run("a root that cannot be installed releases the claim", func(t *testing.T) {
+		q := &stubIssueThreadQueries{settings: enabledSettings(), rootUpdateErr: errors.New("db down")}
+		plan := issueTopicPlan{buildRoot: true, params: params}
+
+		target, err := openIssueTopic(ctx, discardLogger(), q, plan, "entry", func(context.Context, string) (string, error) {
+			return "om_entry", nil
+		})
+		if err != nil {
+			t.Fatalf("a failed root install must not sink the reply: %v", err)
+		}
+		if target.MessageID != "om_entry" {
+			t.Fatalf("target = %+v, want the entry message", target)
+		}
+		if len(q.deleteParams) != 1 {
+			t.Fatalf("claim releases = %d, want 1 so the next reply can claim again", len(q.deleteParams))
+		}
+	})
+
+	t.Run("an existing root is reused without a new entry message", func(t *testing.T) {
+		q := &stubIssueThreadQueries{settings: enabledSettings()}
+		plan := issueTopicPlan{root: "om_root", params: params}
+
+		target, err := openIssueTopic(ctx, discardLogger(), q, plan, "entry", func(context.Context, string) (string, error) {
+			t.Fatal("an existing root must not post another entry message")
+			return "", nil
+		})
+		if err != nil {
+			t.Fatalf("open: %v", err)
+		}
+		if target.MessageID != "om_root" || !target.InThread {
+			t.Fatalf("target = %+v, want the existing root", target)
 		}
 	})
 }
 
-// TestSendWithThreadFallbackDropsStaleAnchor pins the self-healing path: a
-// classified thread failure (recalled anchor, deleted topic) must run the
-// cleanup so the next reply re-claims, while a non-classified failure must not.
-func TestSendWithThreadFallbackDropsStaleAnchor(t *testing.T) {
-	target := ReplyTarget{MessageID: "om_anchor", InThread: true}
+// TestDropIssueTopicAnchor pins the self-healing path: a topic Feishu can no
+// longer accept is forgotten, so the next reply opens a fresh one.
+func TestDropIssueTopicAnchor(t *testing.T) {
+	q := &stubIssueThreadQueries{}
+	p := issueThreadParams{
+		WorkspaceID:    someUUID(1),
+		InstallationID: someUUID(2),
+		IssueID:        someUUID(3),
+		ChatID:         "oc_chat",
+	}
 
-	t.Run("recalled anchor is dropped and the reply still lands", func(t *testing.T) {
-		dropped := 0
-		var attempts []ReplyTarget
-		err := sendWithThreadFallback(discardLogger(), "test", target, func(t ReplyTarget) error {
-			attempts = append(attempts, t)
-			if t.MessageID != "" {
-				return &APIError{Op: "reply", Code: 230011, Msg: "message is recalled"}
+	drop := dropIssueTopicAnchor(discardLogger(), q, context.Background(), ReplyTarget{MessageID: "om_root", InThread: true}, p)
+	if drop == nil {
+		t.Fatal("a topic target must arm the cleanup")
+	}
+	drop()
+	if len(q.deleteParams) != 1 {
+		t.Fatalf("deletes = %d, want 1", len(q.deleteParams))
+	}
+	if q.deleteParams[0].ChatID != "oc_chat" {
+		t.Fatalf("deleted chat = %q, want oc_chat", q.deleteParams[0].ChatID)
+	}
+
+	if got := dropIssueTopicAnchor(discardLogger(), q, context.Background(), ReplyTarget{}, p); got != nil {
+		t.Fatal("a flat reply must not arm the cleanup")
+	}
+}
+
+// TestIssueForTask covers the two links that connect a finished task to the
+// issue its replies belong to.
+func TestIssueForTask(t *testing.T) {
+	ctx := context.Background()
+	ws := someUUID(3)
+	taskID := someUUID(4)
+	issueID := someUUID(5)
+
+	t.Run("task already carries the issue", func(t *testing.T) {
+		q := &stubIssueThreadQueries{}
+		task := db.AgentTaskQueue{ID: taskID, IssueID: issueID}
+
+		got := issueForTask(ctx, q, ws, task)
+		if got != issueID {
+			t.Fatalf("issue = %v, want %v", got, issueID)
+		}
+	})
+
+	t.Run("agent-created issue is found through its origin", func(t *testing.T) {
+		q := &stubIssueThreadQueries{originIssue: &db.Issue{ID: issueID}}
+		task := db.AgentTaskQueue{ID: taskID}
+
+		got := issueForTask(ctx, q, ws, task)
+		if got != issueID {
+			t.Fatalf("issue = %v, want %v", got, issueID)
+		}
+		// The lookup must be keyed on the agent-create origin and THIS task,
+		// otherwise it could pick up an unrelated issue.
+		if q.originParams == nil {
+			t.Fatal("origin lookup was never called")
+		}
+		if q.originParams.OriginType.String != "agent_create" {
+			t.Fatalf("origin_type = %q, want agent_create", q.originParams.OriginType.String)
+		}
+		if q.originParams.OriginID != taskID {
+			t.Fatalf("origin_id = %v, want the task id %v", q.originParams.OriginID, taskID)
+		}
+		if q.originParams.WorkspaceID != ws {
+			t.Fatalf("workspace = %v, want %v", q.originParams.WorkspaceID, ws)
+		}
+	})
+
+	t.Run("task with no issue yields nothing", func(t *testing.T) {
+		q := &stubIssueThreadQueries{}
+		task := db.AgentTaskQueue{ID: taskID}
+
+		got := issueForTask(ctx, q, ws, task)
+		if got.Valid {
+			t.Fatalf("issue = %v, want an invalid uuid", got)
+		}
+	})
+}
+
+func TestIssueIdentifier(t *testing.T) {
+	tests := []struct {
+		name      string
+		workspace db.Workspace
+		issue     db.Issue
+		want      string
+	}{
+		{
+			name:      "configured prefix",
+			workspace: db.Workspace{IssuePrefix: "MUL"},
+			issue:     db.Issue{Number: 42},
+			want:      "MUL-42",
+		},
+		{
+			name:      "prefix derived from the workspace name",
+			workspace: db.Workspace{Name: "My Team"},
+			issue:     db.Issue{Number: 42},
+			want:      "MYT-42",
+		},
+		{
+			name:      "no usable name falls back to the bare number",
+			workspace: db.Workspace{Name: "???"},
+			issue:     db.Issue{Number: 42},
+			want:      "WS-42",
+		},
+		{
+			name:  "issue without a number has no key",
+			issue: db.Issue{},
+			want:  "",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := issueIdentifier(tc.workspace, tc.issue); got != tc.want {
+				t.Fatalf("identifier = %q, want %q", got, tc.want)
 			}
-			return nil
-		}, func() { dropped++ })
-		if err != nil {
-			t.Fatalf("fallback should succeed, got %v", err)
-		}
-		if dropped != 1 {
-			t.Fatalf("anchor dropped %d times, want 1", dropped)
-		}
-		if len(attempts) != 2 || attempts[1].MessageID != "" {
-			t.Fatalf("attempts = %+v, want a thread attempt then a chat-level retry", attempts)
-		}
-	})
+		})
+	}
+}
 
-	t.Run("transport failure keeps the anchor", func(t *testing.T) {
-		dropped := 0
-		err := sendWithThreadFallback(discardLogger(), "test", target, func(ReplyTarget) error {
-			return &APIError{Op: "reply", Code: 99999, Msg: "rate limited"}
-		}, func() { dropped++ })
-		if err == nil {
-			t.Fatal("non-classified failure must surface as an error")
-		}
-		if dropped != 0 {
-			t.Fatalf("anchor dropped %d times on a transport failure, want 0", dropped)
-		}
-	})
-
-	t.Run("successful topic reply drops nothing", func(t *testing.T) {
-		dropped := 0
-		if err := sendWithThreadFallback(discardLogger(), "test", target, func(ReplyTarget) error {
-			return nil
-		}, func() { dropped++ }); err != nil {
-			t.Fatalf("send: %v", err)
-		}
-		if dropped != 0 {
-			t.Fatalf("anchor dropped %d times on success, want 0", dropped)
-		}
-	})
-
-	t.Run("callers without cleanup still work", func(t *testing.T) {
-		if err := sendWithThreadFallback(discardLogger(), "test", target, func(t ReplyTarget) error {
-			if t.MessageID != "" {
-				return &APIError{Op: "reply", Code: 230019, Msg: "topic does not exist"}
+func TestIssueTopicEntryText(t *testing.T) {
+	tests := []struct {
+		name       string
+		identifier string
+		title      string
+		want       string
+	}{
+		{name: "identifier and title", identifier: "MUL-7", title: "Fix login", want: "MUL-7 — Fix login"},
+		{name: "identifier only", identifier: "MUL-7", want: "MUL-7"},
+		{name: "title only", title: "Fix login", want: "Fix login"},
+		{name: "neither", want: ""},
+		{name: "blank title", identifier: "MUL-7", title: "   ", want: "MUL-7"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := issueTopicEntryText(tc.identifier, tc.title); got != tc.want {
+				t.Fatalf("entry text = %q, want %q", got, tc.want)
 			}
-			return nil
-		}); err != nil {
-			t.Fatalf("fallback without cleanup: %v", err)
+		})
+	}
+}
+
+// stubTopicLookup answers the one query the inbound topic lookup needs.
+type stubTopicLookup struct {
+	issueID  pgtype.UUID
+	askedFor []string
+}
+
+func (s *stubTopicLookup) GetIssueChatThreadByRootMessage(_ context.Context, arg db.GetIssueChatThreadByRootMessageParams) (db.IssueChatThread, error) {
+	s.askedFor = append(s.askedFor, arg.RootMessageID)
+	if arg.RootMessageID != "om_entry" {
+		return db.IssueChatThread{}, pgx.ErrNoRows
+	}
+	return db.IssueChatThread{IssueID: s.issueID}, nil
+}
+
+// TestIssueForTopic covers the inbound side: a follow-up written inside an
+// issue's topic must be attributed back to that issue.
+func TestIssueForTopic(t *testing.T) {
+	ctx := context.Background()
+	ws := someUUID(1)
+	inst := someUUID(2)
+	issueID := someUUID(3)
+
+	t.Run("a follow-up in the topic resolves to its issue", func(t *testing.T) {
+		q := &stubTopicLookup{issueID: issueID}
+		msg := channel.InboundMessage{
+			Source:  channel.Source{ChatID: "oc_chat", ChatType: channel.ChatTypeP2P},
+			ReplyTo: &channel.ReplyCtx{MessageID: "om_entry", RootID: "om_entry"},
+		}
+
+		got, ok := issueForTopic(ctx, q, ws, inst, msg)
+		if !ok {
+			t.Fatal("the follow-up must resolve to its issue")
+		}
+		if got != issueID {
+			t.Fatalf("issue = %v, want %v", got, issueID)
+		}
+	})
+
+	t.Run("a reply form carries the root as its parent id", func(t *testing.T) {
+		q := &stubTopicLookup{issueID: issueID}
+		msg := channel.InboundMessage{
+			Source:  channel.Source{ChatID: "oc_chat", ChatType: channel.ChatTypeP2P},
+			ReplyTo: &channel.ReplyCtx{MessageID: "om_entry"},
+		}
+
+		got, ok := issueForTopic(ctx, q, ws, inst, msg)
+		if !ok {
+			t.Fatal("the reply form must resolve to its issue")
+		}
+		if got != issueID {
+			t.Fatalf("issue = %v, want %v", got, issueID)
+		}
+	})
+
+	t.Run("a group topic is left alone", func(t *testing.T) {
+		q := &stubTopicLookup{issueID: issueID}
+		msg := channel.InboundMessage{
+			Source:  channel.Source{ChatID: "oc_group", ChatType: channel.ChatTypeGroup},
+			ReplyTo: &channel.ReplyCtx{MessageID: "om_entry", RootID: "om_entry"},
+		}
+
+		if _, ok := issueForTopic(ctx, q, ws, inst, msg); ok {
+			t.Fatal("a group topic must never be attributed to an issue topic")
+		}
+		if len(q.askedFor) != 0 {
+			t.Fatalf("lookups = %v, want none for a group chat", q.askedFor)
+		}
+	})
+
+	t.Run("a message outside any topic resolves to nothing", func(t *testing.T) {
+		q := &stubTopicLookup{issueID: issueID}
+		msg := channel.InboundMessage{
+			Source: channel.Source{ChatID: "oc_chat", ChatType: channel.ChatTypeP2P},
+		}
+
+		if _, ok := issueForTopic(ctx, q, ws, inst, msg); ok {
+			t.Fatal("a plain message must not resolve to an issue")
+		}
+	})
+}
+
+// TestSendChatReplyOpensIssueTopic pins the outbound shape: the first reply of
+// an issue posts the entry message and then hangs the reply under it.
+func TestSendChatReplyOpensIssueTopic(t *testing.T) {
+	ctx := context.Background()
+	ws := someUUID(1)
+	inst := someUUID(2)
+	issueID := someUUID(3)
+
+	binding := ChatSessionBinding{
+		InstallationID: inst,
+		ChannelChatID:  "oc_chat",
+		ChatType:       string(ChatTypeP2P),
+	}
+	payload := map[string]any{"content": "登录已经修好了。"}
+
+	t.Run("the first reply posts the entry message and replies under it", func(t *testing.T) {
+		stub := &stubIssueThreadQueries{
+			settings:  enabledSettings(),
+			workspace: db.Workspace{IssuePrefix: "MUL"},
+			issue:     db.Issue{ID: issueID, Number: 42, Title: "Fix login"},
+		}
+		api := &fakeAPIClient{textSendReturn: "om_sent"}
+		patcher := NewPatcher(&stubPatcherQueries{stubIssueThreadQueries: stub}, fakeCredentials{secret: "shh"}, api, PatcherConfig{
+			Logger: discardLogger(),
+		})
+
+		if err := patcher.sendChatReply(ctx, InstallationCredentials{}, binding, payload, "", issueID, ws); err != nil {
+			t.Fatalf("send chat reply: %v", err)
+		}
+		if len(api.textSent) != 2 {
+			t.Fatalf("messages = %d, want the entry message and the reply", len(api.textSent))
+		}
+		entry := api.textSent[0]
+		if entry.ReplyTarget.IsSet() {
+			t.Fatal("the entry message must be posted at chat level so it can become the topic root")
+		}
+		if entry.Text != "MUL-42 — Fix login" {
+			t.Fatalf("entry text = %q, want the issue identifier and title", entry.Text)
+		}
+		reply := api.textSent[1]
+		if !reply.ReplyTarget.IsSet() || !reply.ReplyTarget.InThread {
+			t.Fatalf("reply target = %+v, want an in-thread reply under the entry", reply.ReplyTarget)
+		}
+		if len(stub.rootUpdates) != 1 {
+			t.Fatalf("root updates = %d, want 1", len(stub.rootUpdates))
+		}
+		if stub.rootUpdates[0].RootMessageID != "om_sent" {
+			t.Fatalf("installed root = %q, want om_sent", stub.rootUpdates[0].RootMessageID)
+		}
+	})
+
+	t.Run("a later reply skips the entry message", func(t *testing.T) {
+		stub := &stubIssueThreadQueries{
+			settings:   enabledSettings(),
+			winnerRoot: "om_entry",
+		}
+		api := &fakeAPIClient{textSendReturn: "om_reply"}
+		patcher := NewPatcher(&stubPatcherQueries{stubIssueThreadQueries: stub}, fakeCredentials{secret: "shh"}, api, PatcherConfig{
+			Logger: discardLogger(),
+		})
+
+		if err := patcher.sendChatReply(ctx, InstallationCredentials{}, binding, payload, "", issueID, ws); err != nil {
+			t.Fatalf("send chat reply: %v", err)
+		}
+		if len(api.textSent) != 1 {
+			t.Fatalf("messages = %d, want only the reply", len(api.textSent))
+		}
+		reply := api.textSent[0]
+		if reply.ReplyTarget.MessageID != "om_entry" || !reply.ReplyTarget.InThread {
+			t.Fatalf("reply target = %+v, want the existing topic root", reply.ReplyTarget)
+		}
+		if len(stub.rootUpdates) != 0 {
+			t.Fatalf("root updates = %d, want 0", len(stub.rootUpdates))
 		}
 	})
 }

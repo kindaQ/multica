@@ -115,6 +115,7 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 			DestinationChatID:    textOrNull(p.Message.Source.ChatID),
 			DestinationThreadID:  textOrNull(p.Message.Source.ThreadID),
 			DestinationMessageID: textOrNull(p.Message.MessageID),
+			ChatType:             textOrNull(string(p.Message.Source.ChatType)),
 		})
 		if deliveryErr != nil {
 			return engine.IssueIngressResult{}, fmt.Errorf("create delivery intent: %w", deliveryErr)

@@ -380,6 +380,7 @@ type ChannelDelivery struct {
 	LastError                pgtype.Text        `json:"last_error"`
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+	ChatType                 pgtype.Text        `json:"chat_type"`
 }
 
 type ChannelDeliveryMessage struct {

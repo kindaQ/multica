@@ -272,6 +272,7 @@ var concurrentIndexCleanups = map[string]string{
 	"429_channel_task_delivery_installation_index":              "idx_channel_task_delivery_installation",
 	"430_channel_outbound_message_binding_index":                "idx_channel_outbound_message_binding_route",
 	"442_issue_chat_thread_index":                               "idx_issue_chat_thread_issue",
+	"443_issue_chat_thread_root_message_index":                  "idx_issue_chat_thread_root_message",
 	"439_channel_chat_agent_uidx_partial":                       "channel_chat_session_binding_agent_uidx",
 	"256_channel_installation_target_index":                     "channel_installation_target_uidx",
 	"257_channel_chat_session_agent_index":                      "channel_chat_session_binding_agent_uidx",

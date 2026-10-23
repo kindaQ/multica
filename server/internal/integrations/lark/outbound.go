@@ -436,6 +436,13 @@ func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
 		p.typingIndicator.Clear(ctx, chatSessionID)
 	}
 
+	// Which issue this task's replies belong to. It is needed before any topic
+	// can be opened: the issue decides the topic. The resolution is skipped
+	// entirely when the workspace is opted out, so a switched-off workspace keeps
+	// its delivery rows exactly as before.
+	threadCtx := p.resolveIssueThreadContext(ctx, inst.WorkspaceID, task)
+	issueID := threadCtx.issueID
+
 	switch e.Type {
 	case protocol.EventChatDone:
 		if dq, ok := p.queries.(deliveryQueries); ok {
@@ -443,15 +450,15 @@ func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
 			if content == "" {
 				return nil
 			}
-			delivery, deliveryErr := p.ensureChatDelivery(ctx, dq, inst, binding, taskID, task.IssueID)
+			delivery, deliveryErr := p.ensureChatDelivery(ctx, dq, inst, binding, taskID, issueID)
 			if deliveryErr != nil {
 				return deliveryErr
 			}
-			return p.sendDeliveryMessage(ctx, dq, delivery, pgtype.UUID{}, "chat:done", content, proactiveMessageFooter(agentName, ""), binding.ChatType)
+			return p.sendDeliveryMessage(ctx, dq, delivery, pgtype.UUID{}, "chat:done", content, proactiveMessageFooter(agentName, ""))
 		}
-		return p.sendChatReply(ctx, creds, binding, e.Payload, proactiveMessageFooter(agentName, ""), task.IssueID, inst.WorkspaceID)
+		return p.sendChatReply(ctx, creds, binding, e.Payload, proactiveMessageFooter(agentName, ""), issueID, inst.WorkspaceID)
 	case protocol.EventTaskFailed:
-		return p.fail(ctx, creds, binding, taskID, agentName, e.Payload, task.IssueID, inst.WorkspaceID)
+		return p.fail(ctx, creds, binding, taskID, agentName, e.Payload, issueID, inst.WorkspaceID)
 	}
 	return nil
 }
@@ -549,6 +556,7 @@ func (p *Patcher) ensureChatDelivery(ctx context.Context, dq deliveryQueries, in
 		TaskID: taskID, ChatSessionID: binding.ChatSessionID, IssueID: issueID, AgentID: binding.AgentID,
 		DestinationChatID:   textOrNull(string(outboundChatID(binding))),
 		DestinationThreadID: binding.LastThreadID, DestinationMessageID: binding.LastMessageID,
+		ChatType: textOrNull(binding.ChatType),
 	})
 	if err != nil {
 		return db.ChannelDelivery{}, fmt.Errorf("get or create chat delivery: %w", err)
@@ -564,7 +572,7 @@ func channelDeliveryFromGetOrCreate(row db.GetOrCreateChannelDeliveryRow) db.Cha
 		IssueID: row.IssueID, AgentID: row.AgentID, SourceUserID: row.SourceUserID,
 		DestinationChannelUserID: row.DestinationChannelUserID,
 		DestinationChatID:        row.DestinationChatID, DestinationThreadID: row.DestinationThreadID,
-		DestinationMessageID: row.DestinationMessageID, Status: row.Status,
+		DestinationMessageID: row.DestinationMessageID, ChatType: row.ChatType, Status: row.Status,
 		LeaseToken: row.LeaseToken, LeaseExpiresAt: row.LeaseExpiresAt,
 		AttemptCount: row.AttemptCount, NextAttemptAt: row.NextAttemptAt,
 		TerminalReason: row.TerminalReason, LastError: row.LastError,
@@ -599,7 +607,7 @@ func (p *Patcher) processIssueComment(ctx context.Context, e events.Event) error
 		if delivery.Status == "sent" && delivery.TerminalReason.Valid && delivery.TerminalReason.String == "reaction" {
 			continue
 		}
-		if err := p.sendDeliveryMessage(ctx, dq, delivery, comment.id, "comment:"+uuidString(comment.id), comment.content, p.deliveryFooter(ctx, delivery), ""); err != nil {
+		if err := p.sendDeliveryMessage(ctx, dq, delivery, comment.id, "comment:"+uuidString(comment.id), comment.content, p.deliveryFooter(ctx, delivery)); err != nil {
 			return err
 		}
 	}
@@ -640,7 +648,7 @@ func (p *Patcher) processIssueTerminal(ctx context.Context, taskID pgtype.UUID, 
 			continue
 		}
 		if terminalText != "" {
-			if err := p.sendDeliveryMessage(ctx, dq, delivery, pgtype.UUID{}, "terminal:"+reason, terminalText, "", ""); err != nil {
+			if err := p.sendDeliveryMessage(ctx, dq, delivery, pgtype.UUID{}, "terminal:"+reason, terminalText, ""); err != nil {
 				return err
 			}
 		}
@@ -694,10 +702,12 @@ func stringValue(v any) string {
 	return ""
 }
 
-// chatType scopes issue topics to direct chats. Callers that hold no binding
-// (comment receipts, terminal notices, live-input acks) pass an empty string,
-// which keeps them on their historical destination.
-func (p *Patcher) sendDeliveryMessage(ctx context.Context, dq deliveryQueries, delivery db.ChannelDelivery, commentID pgtype.UUID, key, content, footer, chatType string) error {
+// The conversation type comes from the delivery row, not from a binding:
+// comment receipts, terminal notices and live-input acks run without one, and
+// the delivery is the only place that still knows which kind of conversation
+// it addresses. A row written before chat_type existed leaves it empty, which
+// reads as "not eligible" and keeps those deliveries on their old path.
+func (p *Patcher) sendDeliveryMessage(ctx context.Context, dq deliveryQueries, delivery db.ChannelDelivery, commentID pgtype.UUID, key, content, footer string) error {
 	message, err := dq.CreateChannelDeliveryMessage(ctx, db.CreateChannelDeliveryMessageParams{
 		DeliveryID: delivery.ID, SourceCommentID: commentID, IdempotencyKey: key,
 	})
@@ -721,23 +731,22 @@ func (p *Patcher) sendDeliveryMessage(ctx context.Context, dq deliveryQueries, d
 	if err != nil {
 		return err
 	}
-	// An issue-scoped topic anchor wins over the binding's last-trigger
-	// thread: the whole point of the setting is that replies stay with their
-	// issue even after the user moves on in the main window. The binding-derived
-	// target remains the fallback for every workspace that is opted out.
+	// An issue-scoped topic wins over the binding's last-trigger thread: the
+	// whole point of the setting is that replies stay with their issue even
+	// after the user moves on in the main window. The binding-derived target
+	// remains the fallback for every workspace that is opted out.
 	issueParams := issueThreadParams{
 		WorkspaceID:    delivery.WorkspaceID,
 		InstallationID: delivery.InstallationID,
 		IssueID:        delivery.IssueID,
 		ChatID:         delivery.DestinationChatID.String,
-		RootMessageID:  delivery.DestinationMessageID.String,
-		ChatType:       chatType,
+		ChatType:       delivery.ChatType.String,
 	}
 	// The cleanup is armed from the issue target alone. Wiring it to `target`
-	// would delete the issue's anchor whenever the USER's own trigger message is
-	// the one that got recalled, re-opening a second topic for the same issue on
-	// the next reply.
-	issueTarget, dropAnchor := p.issueTopicTargetFor(ctx, issueParams)
+	// would delete the issue's topic whenever the fallback target is the one
+	// that went away, re-opening a second topic for the same issue on the next
+	// reply.
+	issueTarget, dropAnchor := p.issueTopicTarget(ctx, issueParams, ChatID(delivery.DestinationChatID.String), creds)
 	target := issueTarget
 	if target.MessageID == "" && delivery.DestinationMessageID.Valid && delivery.DestinationThreadID.Valid {
 		target = ReplyTarget{MessageID: delivery.DestinationMessageID.String, InThread: true}
@@ -815,24 +824,20 @@ func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentia
 		return nil
 	}
 	content = appendMessageFooter(content, footer)
-	root := ""
-	if binding.LastMessageID.Valid {
-		root = binding.LastMessageID.String
-	}
-	issueTarget, dropAnchor := p.issueTopicTargetFor(ctx, issueThreadParams{
+	issueParams := issueThreadParams{
 		WorkspaceID:    workspaceID,
 		InstallationID: binding.InstallationID,
 		IssueID:        issueID,
 		ChatID:         string(outboundChatID(binding)),
-		RootMessageID:  root,
 		ChatType:       binding.ChatType,
-	})
+	}
+	issueTarget, dropAnchor := p.issueTopicTarget(ctx, issueParams, outboundChatID(binding), creds)
 	target := issueTarget
 	if target.MessageID == "" {
 		target = threadReplyTarget(binding)
 	}
-	if containsMarkdown(content) {
-		return sendWithThreadFallback(p.cfg.Logger, "send markdown card", target, func(t ReplyTarget) error {
+	send := func(t ReplyTarget) error {
+		if containsMarkdown(content) {
 			_, err := p.client.SendMarkdownCard(ctx, SendMarkdownCardParams{
 				InstallationID: creds,
 				ChatID:         outboundChatID(binding),
@@ -840,9 +845,7 @@ func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentia
 				ReplyTarget:    t,
 			})
 			return err
-		}, dropAnchor)
-	}
-	return sendWithThreadFallback(p.cfg.Logger, "send text message", target, func(t ReplyTarget) error {
+		}
 		_, err := p.client.SendTextMessage(ctx, SendTextParams{
 			InstallationID: creds,
 			ChatID:         outboundChatID(binding),
@@ -850,7 +853,8 @@ func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentia
 			ReplyTarget:    t,
 		})
 		return err
-	}, dropAnchor)
+	}
+	return sendWithThreadFallback(p.cfg.Logger, "send chat reply", target, send, dropAnchor)
 }
 
 // outboundChatID recovers the real Lark chat id from the chat binding. The
@@ -883,40 +887,10 @@ func threadReplyTarget(binding ChatSessionBinding) ReplyTarget {
 	return ReplyTarget{}
 }
 
-// issueTopicTarget resolves the issue-scoped topic anchor that keeps this reply
-// inside its issue's Feishu topic, overriding whatever topicReplyTarget would
-// otherwise follow. It returns the zero ReplyTarget when the workspace is opted
-// out, the reply has no issue, or the anchor cannot be resolved — every one of
-// those leaves the caller on its historical path.
-//
-// A failure here is never surfaced: filing replies into a topic is an
-// enhancement, so a missing settings row or a lost claim must degrade to the
-// old behavior rather than fail the delivery the user is waiting for.
-func (p *Patcher) issueTopicTarget(ctx context.Context, workspaceID, installationID, issueID pgtype.UUID, rootCandidate, chatID, chatType string) ReplyTarget {
-	q, ok := p.queries.(issueThreadQueries)
-	if !ok {
-		return ReplyTarget{}
-	}
-	target, err := resolveIssueThreadTarget(ctx, q, issueThreadParams{
-		WorkspaceID:    workspaceID,
-		InstallationID: installationID,
-		IssueID:        issueID,
-		RootMessageID:  rootCandidate,
-		ChatID:         chatID,
-		ChatType:       chatType,
-	})
-	if err != nil {
-		p.cfg.Logger.Warn("lark: resolve issue topic anchor failed, replying without it",
-			"issue_id", issueID, "error", err)
-		return ReplyTarget{}
-	}
-	return target
-}
-
 // sendWithThreadFallback runs send with the thread reply target and,
 // ONLY when the threaded attempt fails with a Lark error that means the
-// topic reply legitimately cannot land (trigger message recalled, topic
-// gone, topics disabled, aggregated message — see
+// topic reply legitimately cannot land (message recalled, topic gone,
+// topics disabled, aggregated message — see
 // threadReplyUnsupportedCodes), retries once at the chat level so the
 // reply is not silently lost. Any other failure — transport error,
 // 5xx, timeout, rate limit, or an ambiguous "the server may have
@@ -930,9 +904,10 @@ func (p *Patcher) issueTopicTarget(ctx context.Context, workspaceID, installatio
 // classified fallback path.
 // onThreadUnsupported runs when a classified thread failure is about to fall
 // back to a chat-level send. Issue-topic callers pass a callback that drops the
-// stale anchor so the next reply claims a fresh one; without it a recalled
-// anchor would degrade every future reply of that issue to the main window
-// permanently. Best-effort callers must not fail the send over it.
+// unusable topic so the next reply claims a fresh one; without it a topic
+// Feishu can no longer accept would degrade every future reply of that issue
+// to the main window permanently. Best-effort callers must not fail the send
+// over it.
 func sendWithThreadFallback(log *slog.Logger, op string, target ReplyTarget, send func(ReplyTarget) error, onThreadUnsupported ...func()) error {
 	err := send(target)
 	if err == nil {
@@ -998,23 +973,19 @@ func (p *Patcher) fail(ctx context.Context, creds InstallationCredentials, bindi
 	}
 	// A failure notice is part of the issue's story, so it belongs in the same
 	// topic as the work it is reporting on.
-	root := ""
-	if binding.LastMessageID.Valid {
-		root = binding.LastMessageID.String
-	}
-	issueTarget, dropAnchor := p.issueTopicTargetFor(ctx, issueThreadParams{
+	issueParams := issueThreadParams{
 		WorkspaceID:    workspaceID,
 		InstallationID: binding.InstallationID,
 		IssueID:        issueID,
 		ChatID:         string(outboundChatID(binding)),
-		RootMessageID:  root,
 		ChatType:       binding.ChatType,
-	})
+	}
+	issueTarget, dropAnchor := p.issueTopicTarget(ctx, issueParams, outboundChatID(binding), creds)
 	target := issueTarget
 	if target.MessageID == "" {
 		target = threadReplyTarget(binding)
 	}
-	return sendWithThreadFallback(p.cfg.Logger, "send error card", target, func(t ReplyTarget) error {
+	send := func(t ReplyTarget) error {
 		_, err := p.client.SendInteractiveCard(ctx, SendCardParams{
 			InstallationID: creds,
 			ChatID:         outboundChatID(binding),
@@ -1022,7 +993,8 @@ func (p *Patcher) fail(ctx context.Context, creds InstallationCredentials, bindi
 			ReplyTarget:    t,
 		})
 		return err
-	}, dropAnchor)
+	}
+	return sendWithThreadFallback(p.cfg.Logger, "send error card", target, send, dropAnchor)
 }
 
 // taskAndSessionFromEvent parses the typed-ish payload the task publishers

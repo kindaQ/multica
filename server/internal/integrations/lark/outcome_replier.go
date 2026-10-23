@@ -291,28 +291,29 @@ func (r *LarkOutcomeReplier) sendIssueOutcome(ctx context.Context, inst Installa
 		text = issueDuplicateText(res, r.appURL)
 	}
 	// Share the Patcher's classified fallback: a thread reply that
-	// fails because the topic cannot receive it (recalled trigger,
-	// topics disabled, aggregated message) falls back to a chat-level
+	// fails because the topic cannot receive it (message recalled, topic
+	// gone, topics disabled, aggregated message) falls back to a chat-level
 	// send so the product result is not lost; transport/5xx/rate-limit
 	// failures stay failures rather than leaking into the group chat.
 	//
-	// When the workspace opted into issue topics, this confirmation is the
-	// reply that opens the issue's topic: it is the first thing the user sees
-	// for that issue, so anchoring here leaves exactly one topic entry per
-	// issue in the main window and every later reply files itself underneath.
-	issueTarget, dropAnchor := r.issueTopicTargetFor(ctx, issueThreadParams{
+	// When the workspace opted into issue topics, this confirmation opens the
+	// issue's topic: it is the first thing the user sees for that issue, so the
+	// main window holds exactly one entry per issue and every later reply of
+	// that issue files itself underneath.
+	issueParams := issueThreadParams{
 		WorkspaceID:    inst.WorkspaceID,
 		InstallationID: inst.ID,
 		IssueID:        res.IssueID,
 		ChatID:         string(msg.ChatID),
-		RootMessageID:  msg.MessageID,
 		ChatType:       string(msg.ChatType),
-	})
+	}
+	entryText := issueTopicEntryText(res.IssueIdentifier, res.IssueTitle)
+	issueTarget, dropAnchor := r.issueTopicTarget(ctx, issueParams, msg.ChatID, creds, entryText)
 	target := issueTarget
 	if target.MessageID == "" {
 		target = inboundReplyTarget(msg)
 	}
-	return sendWithThreadFallback(r.log, "send issue outcome text", target, func(t ReplyTarget) error {
+	sendErr := sendWithThreadFallback(r.log, "send issue outcome text", target, func(t ReplyTarget) error {
 		_, err := r.client.SendTextMessage(ctx, SendTextParams{
 			InstallationID: creds,
 			ChatID:         msg.ChatID,
@@ -321,6 +322,7 @@ func (r *LarkOutcomeReplier) sendIssueOutcome(ctx context.Context, inst Installa
 		})
 		return err
 	}, dropAnchor)
+	return sendErr
 }
 
 // inboundReplyTarget threads an outbound reply off the inbound trigger
