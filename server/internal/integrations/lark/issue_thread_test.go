@@ -599,6 +599,41 @@ func TestExistingIssueTopicRoot(t *testing.T) {
 	})
 }
 
+// TestIssueOriginConversation pins the two meanings of issue.origin_id: an
+// agent-opened issue records the task that opened it, a channel-opened issue
+// records the conversation it ran in.
+func TestIssueOriginConversation(t *testing.T) {
+	conversation := someUUID(9)
+
+	t.Run("a channel-opened issue records its conversation", func(t *testing.T) {
+		issue := db.Issue{OriginType: pgtype.Text{String: originFeishuChat, Valid: true}, OriginID: conversation}
+
+		got, ok := issueOriginConversation(issue)
+		if !ok {
+			t.Fatal("the origin must be read as a conversation")
+		}
+		if got != conversation {
+			t.Fatalf("conversation = %v, want %v", got, conversation)
+		}
+	})
+
+	t.Run("an agent-opened issue records its task, not a conversation", func(t *testing.T) {
+		issue := db.Issue{OriginType: pgtype.Text{String: issueOriginTypeAgentCreate, Valid: true}, OriginID: conversation}
+
+		if _, ok := issueOriginConversation(issue); ok {
+			t.Fatal("an agent-opened issue records a task, not a conversation")
+		}
+	})
+
+	t.Run("an issue without an origin has no conversation", func(t *testing.T) {
+		issue := db.Issue{OriginType: pgtype.Text{String: originFeishuChat, Valid: true}}
+
+		if _, ok := issueOriginConversation(issue); ok {
+			t.Fatal("an issue without an origin id must report no conversation")
+		}
+	})
+}
+
 func TestIssueIdentifier(t *testing.T) {
 	tests := []struct {
 		name      string

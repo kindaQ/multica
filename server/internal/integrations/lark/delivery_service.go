@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -322,27 +323,92 @@ func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Instal
 		return proactiveTopicTarget{}
 	}
 	workspace, err := s.q.GetWorkspace(ctx, p.WorkspaceID)
-	if err != nil || !issueThreadEnabled(workspace) {
+	if err != nil {
+		slog.Warn("lark proactive push: load workspace failed", "workspace_id", p.WorkspaceID, "error", err)
 		return proactiveTopicTarget{}
 	}
-	task, err := s.q.GetAgentTask(ctx, p.SourceTaskID)
-	if err != nil || !task.ChatSessionID.Valid {
+	if !issueThreadEnabled(workspace) {
 		return proactiveTopicTarget{}
 	}
-	binding, err := s.store.GetLarkChatSessionBindingBySession(ctx, task.ChatSessionID)
-	if err != nil || !issueTopicEligibleChat(binding.ChatType) {
+	chatSessionID, reason := s.chatSessionForPush(ctx, p)
+	if !chatSessionID.Valid {
+		slog.Warn("lark proactive push: no conversation for the topic",
+			"issue_id", p.IssueID, "task_id", p.SourceTaskID, "reason", reason)
 		return proactiveTopicTarget{}
 	}
-	session, err := s.q.GetChatSession(ctx, task.ChatSessionID)
-	if err != nil || session.CreatorID != inst.InstallerUserID {
+	binding, err := s.store.GetLarkChatSessionBindingBySession(ctx, chatSessionID)
+	if err != nil {
+		slog.Warn("lark proactive push: load conversation binding failed",
+			"issue_id", p.IssueID, "chat_session_id", chatSessionID, "error", err)
+		return proactiveTopicTarget{}
+	}
+	if !issueTopicEligibleChat(binding.ChatType) {
+		slog.Warn("lark proactive push: conversation cannot hold a topic",
+			"issue_id", p.IssueID, "chat_type", binding.ChatType)
+		return proactiveTopicTarget{}
+	}
+	session, err := s.q.GetChatSession(ctx, chatSessionID)
+	if err != nil {
+		slog.Warn("lark proactive push: load conversation failed",
+			"issue_id", p.IssueID, "chat_session_id", chatSessionID, "error", err)
+		return proactiveTopicTarget{}
+	}
+	if session.CreatorID != inst.InstallerUserID {
+		slog.Warn("lark proactive push: conversation belongs to another member",
+			"issue_id", p.IssueID, "chat_session_id", chatSessionID)
 		return proactiveTopicTarget{}
 	}
 	chatID := outboundChatID(binding)
 	root, ok := existingIssueTopicRoot(ctx, s.q, p.WorkspaceID, inst.ID, p.IssueID, string(chatID))
 	if !ok {
+		slog.Warn("lark proactive push: the issue has no topic in this conversation",
+			"issue_id", p.IssueID, "chat_id", string(chatID))
 		return proactiveTopicTarget{}
 	}
 	return proactiveTopicTarget{chatID: chatID, root: root, chatType: binding.ChatType}
+}
+
+// chatSessionForPush finds the conversation a push belongs to.
+//
+// The push's own task may be an ISSUE task, and an issue task carries no chat
+// session: it was dispatched for an issue, not for a conversation. The
+// conversation is recorded on the ISSUE instead, and what its origin field
+// holds depends on how the issue came into being:
+//
+//   - An issue opened by an agent run records the TASK that opened it, so the
+//     conversation is one lookup further away.
+//   - An issue opened by a channel command records the CONVERSATION itself.
+//
+// The reason string says which lookup failed, so a push that stays flat can be
+// traced from the logs.
+func (s *DeliveryService) chatSessionForPush(ctx context.Context, p ProactivePushParams) (pgtype.UUID, string) {
+	task, err := s.q.GetAgentTask(ctx, p.SourceTaskID)
+	if err != nil {
+		return pgtype.UUID{}, "task not found"
+	}
+	if task.ChatSessionID.Valid {
+		return task.ChatSessionID, ""
+	}
+	issue, err := s.q.GetIssue(ctx, p.IssueID)
+	if err != nil {
+		return pgtype.UUID{}, "issue not found"
+	}
+	if !issue.OriginID.Valid {
+		return pgtype.UUID{}, "the issue records no origin"
+	}
+	if issue.OriginType.String == issueOriginTypeAgentCreate {
+		origin, originErr := s.q.GetAgentTask(ctx, issue.OriginID)
+		if originErr == nil && origin.ChatSessionID.Valid {
+			return origin.ChatSessionID, ""
+		}
+	}
+	// The origin of a channel-opened issue IS the conversation.
+	if conversation, ok := issueOriginConversation(issue); ok {
+		if _, sessionErr := s.q.GetChatSession(ctx, conversation); sessionErr == nil {
+			return conversation, ""
+		}
+	}
+	return pgtype.UUID{}, "the issue origin is neither a task with a conversation nor a conversation"
 }
 
 func flattenOutboundPost(raw json.RawMessage) (string, error) {

@@ -34,6 +34,28 @@ import (
 // nonAlphaLetters matches everything that cannot be part of an issue prefix.
 var nonAlphaLetters = regexp.MustCompile(`[^a-zA-Z]`)
 
+// issueOriginTypeAgentCreate is the issue.origin_type an agent run stamps
+// when it opens an issue through the issue API. Its origin_id is the TASK
+// that opened it, not a conversation.
+//
+// A channel command stamps a different label (originFeishuChat) and records
+// the CONVERSATION it ran in. The two meanings of origin_id have to be told
+// apart wherever an issue's origin is followed back to a conversation.
+const issueOriginTypeAgentCreate = "agent_create"
+
+// issueOriginConversation returns the conversation an issue records, when its
+// origin IS a conversation.
+//
+// A channel-opened issue records the conversation it ran in. An agent-opened
+// issue records the task instead, and its conversation is one lookup further
+// away — so it is deliberately not returned here.
+func issueOriginConversation(issue db.Issue) (pgtype.UUID, bool) {
+	if issue.OriginType.String == issueOriginTypeAgentCreate || !issue.OriginID.Valid {
+		return pgtype.UUID{}, false
+	}
+	return issue.OriginID, true
+}
+
 // issueThreadSettings is the workspace-level opt-in stored in
 // workspace.settings under "feishu_issue_thread".
 type issueThreadSettings struct {
@@ -78,7 +100,7 @@ func issueForTask(ctx context.Context, q issueThreadQueries, workspaceID pgtype.
 	// keeps the answer stable across runs.
 	issue, err := q.GetEarliestIssueByOrigin(ctx, db.GetEarliestIssueByOriginParams{
 		WorkspaceID: workspaceID,
-		OriginType:  pgtype.Text{String: "agent_create", Valid: true},
+		OriginType:  pgtype.Text{String: issueOriginTypeAgentCreate, Valid: true},
 		OriginID:    task.ID,
 	})
 	if err != nil {
