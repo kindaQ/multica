@@ -17,6 +17,8 @@
 SELECT * FROM (
     SELECT * FROM activity_log
     WHERE issue_id = $1
+      -- Notification transport bookkeeping stays out of the user timeline.
+      AND action <> 'channel_notification'
     ORDER BY created_at DESC, id DESC
     LIMIT $2
 ) AS recent
@@ -58,3 +60,10 @@ WHERE workspace_id = $1
   AND details->>'to_type' IS NOT NULL
   AND details->>'to_id' IS NOT NULL
 GROUP BY details->>'to_type', details->>'to_id';
+
+-- name: RecordChannelNotification :exec
+-- Use the delivery UUID as the activity UUID: retries keep the original event
+-- and source task. Sent status is read from channel_delivery_message.
+INSERT INTO activity_log (id, workspace_id, issue_id, actor_type, actor_id, action, details)
+VALUES (@delivery_id, @workspace_id, @issue_id, 'agent', @agent_id, 'channel_notification', @details)
+ON CONFLICT (id) DO NOTHING;

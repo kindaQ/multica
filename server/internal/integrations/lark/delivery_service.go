@@ -17,16 +17,19 @@ import (
 )
 
 type ProactivePushParams struct {
-	WorkspaceID     pgtype.UUID
-	InstallationID  pgtype.UUID
-	AgentID         pgtype.UUID
-	IssueID         pgtype.UUID
-	SourceTaskID    pgtype.UUID
-	ParentCommentID pgtype.UUID
-	Content         string
-	Post            json.RawMessage
-	IdempotencyKey  string
-	ReplyPolicy     string
+	// SystemNotification is set by platform callers only, never by the HTTP API.
+	SystemNotification bool
+	Event              string
+	WorkspaceID        pgtype.UUID
+	InstallationID     pgtype.UUID
+	AgentID            pgtype.UUID
+	IssueID            pgtype.UUID
+	SourceTaskID       pgtype.UUID
+	ParentCommentID    pgtype.UUID
+	Content            string
+	Post               json.RawMessage
+	IdempotencyKey     string
+	ReplyPolicy        string
 }
 
 type ProactivePushResult struct {
@@ -183,8 +186,12 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 	if errors.Is(err, pgx.ErrNoRows) {
 		var chatSessionID pgtype.UUID
 		if p.IssueID.Valid {
+			authorType := "agent"
+			if p.SystemNotification {
+				authorType = "system"
+			}
 			comment, commentErr := s.q.CreateComment(ctx, db.CreateCommentParams{
-				IssueID: p.IssueID, WorkspaceID: p.WorkspaceID, AuthorType: "agent",
+				IssueID: p.IssueID, WorkspaceID: p.WorkspaceID, AuthorType: authorType,
 				AuthorID: p.AgentID, Content: p.Content, Type: "comment",
 				ParentID: p.ParentCommentID, SourceTaskID: p.SourceTaskID,
 			})
@@ -246,6 +253,14 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 	})
 	if err != nil {
 		return ProactivePushResult{}, fmt.Errorf("create proactive message: %w", err)
+	}
+	if p.IssueID.Valid && p.Event != "" && !p.SystemNotification {
+		details, _ := json.Marshal(map[string]string{"event": p.Event, "source_task_id": uuidString(p.SourceTaskID)})
+		if err := s.q.RecordChannelNotification(ctx, db.RecordChannelNotificationParams{
+			DeliveryID: delivery.ID, WorkspaceID: p.WorkspaceID, IssueID: p.IssueID, AgentID: p.AgentID, Details: details,
+		}); err != nil {
+			return ProactivePushResult{}, fmt.Errorf("record notification event: %w", err)
+		}
 	}
 	secret, err := s.install.DecryptAppSecret(inst)
 	if err != nil {

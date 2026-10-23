@@ -19,6 +19,7 @@ import (
 const (
 	taskSilentExitTickInterval  = time.Minute
 	taskSilentExitGracePeriod   = 90 * time.Second
+	taskSilentExitLookback      = 24 * time.Hour
 	taskSilentExitBatchSize     = 100
 	taskSilentExitProgressRunes = 1400
 	taskSilentExitTruncatedText = "\n……（内容已截断，请打开 Issue 查看完整评论）"
@@ -130,12 +131,16 @@ func (m *TaskSilentExitMonitor) claimSlot(workspaceID, slot string) bool {
 
 func (m *TaskSilentExitMonitor) sweepWorkspace(ctx context.Context, workspaceID pgtype.UUID, schedule parsedTaskSilentExitSchedule, now time.Time) {
 	completedBefore := now.Add(-taskSilentExitGracePeriod)
-	if !schedule.enabledAt.Before(completedBefore) {
+	completedAfter := now.Add(-taskSilentExitLookback)
+	if schedule.enabledAt.After(completedAfter) {
+		completedAfter = schedule.enabledAt
+	}
+	if !completedAfter.Before(completedBefore) {
 		return
 	}
 	candidates, err := m.queries.ListSilentExitCandidates(ctx, db.ListSilentExitCandidatesParams{
 		WorkspaceID:     workspaceID,
-		CompletedAfter:  pgtype.Timestamptz{Time: schedule.enabledAt, Valid: true},
+		CompletedAfter:  pgtype.Timestamptz{Time: completedAfter, Valid: true},
 		CompletedBefore: pgtype.Timestamptz{Time: completedBefore, Valid: true},
 		CandidateLimit:  taskSilentExitBatchSize,
 	})
@@ -145,7 +150,20 @@ func (m *TaskSilentExitMonitor) sweepWorkspace(ctx context.Context, workspaceID 
 		return
 	}
 	for _, candidate := range candidates {
-		m.notifyCandidate(ctx, candidate, schedule.location)
+		// Recheck this issue immediately before sending: a handoff or human-wait
+		// notification may have arrived since the workspace scan.
+		current, err := m.queries.ListSilentExitCandidates(ctx, db.ListSilentExitCandidatesParams{
+			WorkspaceID: workspaceID, IssueID: candidate.IssueID,
+			CompletedAfter:  pgtype.Timestamptz{Time: completedAfter, Valid: true},
+			CompletedBefore: pgtype.Timestamptz{Time: completedBefore, Valid: true}, CandidateLimit: 1,
+		})
+		if err != nil {
+			slog.Warn("task silent-exit monitor: recheck failed", "issue_id", util.UUIDToString(candidate.IssueID), "error", err)
+			continue
+		}
+		if len(current) != 0 {
+			m.notifyCandidate(ctx, current[0], schedule.location)
+		}
 	}
 }
 
@@ -164,7 +182,7 @@ func (m *TaskSilentExitMonitor) notifyCandidate(ctx context.Context, candidate d
 	if location != nil {
 		completedAt = completedAt.In(location)
 	}
-	progress := quoteMarkdown(silentExitProgress(candidate.LastProgress))
+	progress := quoteMarkdown(silentExitProgress(util.InertMentions(candidate.LastProgress)))
 	if note := silentExitProgressTiming(candidate.LastProgressAt, completedAt, location); note != "" {
 		progress += "\n\n" + note
 	}
@@ -189,14 +207,15 @@ func (m *TaskSilentExitMonitor) notifyCandidate(ctx context.Context, candidate d
 		fmt.Sprintf("请直接引用本消息回复。回复将写回上述 Issue 的原评论线程，并交给 %s 继续处理。", candidate.AgentName),
 	}, "\n")
 	_, err := m.delivery.Push(ctx, lark.ProactivePushParams{
-		WorkspaceID:     candidate.WorkspaceID,
-		AgentID:         candidate.AgentID,
-		IssueID:         candidate.IssueID,
-		SourceTaskID:    candidate.TaskID,
-		ParentCommentID: candidate.ParentCommentID,
-		Content:         content,
-		IdempotencyKey:  "task-watchdog:silent-exit:" + taskID,
-		ReplyPolicy:     "issue_route",
+		SystemNotification: true,
+		WorkspaceID:        candidate.WorkspaceID,
+		AgentID:            candidate.AgentID,
+		IssueID:            candidate.IssueID,
+		SourceTaskID:       candidate.TaskID,
+		ParentCommentID:    candidate.ParentCommentID,
+		Content:            content,
+		IdempotencyKey:     "task-watchdog:silent-exit:" + taskID,
+		ReplyPolicy:        "issue_route",
 	})
 	if err != nil {
 		slog.Warn("task silent-exit monitor: Feishu alert failed",
