@@ -349,32 +349,6 @@ func releaseIssueTopicClaim(log *slog.Logger, q issueThreadQueries, ctx context.
 	}
 }
 
-// existingIssueTopicRoot reads the topic root an issue already has in one
-// chat.
-//
-// The topic root is the bot's own entry message, so the id it returns is what
-// a later reply hangs under. A missing row means the issue has no topic in
-// that chat yet, and the caller keeps its own delivery path.
-func existingIssueTopicRoot(ctx context.Context, q issueThreadQueries, workspaceID, installationID, issueID pgtype.UUID, chatID string) (string, bool) {
-	if q == nil || chatID == "" || !issueID.Valid {
-		return "", false
-	}
-	row, err := q.GetIssueChatThread(ctx, db.GetIssueChatThreadParams{
-		WorkspaceID:    workspaceID,
-		InstallationID: installationID,
-		IssueID:        issueID,
-	})
-	if err != nil || row.RootMessageID == "" {
-		return "", false
-	}
-	// One issue has one topic. A reply into a different conversation cannot
-	// hang under it.
-	if row.ChatID != chatID {
-		return "", false
-	}
-	return row.RootMessageID, true
-}
-
 // issueTopicEntryText is the entry message that roots an issue's topic. It
 // names the issue so the main window entry is recognizable on its own.
 func issueTopicEntryText(identifier, title string) string {

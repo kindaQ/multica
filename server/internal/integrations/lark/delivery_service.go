@@ -343,8 +343,12 @@ func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Instal
 			"issue_id", p.IssueID, "chat_session_id", chatSessionID, "error", err)
 		return proactiveTopicTarget{}
 	}
-	if !issueTopicEligibleChat(binding.ChatType) {
-		slog.Warn("lark proactive push: conversation cannot hold a topic",
+	if binding.ChatType != string(ChatTypeP2P) {
+		// A push reaches the bot OWNER, so it stays in the owner's own direct
+		// chat. Opening a topic in a group would put the owner's message in
+		// front of the whole group, which is a different thing from what a push
+		// is for. Group topics are opened by the command and comment paths.
+		slog.Warn("lark proactive push: only a direct chat can hold the topic",
 			"issue_id", p.IssueID, "chat_type", binding.ChatType)
 		return proactiveTopicTarget{}
 	}
@@ -360,8 +364,52 @@ func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Instal
 		return proactiveTopicTarget{}
 	}
 	chatID := outboundChatID(binding)
-	root, ok := existingIssueTopicRoot(ctx, s.q, p.WorkspaceID, inst.ID, p.IssueID, string(chatID))
-	if !ok {
+
+	// The topic may not exist yet: the message that opened the issue can have
+	// been sent before the workspace opted in, or its own send may have failed.
+	// Claiming the topic here opens it — the bot posts the entry message that
+	// becomes the root, and the push hangs under it, so the issue's messages
+	// stay together from the first one on.
+	plan, planErr := resolveIssueTopic(ctx, s.q, issueThreadParams{
+		WorkspaceID:    p.WorkspaceID,
+		InstallationID: inst.ID,
+		IssueID:        p.IssueID,
+		ChatID:         string(chatID),
+		ChatType:       binding.ChatType,
+	})
+	if planErr != nil {
+		slog.Warn("lark proactive push: resolve issue topic failed",
+			"issue_id", p.IssueID, "error", planErr)
+		return proactiveTopicTarget{}
+	}
+	root := plan.root
+	if plan.buildRoot {
+		secret, secretErr := s.install.DecryptAppSecret(inst)
+		if secretErr != nil {
+			slog.Warn("lark proactive push: load installation secret failed",
+				"issue_id", p.IssueID, "error", secretErr)
+			return proactiveTopicTarget{}
+		}
+		creds := InstallationCredentials{AppID: inst.AppID, AppSecret: secret, Region: RegionOrDefault(inst.Region)}
+		if inst.TenantKey.Valid {
+			creds.TenantKey = inst.TenantKey.String
+		}
+		entryText := issueTopicEntryText(issueIdentifier(plan.workspace, plan.issue), plan.issue.Title)
+		entry, entryErr := openIssueTopic(ctx, slog.Default(), s.q, plan, entryText, func(ctx context.Context, text string) (string, error) {
+			return s.client.SendTextMessage(ctx, SendTextParams{
+				InstallationID: creds,
+				ChatID:         chatID,
+				Text:           text,
+			})
+		})
+		if entryErr != nil {
+			slog.Warn("lark proactive push: open issue topic failed",
+				"issue_id", p.IssueID, "error", entryErr)
+			return proactiveTopicTarget{}
+		}
+		root = entry.MessageID
+	}
+	if root == "" {
 		slog.Warn("lark proactive push: the issue has no topic in this conversation",
 			"issue_id", p.IssueID, "chat_id", string(chatID))
 		return proactiveTopicTarget{}

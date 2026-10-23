@@ -563,42 +563,6 @@ func TestIssueForTask(t *testing.T) {
 	})
 }
 
-// TestExistingIssueTopicRoot pins the lookup the proactive push path uses.
-func TestExistingIssueTopicRoot(t *testing.T) {
-	ctx := context.Background()
-	ws := someUUID(1)
-	inst := someUUID(2)
-	issueID := someUUID(3)
-
-	t.Run("the topic of this chat is found", func(t *testing.T) {
-		q := &stubIssueThreadQueries{winnerRoot: "om_root", winnerChatID: "oc_chat"}
-
-		root, ok := existingIssueTopicRoot(ctx, q, ws, inst, issueID, "oc_chat")
-		if !ok {
-			t.Fatal("the topic must be found")
-		}
-		if root != "om_root" {
-			t.Fatalf("root = %q, want om_root", root)
-		}
-	})
-
-	t.Run("a topic in another conversation is not joined", func(t *testing.T) {
-		q := &stubIssueThreadQueries{winnerRoot: "om_root", winnerChatID: "oc_other"}
-
-		if _, ok := existingIssueTopicRoot(ctx, q, ws, inst, issueID, "oc_chat"); ok {
-			t.Fatal("a push must not land in another conversation's topic")
-		}
-	})
-
-	t.Run("an issue without a topic has none", func(t *testing.T) {
-		q := &stubIssueThreadQueries{}
-
-		if _, ok := existingIssueTopicRoot(ctx, q, ws, inst, issueID, "oc_chat"); ok {
-			t.Fatal("an issue without a topic must report none")
-		}
-	})
-}
-
 // stubIssueLookup answers the origin lookup the push attribution needs.
 type stubIssueLookup struct {
 	issue *db.Issue
