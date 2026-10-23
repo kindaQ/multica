@@ -19,6 +19,7 @@ import (
 const (
 	taskSilentExitTickInterval  = time.Minute
 	taskSilentExitGracePeriod   = 90 * time.Second
+	taskSilentExitLookback      = 24 * time.Hour
 	taskSilentExitBatchSize     = 100
 	taskSilentExitProgressRunes = 1400
 	taskSilentExitTruncatedText = "\n……（内容已截断，请打开 Issue 查看完整评论）"
@@ -130,12 +131,16 @@ func (m *TaskSilentExitMonitor) claimSlot(workspaceID, slot string) bool {
 
 func (m *TaskSilentExitMonitor) sweepWorkspace(ctx context.Context, workspaceID pgtype.UUID, schedule parsedTaskSilentExitSchedule, now time.Time) {
 	completedBefore := now.Add(-taskSilentExitGracePeriod)
-	if !schedule.enabledAt.Before(completedBefore) {
+	completedAfter := now.Add(-taskSilentExitLookback)
+	if schedule.enabledAt.After(completedAfter) {
+		completedAfter = schedule.enabledAt
+	}
+	if !completedAfter.Before(completedBefore) {
 		return
 	}
 	candidates, err := m.queries.ListSilentExitCandidates(ctx, db.ListSilentExitCandidatesParams{
 		WorkspaceID:     workspaceID,
-		CompletedAfter:  pgtype.Timestamptz{Time: schedule.enabledAt, Valid: true},
+		CompletedAfter:  pgtype.Timestamptz{Time: completedAfter, Valid: true},
 		CompletedBefore: pgtype.Timestamptz{Time: completedBefore, Valid: true},
 		CandidateLimit:  taskSilentExitBatchSize,
 	})
@@ -149,7 +154,7 @@ func (m *TaskSilentExitMonitor) sweepWorkspace(ctx context.Context, workspaceID 
 		// notification may have arrived since the workspace scan.
 		current, err := m.queries.ListSilentExitCandidates(ctx, db.ListSilentExitCandidatesParams{
 			WorkspaceID: workspaceID, IssueID: candidate.IssueID,
-			CompletedAfter:  pgtype.Timestamptz{Time: schedule.enabledAt, Valid: true},
+			CompletedAfter:  pgtype.Timestamptz{Time: completedAfter, Valid: true},
 			CompletedBefore: pgtype.Timestamptz{Time: completedBefore, Valid: true}, CandidateLimit: 1,
 		})
 		if err != nil {

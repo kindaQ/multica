@@ -212,3 +212,26 @@ func TestSilentExitAlertContainsNoExecutableMentions(t *testing.T) {
 		t.Fatal("alert can dispatch a quoted mention")
 	}
 }
+
+func TestSilentExitScanUsesRecent24Hours(t *testing.T) {
+	now := time.Date(2026, 10, 23, 2, 0, 0, 0, time.UTC)
+	for _, enabledAgo := range []time.Duration{60 * 24 * time.Hour, 15 * time.Minute} {
+		t.Run(enabledAgo.String(), func(t *testing.T) {
+			q := &fakeTaskSilentExitQueries{candidates: []db.ListSilentExitCandidatesRow{{IssueID: silentExitTestUUID(1)}}}
+			m := &TaskSilentExitMonitor{queries: q, delivery: &fakeTaskSilentExitDelivery{}}
+			m.sweepWorkspace(context.Background(), silentExitTestUUID(2), parsedTaskSilentExitSchedule{enabledAt: now.Add(-enabledAgo)}, now)
+			wantAfter := now.Add(-24 * time.Hour)
+			if enabledAgo < 24*time.Hour {
+				wantAfter = now.Add(-enabledAgo)
+			}
+			if len(q.params) != 2 {
+				t.Fatalf("scans=%d, want initial scan and recheck", len(q.params))
+			}
+			for _, p := range q.params {
+				if !p.CompletedAfter.Time.Equal(wantAfter) || !p.CompletedBefore.Time.Equal(now.Add(-90*time.Second)) {
+					t.Fatalf("scan window [%s, %s], want [%s, %s]", p.CompletedAfter.Time, p.CompletedBefore.Time, wantAfter, now.Add(-90*time.Second))
+				}
+			}
+		})
+	}
+}
