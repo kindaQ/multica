@@ -161,7 +161,6 @@ type PatcherQueries interface {
 // its embedded generated queries.
 type deliveryQueries interface {
 	GetOrCreateChannelDelivery(context.Context, db.GetOrCreateChannelDeliveryParams) (db.GetOrCreateChannelDeliveryRow, error)
-	CommentHasDeliveryMessage(context.Context, pgtype.UUID) (bool, error)
 	ListChannelDeliveriesByTask(context.Context, pgtype.UUID) ([]db.ChannelDelivery, error)
 	CreateChannelDeliveryMessage(context.Context, db.CreateChannelDeliveryMessageParams) (db.ChannelDeliveryMessage, error)
 	MarkChannelDeliveryMessageSent(context.Context, db.MarkChannelDeliveryMessageSentParams) (int64, error)
@@ -587,23 +586,8 @@ func (p *Patcher) processIssueComment(ctx context.Context, e events.Event) error
 		return nil
 	}
 	comment, ok := commentDeliveryPayload(e.Payload)
-	if !ok {
-		slog.Warn("lark: comment event carries no comment", "task_id", comment.taskID)
+	if !ok || comment.authorType != "agent" || comment.commentType != "comment" || !comment.taskID.Valid {
 		return nil
-	}
-	if comment.authorType != "agent" || comment.commentType != "comment" || !comment.taskID.Valid {
-		return nil
-	}
-	// A proactive push persists the pushed content as the task's issue comment
-	// and sends that content to the channel itself. The comment event that
-	// follows would have the receipt send it a second time.
-	if dq, ok := p.queries.(deliveryQueries); ok {
-		delivered, err := dq.CommentHasDeliveryMessage(ctx, comment.id)
-		if err != nil {
-			slog.Warn("lark: check comment delivery failed", "comment_id", comment.id.String, "error", err)
-		} else if delivered {
-			return nil
-		}
 	}
 	if p.typingIndicator != nil {
 		p.typingIndicator.Clear(ctx, comment.taskID)
@@ -690,19 +674,11 @@ type deliveryComment struct {
 func commentDeliveryPayload(payload any) (deliveryComment, bool) {
 	root, ok := payload.(map[string]any)
 	if !ok {
-		converted, err := payloadToMap(payload)
-		if err != nil {
-			return deliveryComment{}, false
-		}
-		root = converted
+		return deliveryComment{}, false
 	}
 	comment, ok := root["comment"].(map[string]any)
 	if !ok {
-		converted, err := payloadToMap(root["comment"])
-		if err != nil {
-			return deliveryComment{}, false
-		}
-		comment = converted
+		return deliveryComment{}, false
 	}
 	var out deliveryComment
 	_ = out.id.Scan(stringValue(comment["id"]))
@@ -712,28 +688,6 @@ func commentDeliveryPayload(payload any) (deliveryComment, bool) {
 	out.commentType = stringValue(comment["type"])
 	out.content = stringValue(comment["content"])
 	return out, out.id.Valid && out.content != ""
-}
-
-// payloadToMap renders a payload in its JSON shape.
-//
-// The comment event is published in-process, so the payload arrives as the
-// publisher put it there: the API handlers hand over a CommentResponse
-// struct, while the channel-side publishers hand over a map. Both describe
-// the same comment, and the receipt path has to read either — asserting the
-// struct as a map fails, and the comment would then never reach the channel.
-func payloadToMap(payload any) (map[string]any, error) {
-	if payload == nil {
-		return nil, errors.New("nil payload")
-	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]any{}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 func stringValue(v any) string {

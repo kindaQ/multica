@@ -407,30 +407,6 @@ func (q *Queries) ClearChannelChatSessionPendingFreshForRevision(ctx context.Con
 	return err
 }
 
-const commentHasDeliveryMessage = `-- name: CommentHasDeliveryMessage :one
-SELECT EXISTS (
-    SELECT 1
-    FROM channel_delivery_message m
-    WHERE m.source_comment_id = $1
-) AS has_delivery
-`
-
-// Whether a comment was already handed to a channel delivery.
-//
-// A proactive push persists the pushed content as the task's issue comment
-// AND sends that content to the channel itself. The comment event that
-// follows would otherwise have the comment receipt send it a second time,
-// so the receipt path checks this before sending.
-//
-// The row exists from before the message goes out, so this answers "was this
-// comment handed to a delivery" without waiting for the send to complete.
-func (q *Queries) CommentHasDeliveryMessage(ctx context.Context, sourceCommentID pgtype.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, commentHasDeliveryMessage, sourceCommentID)
-	var has_delivery bool
-	err := row.Scan(&has_delivery)
-	return has_delivery, err
-}
-
 const consumeChannelBindingToken = `-- name: ConsumeChannelBindingToken :one
 UPDATE channel_binding_token
 SET consumed_at = now()
