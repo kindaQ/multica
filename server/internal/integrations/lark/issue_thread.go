@@ -112,10 +112,24 @@ type issueThreadParams struct {
 	// workspace each talk to the bot in their own direct chat, and a reply in
 	// member B's chat must never file under member A's topic.
 	ChatID string
-	// ChatType scopes the feature to direct chats. An empty value means the
-	// caller could not determine the conversation type, which reads as "not
-	// eligible" so an unknown chat never starts collecting its own topics.
+	// ChatType scopes the feature to the conversations that can hold a topic.
+	// An empty value means the caller could not determine the conversation
+	// type, which reads as "not eligible" so an unknown chat never starts
+	// collecting its own topics.
 	ChatType string
+}
+
+// issueTopicEligibleChat reports whether a conversation can hold an issue
+// topic.
+//
+// Direct chats and groups both can: Lark creates the topic when a message is
+// replied to with reply_in_thread, and both carry the conversation id the
+// topic belongs to. A group already has topics of its own (users open them and
+// the router follows them per thread root), but an ISSUE topic is a separate
+// thing: it is the thread that collects everything said about one issue, and
+// the router's per-thread sessions live inside it rather than beside it.
+func issueTopicEligibleChat(chatType string) bool {
+	return chatType == string(ChatTypeP2P) || chatType == string(ChatTypeGroup)
 }
 
 // issueTopicPlan describes where one outbound reply belongs.
@@ -149,7 +163,7 @@ type issueTopicSender func(ctx context.Context, text string) (string, error)
 // statement — a data-modifying CTE would still be looking at the snapshot taken
 // before the winner committed.
 func resolveIssueTopic(ctx context.Context, q issueThreadQueries, p issueThreadParams) (issueTopicPlan, error) {
-	if q == nil || p.ChatType != string(ChatTypeP2P) {
+	if q == nil || !issueTopicEligibleChat(p.ChatType) {
 		return issueTopicPlan{}, nil
 	}
 	if !p.IssueID.Valid || p.ChatID == "" {
@@ -194,6 +208,16 @@ func resolveIssueTopic(ctx context.Context, q issueThreadQueries, p issueThreadP
 		if err != nil {
 			return issueTopicPlan{}, err
 		}
+	}
+	if row.RootMessageID == "" {
+		return issueTopicPlan{}, nil
+	}
+	// One issue has one topic, and it lives in the conversation that opened
+	// it. This reply is going somewhere else, so it cannot hang under that
+	// topic — and opening a second topic for the same issue would scatter its
+	// messages across conversations. It replies flat.
+	if row.ChatID != p.ChatID {
+		return issueTopicPlan{}, nil
 	}
 	return issueTopicPlan{root: row.RootMessageID, params: p}, nil
 }
@@ -259,11 +283,36 @@ func releaseIssueTopicClaim(log *slog.Logger, q issueThreadQueries, ctx context.
 		WorkspaceID:    p.WorkspaceID,
 		InstallationID: p.InstallationID,
 		IssueID:        p.IssueID,
-		ChatID:         p.ChatID,
 	}); err != nil {
 		log.Warn("lark: release issue topic claim failed",
 			"issue_id", p.IssueID, "error", err)
 	}
+}
+
+// existingIssueTopicRoot reads the topic root an issue already has in one
+// chat.
+//
+// The topic root is the bot's own entry message, so the id it returns is what
+// a later reply hangs under. A missing row means the issue has no topic in
+// that chat yet, and the caller keeps its own delivery path.
+func existingIssueTopicRoot(ctx context.Context, q issueThreadQueries, workspaceID, installationID, issueID pgtype.UUID, chatID string) (string, bool) {
+	if q == nil || chatID == "" || !issueID.Valid {
+		return "", false
+	}
+	row, err := q.GetIssueChatThread(ctx, db.GetIssueChatThreadParams{
+		WorkspaceID:    workspaceID,
+		InstallationID: installationID,
+		IssueID:        issueID,
+	})
+	if err != nil || row.RootMessageID == "" {
+		return "", false
+	}
+	// One issue has one topic. A reply into a different conversation cannot
+	// hang under it.
+	if row.ChatID != chatID {
+		return "", false
+	}
+	return row.RootMessageID, true
 }
 
 // issueTopicEntryText is the entry message that roots an issue's topic. It
@@ -281,13 +330,14 @@ func issueTopicEntryText(identifier, title string) string {
 	}
 }
 
-// issueThreadKey builds the four-column identity of one anchor row.
+// issueThreadKey builds the identity of one topic row: an issue has one
+// topic, and the chat that opened it is a property of the row rather than
+// part of its key.
 func issueThreadKey(p issueThreadParams) db.GetIssueChatThreadParams {
 	return db.GetIssueChatThreadParams{
 		WorkspaceID:    p.WorkspaceID,
 		InstallationID: p.InstallationID,
 		IssueID:        p.IssueID,
-		ChatID:         p.ChatID,
 	}
 }
 
@@ -471,7 +521,6 @@ func dropIssueTopicAnchor(log *slog.Logger, q issueThreadQueries, ctx context.Co
 			WorkspaceID:    p.WorkspaceID,
 			InstallationID: p.InstallationID,
 			IssueID:        p.IssueID,
-			ChatID:         p.ChatID,
 		}); err != nil {
 			log.Warn("lark: drop stale issue topic anchor failed",
 				"issue_id", p.IssueID, "anchor", target.MessageID, "error", err)

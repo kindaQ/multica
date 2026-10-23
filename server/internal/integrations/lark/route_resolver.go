@@ -132,9 +132,13 @@ type issueTopicLookup interface {
 // the topic. The platform reports it as root_id, and as parent_id for the
 // direct reply form of the same message.
 func issueForTopic(ctx context.Context, q issueTopicLookup, workspaceID, installationID pgtype.UUID, msg channel.InboundMessage) (pgtype.UUID, bool) {
-	// Direct chats only: a group topic is the group's own construct, and the
-	// bot never opens issue topics there.
-	if q == nil || msg.Source.ChatType != channel.ChatTypeP2P {
+	if q == nil {
+		return pgtype.UUID{}, false
+	}
+	// A message inside a topic carries the platform's topic id. A plain
+	// message that merely quotes the topic root is not inside the topic, so
+	// in a group only a message that really sits in a topic is attributed.
+	if msg.Source.ChatType == channel.ChatTypeGroup && msg.Source.ThreadID == "" {
 		return pgtype.UUID{}, false
 	}
 	candidates := []string{}

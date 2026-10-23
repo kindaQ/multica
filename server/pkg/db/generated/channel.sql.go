@@ -1354,26 +1354,20 @@ func (q *Queries) DeleteExpiredChannelRouteContexts(ctx context.Context, consume
 const deleteIssueChatThread = `-- name: DeleteIssueChatThread :exec
 DELETE FROM issue_chat_thread
 WHERE workspace_id = $1 AND installation_id = $2
-  AND issue_id = $3 AND chat_id = $4
+  AND issue_id = $3
 `
 
 type DeleteIssueChatThreadParams struct {
 	WorkspaceID    pgtype.UUID `json:"workspace_id"`
 	InstallationID pgtype.UUID `json:"installation_id"`
 	IssueID        pgtype.UUID `json:"issue_id"`
-	ChatID         string      `json:"chat_id"`
 }
 
 // Drops a topic anchor that Feishu can no longer accept (deleted topic). The
 // next reply for that issue re-claims a fresh anchor instead of degrading to
 // the main window forever.
 func (q *Queries) DeleteIssueChatThread(ctx context.Context, arg DeleteIssueChatThreadParams) error {
-	_, err := q.db.Exec(ctx, deleteIssueChatThread,
-		arg.WorkspaceID,
-		arg.InstallationID,
-		arg.IssueID,
-		arg.ChatID,
-	)
+	_, err := q.db.Exec(ctx, deleteIssueChatThread, arg.WorkspaceID, arg.InstallationID, arg.IssueID)
 	return err
 }
 
@@ -2077,25 +2071,24 @@ func (q *Queries) GetChannelUserBindingForMulticaUser(ctx context.Context, arg G
 const getIssueChatThread = `-- name: GetIssueChatThread :one
 SELECT id, workspace_id, installation_id, issue_id, chat_id, root_message_id, created_at, updated_at FROM issue_chat_thread
 WHERE workspace_id = $1 AND installation_id = $2
-  AND issue_id = $3 AND chat_id = $4
+  AND issue_id = $3
 `
 
 type GetIssueChatThreadParams struct {
 	WorkspaceID    pgtype.UUID `json:"workspace_id"`
 	InstallationID pgtype.UUID `json:"installation_id"`
 	IssueID        pgtype.UUID `json:"issue_id"`
-	ChatID         string      `json:"chat_id"`
 }
 
 // Reads the anchor a concurrent winner installed. Runs as its own statement so it
 // observes the committed row.
+//
+// The lookup is keyed on the issue alone: one issue has ONE topic, wherever it
+// was opened. The chat that opened it is recorded on the row, and the caller
+// compares it with the chat it is replying into — a reply into a different
+// conversation cannot hang under this topic.
 func (q *Queries) GetIssueChatThread(ctx context.Context, arg GetIssueChatThreadParams) (IssueChatThread, error) {
-	row := q.db.QueryRow(ctx, getIssueChatThread,
-		arg.WorkspaceID,
-		arg.InstallationID,
-		arg.IssueID,
-		arg.ChatID,
-	)
+	row := q.db.QueryRow(ctx, getIssueChatThread, arg.WorkspaceID, arg.InstallationID, arg.IssueID)
 	var i IssueChatThread
 	err := row.Scan(
 		&i.ID,
@@ -2330,11 +2323,11 @@ WITH inserted AS (
     INSERT INTO channel_delivery (
         workspace_id, installation_id, channel_type, kind, request_key,
         route_type, reply_policy, chat_session_id, issue_id, agent_id, source_user_id,
-        destination_channel_user_id
+        destination_channel_user_id, destination_chat_id, chat_type
     ) VALUES (
         $1, $2, $3, 'proactive_push', $4,
         $5, $6, $7, $8, $9, $10,
-        $11
+        $11, $12, $13
     )
     ON CONFLICT DO NOTHING
     RETURNING id, workspace_id, installation_id, channel_type, kind, request_key, route_type, reply_policy, task_id, chat_session_id, issue_id, agent_id, source_user_id, destination_channel_user_id, destination_chat_id, destination_thread_id, destination_message_id, status, lease_token, lease_expires_at, attempt_count, next_attempt_at, terminal_reason, last_error, created_at, updated_at, chat_type
@@ -2360,6 +2353,8 @@ type GetOrCreateProactiveDeliveryParams struct {
 	AgentID                  pgtype.UUID `json:"agent_id"`
 	SourceUserID             pgtype.UUID `json:"source_user_id"`
 	DestinationChannelUserID pgtype.Text `json:"destination_channel_user_id"`
+	DestinationChatID        pgtype.Text `json:"destination_chat_id"`
+	ChatType                 pgtype.Text `json:"chat_type"`
 }
 
 type GetOrCreateProactiveDeliveryRow struct {
@@ -2405,6 +2400,8 @@ func (q *Queries) GetOrCreateProactiveDelivery(ctx context.Context, arg GetOrCre
 		arg.AgentID,
 		arg.SourceUserID,
 		arg.DestinationChannelUserID,
+		arg.DestinationChatID,
+		arg.ChatType,
 	)
 	var i GetOrCreateProactiveDeliveryRow
 	err := row.Scan(
@@ -4001,12 +3998,17 @@ type TryClaimIssueChatThreadParams struct {
 	ChatID         string      `json:"chat_id"`
 }
 
-// Claims the topic for one (issue, chat) when nobody holds one yet.
+// Claims the topic for one issue when nobody holds one yet.
 //
 // The row is inserted with an EMPTY root_message_id: the topic root does not
 // exist yet, because the bot has not sent the entry message that becomes it.
 // The empty string is the "claimed, root pending" marker. The winner sends
 // that entry message and installs its id through UpdateIssueChatThreadRoot.
+//
+// chat_id records the conversation that opened the topic. An issue has ONE
+// topic, so a later claim from another conversation loses and reads this row
+// back — and that caller sees a chat_id of its own, learns the topic lives
+// elsewhere, and replies flat instead of opening a second topic.
 //
 // This MUST stay a standalone statement rather than a data-modifying CTE with a
 // UNION fallback: a data-modifying CTE shares the main query's snapshot, so a

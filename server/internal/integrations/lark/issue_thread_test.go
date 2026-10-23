@@ -26,6 +26,9 @@ type stubIssueThreadQueries struct {
 	// winnerRoot, when set, makes TryClaimIssueChatThread report a conflict and
 	// seeds the root that GetIssueChatThread reads back.
 	winnerRoot string
+	// winnerChatID is the conversation that holds the topic. It differs from
+	// the chat a reply is going into when the topic was opened elsewhere.
+	winnerChatID string
 	// pendingRoot, when set, makes GetIssueChatThread report a claimed topic
 	// whose root is not installed yet.
 	pendingRoot bool
@@ -107,11 +110,15 @@ func (s *stubIssueThreadQueries) GetIssueChatThread(_ context.Context, key db.Ge
 			root = "om_root_installed"
 		}
 	}
+	chatID := s.winnerChatID
+	if chatID == "" {
+		chatID = "oc_chat"
+	}
 	return db.IssueChatThread{
 		WorkspaceID:    key.WorkspaceID,
 		InstallationID: key.InstallationID,
 		IssueID:        key.IssueID,
-		ChatID:         key.ChatID,
+		ChatID:         chatID,
 		RootMessageID:  root,
 	}, nil
 }
@@ -222,8 +229,11 @@ func TestResolveIssueTopic(t *testing.T) {
 		ChatType:       string(ChatTypeP2P),
 	}
 
-	t.Run("a group chat never collects issue topics", func(t *testing.T) {
-		q := &stubIssueThreadQueries{settings: enabledSettings()}
+	t.Run("a group chat collects issue topics too", func(t *testing.T) {
+		q := &stubIssueThreadQueries{
+			settings: enabledSettings(),
+			issue:    db.Issue{ID: issueID, Number: 42, Title: "Fix login"},
+		}
 		params := base
 		params.ChatType = string(ChatTypeGroup)
 
@@ -231,8 +241,41 @@ func TestResolveIssueTopic(t *testing.T) {
 		if err != nil {
 			t.Fatalf("resolve: %v", err)
 		}
+		if !plan.buildRoot {
+			t.Fatal("a group chat must collect issue topics")
+		}
+	})
+
+	t.Run("an unknown conversation kind collects nothing", func(t *testing.T) {
+		q := &stubIssueThreadQueries{settings: enabledSettings()}
+		params := base
+		params.ChatType = ""
+
+		plan, err := resolveIssueTopic(ctx, q, params)
+		if err != nil {
+			t.Fatalf("resolve: %v", err)
+		}
 		if plan.buildRoot || plan.root != "" {
 			t.Fatalf("plan = %+v, want an empty plan", plan)
+		}
+	})
+
+	t.Run("a topic opened in another conversation is not reused", func(t *testing.T) {
+		q := &stubIssueThreadQueries{
+			settings:     enabledSettings(),
+			winnerRoot:   "om_root",
+			winnerChatID: "oc_other",
+		}
+
+		plan, err := resolveIssueTopic(ctx, q, base)
+		if err != nil {
+			t.Fatalf("resolve: %v", err)
+		}
+		if plan.root != "" {
+			t.Fatalf("root = %q, want empty — that topic lives in another conversation", plan.root)
+		}
+		if plan.buildRoot {
+			t.Fatal("a second topic for the same issue must not be opened")
 		}
 	})
 
@@ -458,8 +501,8 @@ func TestDropIssueTopicAnchor(t *testing.T) {
 	if len(q.deleteParams) != 1 {
 		t.Fatalf("deletes = %d, want 1", len(q.deleteParams))
 	}
-	if q.deleteParams[0].ChatID != "oc_chat" {
-		t.Fatalf("deleted chat = %q, want oc_chat", q.deleteParams[0].ChatID)
+	if q.deleteParams[0].IssueID != p.IssueID {
+		t.Fatalf("deleted issue = %v, want %v", q.deleteParams[0].IssueID, p.IssueID)
 	}
 
 	if got := dropIssueTopicAnchor(discardLogger(), q, context.Background(), ReplyTarget{}, p); got != nil {
@@ -516,6 +559,42 @@ func TestIssueForTask(t *testing.T) {
 		got := issueForTask(ctx, q, ws, task)
 		if got.Valid {
 			t.Fatalf("issue = %v, want an invalid uuid", got)
+		}
+	})
+}
+
+// TestExistingIssueTopicRoot pins the lookup the proactive push path uses.
+func TestExistingIssueTopicRoot(t *testing.T) {
+	ctx := context.Background()
+	ws := someUUID(1)
+	inst := someUUID(2)
+	issueID := someUUID(3)
+
+	t.Run("the topic of this chat is found", func(t *testing.T) {
+		q := &stubIssueThreadQueries{winnerRoot: "om_root", winnerChatID: "oc_chat"}
+
+		root, ok := existingIssueTopicRoot(ctx, q, ws, inst, issueID, "oc_chat")
+		if !ok {
+			t.Fatal("the topic must be found")
+		}
+		if root != "om_root" {
+			t.Fatalf("root = %q, want om_root", root)
+		}
+	})
+
+	t.Run("a topic in another conversation is not joined", func(t *testing.T) {
+		q := &stubIssueThreadQueries{winnerRoot: "om_root", winnerChatID: "oc_other"}
+
+		if _, ok := existingIssueTopicRoot(ctx, q, ws, inst, issueID, "oc_chat"); ok {
+			t.Fatal("a push must not land in another conversation's topic")
+		}
+	})
+
+	t.Run("an issue without a topic has none", func(t *testing.T) {
+		q := &stubIssueThreadQueries{}
+
+		if _, ok := existingIssueTopicRoot(ctx, q, ws, inst, issueID, "oc_chat"); ok {
+			t.Fatal("an issue without a topic must report none")
 		}
 	})
 }
@@ -648,6 +727,40 @@ func TestIssueForTopic(t *testing.T) {
 		}
 		if len(q.askedFor) != 0 {
 			t.Fatalf("lookups = %v, want none for a group chat", q.askedFor)
+		}
+	})
+
+	t.Run("a follow-up in a group topic resolves to its issue", func(t *testing.T) {
+		q := &stubTopicLookup{issueID: issueID}
+		msg := channel.InboundMessage{
+			Source: channel.Source{
+				ChatID: "oc_group", ChatType: channel.ChatTypeGroup,
+				ThreadID: "omt_topic",
+			},
+			ReplyTo: &channel.ReplyCtx{MessageID: "om_entry"},
+		}
+
+		got, ok := issueForTopic(ctx, q, ws, inst, msg)
+		if !ok {
+			t.Fatal("the follow-up must resolve to its issue")
+		}
+		if got != issueID {
+			t.Fatalf("issue = %v, want %v", got, issueID)
+		}
+	})
+
+	t.Run("a group message that merely quotes the topic root is not in it", func(t *testing.T) {
+		q := &stubTopicLookup{issueID: issueID}
+		msg := channel.InboundMessage{
+			Source:  channel.Source{ChatID: "oc_group", ChatType: channel.ChatTypeGroup},
+			ReplyTo: &channel.ReplyCtx{MessageID: "om_entry"},
+		}
+
+		if _, ok := issueForTopic(ctx, q, ws, inst, msg); ok {
+			t.Fatal("a plain group message must not be attributed to an issue topic")
+		}
+		if len(q.askedFor) != 0 {
+			t.Fatalf("lookups = %v, want none for a plain group message", q.askedFor)
 		}
 	})
 

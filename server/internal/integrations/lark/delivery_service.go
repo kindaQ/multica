@@ -172,6 +172,9 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 	if p.IssueID.Valid {
 		routeType = "issue"
 	}
+	// The push is part of the work that produced it, so it follows that work
+	// into the issue's topic when there is one.
+	target := s.resolveProactiveTopic(ctx, inst, p)
 	delivery, err := s.q.GetProactiveDeliveryByKey(ctx, db.GetProactiveDeliveryByKeyParams{
 		InstallationID: inst.ID, RequestKey: textOrNull(p.IdempotencyKey),
 	})
@@ -218,6 +221,8 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 			RequestKey: textOrNull(p.IdempotencyKey), RouteType: routeType, ReplyPolicy: p.ReplyPolicy,
 			ChatSessionID: chatSessionID, IssueID: p.IssueID, AgentID: p.AgentID, SourceUserID: inst.InstallerUserID,
 			DestinationChannelUserID: textOrNull(binding.ChannelUserID),
+			DestinationChatID:        textOrNull(string(target.chatID)),
+			ChatType:                 textOrNull(target.chatType),
 		})
 		if createErr != nil {
 			return ProactivePushResult{}, fmt.Errorf("create proactive delivery: %w", createErr)
@@ -255,11 +260,20 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 		if !ok {
 			return ProactivePushResult{}, errors.New("feishu client does not support rich-text posts")
 		}
-		messageID, err = sender.SendPostMessage(ctx, SendPostParams{InstallationID: creds, OpenID: OpenID(binding.ChannelUserID), PostJSON: string(outboundPost)})
+		messageID, err = sender.SendPostMessage(ctx, SendPostParams{
+			InstallationID: creds, OpenID: OpenID(binding.ChannelUserID),
+			ChatID: target.chatID, PostJSON: string(outboundPost), ReplyTarget: target.replyTarget(),
+		})
 	} else if containsMarkdown(outboundContent) {
-		messageID, err = s.client.SendMarkdownCard(ctx, SendMarkdownCardParams{InstallationID: creds, OpenID: OpenID(binding.ChannelUserID), Markdown: outboundContent})
+		messageID, err = s.client.SendMarkdownCard(ctx, SendMarkdownCardParams{
+			InstallationID: creds, OpenID: OpenID(binding.ChannelUserID),
+			ChatID: target.chatID, Markdown: outboundContent, ReplyTarget: target.replyTarget(),
+		})
 	} else {
-		messageID, err = s.client.SendTextMessage(ctx, SendTextParams{InstallationID: creds, OpenID: OpenID(binding.ChannelUserID), Text: outboundContent})
+		messageID, err = s.client.SendTextMessage(ctx, SendTextParams{
+			InstallationID: creds, OpenID: OpenID(binding.ChannelUserID),
+			ChatID: target.chatID, Text: outboundContent, ReplyTarget: target.replyTarget(),
+		})
 	}
 	if err != nil {
 		_, _ = s.q.MarkChannelDeliveryMessageFailed(ctx, db.MarkChannelDeliveryMessageFailedParams{ID: message.ID, LastError: textOrNull("send_failed")})
@@ -271,6 +285,64 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 	}
 	_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "sent", TerminalReason: textOrNull("sent")})
 	return ProactivePushResult{InstallationID: inst.ID, DeliveryID: delivery.ID, MessageID: messageID}, nil
+}
+
+// proactiveTopicTarget is where a proactive push lands.
+type proactiveTopicTarget struct {
+	// chatID is the conversation the push goes to. Empty means the push keeps
+	// its historical path: a flat message to the bot owner.
+	chatID ChatID
+	// root is the topic root the push hangs under. Empty means there is no
+	// topic to join.
+	root string
+	// chatType records the conversation kind on the delivery row.
+	chatType string
+}
+
+// replyTarget is the thread the push replies into, if any.
+func (t proactiveTopicTarget) replyTarget() ReplyTarget {
+	if t.root == "" {
+		return ReplyTarget{}
+	}
+	return ReplyTarget{MessageID: t.root, InThread: true}
+}
+
+// resolveProactiveTopic finds the issue topic a proactive push belongs in.
+//
+// A push is part of the work that produced it, so it follows that work into
+// the conversation it ran in: the task knows its chat session, and that
+// session's binding knows the Lark conversation and its kind. The topic is
+// recorded per issue, so the conversation selects it.
+//
+// The recipient stays the bot owner, and so does the conversation: the chat
+// must be the owner's own, because a push must never land in another
+// member's direct chat.
+func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Installation, p ProactivePushParams) proactiveTopicTarget {
+	if !p.IssueID.Valid || !p.SourceTaskID.Valid {
+		return proactiveTopicTarget{}
+	}
+	workspace, err := s.q.GetWorkspace(ctx, p.WorkspaceID)
+	if err != nil || !issueThreadEnabled(workspace) {
+		return proactiveTopicTarget{}
+	}
+	task, err := s.q.GetAgentTask(ctx, p.SourceTaskID)
+	if err != nil || !task.ChatSessionID.Valid {
+		return proactiveTopicTarget{}
+	}
+	binding, err := s.store.GetLarkChatSessionBindingBySession(ctx, task.ChatSessionID)
+	if err != nil || !issueTopicEligibleChat(binding.ChatType) {
+		return proactiveTopicTarget{}
+	}
+	session, err := s.q.GetChatSession(ctx, task.ChatSessionID)
+	if err != nil || session.CreatorID != inst.InstallerUserID {
+		return proactiveTopicTarget{}
+	}
+	chatID := outboundChatID(binding)
+	root, ok := existingIssueTopicRoot(ctx, s.q, p.WorkspaceID, inst.ID, p.IssueID, string(chatID))
+	if !ok {
+		return proactiveTopicTarget{}
+	}
+	return proactiveTopicTarget{chatID: chatID, root: root, chatType: binding.ChatType}
 }
 
 func flattenOutboundPost(raw json.RawMessage) (string, error) {
@@ -366,7 +438,7 @@ func proactiveDeliveryRow(row db.GetOrCreateProactiveDeliveryRow) db.ChannelDeli
 		ChatSessionID: row.ChatSessionID, IssueID: row.IssueID, AgentID: row.AgentID,
 		SourceUserID: row.SourceUserID, DestinationChannelUserID: row.DestinationChannelUserID,
 		DestinationChatID: row.DestinationChatID, DestinationThreadID: row.DestinationThreadID,
-		DestinationMessageID: row.DestinationMessageID, Status: row.Status,
+		DestinationMessageID: row.DestinationMessageID, ChatType: row.ChatType, Status: row.Status,
 		LeaseToken: row.LeaseToken, LeaseExpiresAt: row.LeaseExpiresAt,
 		AttemptCount: row.AttemptCount, NextAttemptAt: row.NextAttemptAt,
 		TerminalReason: row.TerminalReason, LastError: row.LastError,

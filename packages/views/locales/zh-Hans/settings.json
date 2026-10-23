@@ -677,7 +677,7 @@
     "claude_compaction_toast_failed": "保存 Claude Code 上下文压缩设置失败",
     "feishu_topic_section": "飞书",
     "feishu_issue_topic_label": "按 Issue 归组到话题",
-    "feishu_issue_topic_description": "在飞书私聊中，机器人会为每个 Issue 建一个话题，之后与这个 Issue 相关的回复都进该话题，主窗口只留一条话题入口。群聊不受影响。",
+    "feishu_issue_topic_description": "在飞书中，机器人会为每个 Issue 建一个话题，之后与这个 Issue 相关的回复都进该话题，会话里只留一条话题入口。私聊和群聊都适用。",
     "feishu_issue_topic_toast_saved": "飞书话题设置已保存",
     "feishu_issue_topic_toast_failed": "保存飞书话题设置失败",
     "monitor_section": "任务监控",
