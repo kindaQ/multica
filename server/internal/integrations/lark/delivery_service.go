@@ -319,7 +319,8 @@ func (t proactiveTopicTarget) replyTarget() ReplyTarget {
 // must be the owner's own, because a push must never land in another
 // member's direct chat.
 func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Installation, p ProactivePushParams) proactiveTopicTarget {
-	if !p.IssueID.Valid || !p.SourceTaskID.Valid {
+	if !p.IssueID.Valid {
+		slog.Warn("lark proactive push: the push names no issue", "task_id", p.SourceTaskID)
 		return proactiveTopicTarget{}
 	}
 	workspace, err := s.q.GetWorkspace(ctx, p.WorkspaceID)
@@ -370,10 +371,11 @@ func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Instal
 
 // chatSessionForPush finds the conversation a push belongs to.
 //
-// The push's own task may be an ISSUE task, and an issue task carries no chat
-// session: it was dispatched for an issue, not for a conversation. The
-// conversation is recorded on the ISSUE instead, and what its origin field
-// holds depends on how the issue came into being:
+// The push's own task is only a hint, and often not even that: an agent that
+// opened the issue from a plain chat ran under a CHAT task, which carries no
+// issue id, so the push arrives without a task that points at a conversation.
+// The conversation is therefore looked up on the ISSUE, where it is always
+// recorded:
 //
 //   - An issue opened by an agent run records the TASK that opened it, so the
 //     conversation is one lookup further away.
@@ -382,12 +384,14 @@ func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Instal
 // The reason string says which lookup failed, so a push that stays flat can be
 // traced from the logs.
 func (s *DeliveryService) chatSessionForPush(ctx context.Context, p ProactivePushParams) (pgtype.UUID, string) {
-	task, err := s.q.GetAgentTask(ctx, p.SourceTaskID)
-	if err != nil {
-		return pgtype.UUID{}, "task not found"
-	}
-	if task.ChatSessionID.Valid {
-		return task.ChatSessionID, ""
+	if p.SourceTaskID.Valid {
+		task, err := s.q.GetAgentTask(ctx, p.SourceTaskID)
+		if err != nil {
+			return pgtype.UUID{}, "task not found"
+		}
+		if task.ChatSessionID.Valid {
+			return task.ChatSessionID, ""
+		}
 	}
 	issue, err := s.q.GetIssue(ctx, p.IssueID)
 	if err != nil {

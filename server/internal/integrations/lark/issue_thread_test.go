@@ -599,6 +599,68 @@ func TestExistingIssueTopicRoot(t *testing.T) {
 	})
 }
 
+// stubIssueLookup answers the origin lookup the push attribution needs.
+type stubIssueLookup struct {
+	issue *db.Issue
+	asked *db.GetEarliestIssueByOriginParams
+}
+
+func (s *stubIssueLookup) GetEarliestIssueByOrigin(_ context.Context, arg db.GetEarliestIssueByOriginParams) (db.Issue, error) {
+	s.asked = &arg
+	if s.issue == nil {
+		return db.Issue{}, pgx.ErrNoRows
+	}
+	return *s.issue, nil
+}
+
+// TestIssueForPush pins the fallback that files a push under the issue its
+// task was about, even when the agent named no issue.
+func TestIssueForPush(t *testing.T) {
+	ctx := context.Background()
+	ws := someUUID(1)
+	taskID := someUUID(2)
+	issueID := someUUID(3)
+
+	t.Run("an issue task knows its issue", func(t *testing.T) {
+		q := &stubIssueLookup{}
+		task := db.AgentTaskQueue{ID: taskID, IssueID: issueID}
+
+		if got := IssueForPush(ctx, q, ws, task); got != issueID {
+			t.Fatalf("issue = %v, want %v", got, issueID)
+		}
+		if q.asked != nil {
+			t.Fatal("the origin lookup must not run when the task already names the issue")
+		}
+	})
+
+	t.Run("a chat task that opened an issue is found through its origin", func(t *testing.T) {
+		q := &stubIssueLookup{issue: &db.Issue{ID: issueID}}
+		task := db.AgentTaskQueue{ID: taskID}
+
+		if got := IssueForPush(ctx, q, ws, task); got != issueID {
+			t.Fatalf("issue = %v, want %v", got, issueID)
+		}
+		if q.asked == nil {
+			t.Fatal("the origin lookup must run for a task that names no issue")
+		}
+		if q.asked.OriginType.String != issueOriginTypeAgentCreate {
+			t.Fatalf("origin_type = %q, want %q", q.asked.OriginType.String, issueOriginTypeAgentCreate)
+		}
+		if q.asked.OriginID != taskID {
+			t.Fatalf("origin_id = %v, want the task id %v", q.asked.OriginID, taskID)
+		}
+	})
+
+	t.Run("a task that opened no issue yields nothing", func(t *testing.T) {
+		q := &stubIssueLookup{}
+		task := db.AgentTaskQueue{ID: taskID}
+
+		if got := IssueForPush(ctx, q, ws, task); got.Valid {
+			t.Fatalf("issue = %v, want an invalid uuid", got)
+		}
+	})
+}
+
 // TestIssueOriginConversation pins the two meanings of issue.origin_id: an
 // agent-opened issue records the task that opened it, a channel-opened issue
 // records the conversation it ran in.

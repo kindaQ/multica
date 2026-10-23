@@ -43,6 +43,44 @@ var nonAlphaLetters = regexp.MustCompile(`[^a-zA-Z]`)
 // apart wherever an issue's origin is followed back to a conversation.
 const issueOriginTypeAgentCreate = "agent_create"
 
+// IssueLookup is the query an issue attribution needs. The production
+// ChannelStore and the generated queries both satisfy it.
+type IssueLookup interface {
+	GetEarliestIssueByOrigin(ctx context.Context, arg db.GetEarliestIssueByOriginParams) (db.Issue, error)
+}
+
+// IssueForPush finds the issue a proactive push belongs to.
+//
+// The agent's push command takes the issue as an OPTIONAL argument, so an
+// agent that pushes about the issue it just worked on can leave it out. The
+// task it ran under still knows which issue that was: an issue task carries
+// the issue directly, and a chat task that opened an issue is recorded as
+// that issue's origin.
+//
+// Without this fallback the push has no issue to file under, and it lands in
+// the owner's main window — exactly where the issue's messages are supposed
+// NOT to go.
+func IssueForPush(ctx context.Context, q IssueLookup, workspaceID pgtype.UUID, task db.AgentTaskQueue) pgtype.UUID {
+	if q == nil {
+		return pgtype.UUID{}
+	}
+	if task.IssueID.Valid {
+		return task.IssueID
+	}
+	if !task.ID.Valid {
+		return pgtype.UUID{}
+	}
+	issue, err := q.GetEarliestIssueByOrigin(ctx, db.GetEarliestIssueByOriginParams{
+		WorkspaceID: workspaceID,
+		OriginType:  pgtype.Text{String: issueOriginTypeAgentCreate, Valid: true},
+		OriginID:    task.ID,
+	})
+	if err != nil {
+		return pgtype.UUID{}
+	}
+	return issue.ID
+}
+
 // issueOriginConversation returns the conversation an issue records, when its
 // origin IS a conversation.
 //
