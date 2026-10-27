@@ -245,7 +245,7 @@ func (r *LarkOutcomeReplier) sendControlText(ctx context.Context, inst Installat
 	if err != nil {
 		return err
 	}
-	return sendWithReplyFallback(r.log, "send control text", inboundReplyTarget(msg), func(t ReplyTarget) error {
+	return sendWithThreadFallback(r.log, "send control text", inboundReplyTarget(msg), func(t ReplyTarget) error {
 		_, err := r.client.SendTextMessage(ctx, SendTextParams{
 			InstallationID: creds,
 			ChatID:         msg.ChatID,
@@ -307,11 +307,29 @@ func (r *LarkOutcomeReplier) sendIssueOutcome(ctx context.Context, inst Installa
 		text = issueDuplicateText(res, r.appURL)
 	}
 	// Share the Patcher's classified fallback: a thread reply that
-	// fails because the topic cannot receive it (recalled trigger,
-	// topics disabled, aggregated message) falls back to a chat-level
+	// fails because the topic cannot receive it (message recalled, topic
+	// gone, topics disabled, aggregated message) falls back to a chat-level
 	// send so the product result is not lost; transport/5xx/rate-limit
 	// failures stay failures rather than leaking into the group chat.
-	return sendWithReplyFallback(r.log, "send issue outcome text", inboundReplyTarget(msg), func(t ReplyTarget) error {
+	//
+	// When the workspace opted into issue topics, this confirmation opens the
+	// issue's topic: it is the first thing the user sees for that issue, so the
+	// main window holds exactly one entry per issue and every later reply of
+	// that issue files itself underneath.
+	issueParams := issueThreadParams{
+		WorkspaceID:    inst.WorkspaceID,
+		InstallationID: inst.ID,
+		IssueID:        res.IssueID,
+		ChatID:         string(msg.ChatID),
+		ChatType:       string(msg.ChatType),
+	}
+	entryText := issueTopicEntryText(res.IssueIdentifier, res.IssueTitle)
+	issueTarget, dropAnchor := r.issueTopicTarget(ctx, issueParams, msg.ChatID, creds, entryText)
+	target := issueTarget
+	if target.MessageID == "" {
+		target = inboundReplyTarget(msg)
+	}
+	sendErr := sendWithThreadFallback(r.log, "send issue outcome text", target, func(t ReplyTarget) error {
 		_, err := r.client.SendTextMessage(ctx, SendTextParams{
 			InstallationID: creds,
 			ChatID:         msg.ChatID,
@@ -319,7 +337,8 @@ func (r *LarkOutcomeReplier) sendIssueOutcome(ctx context.Context, inst Installa
 			ReplyTarget:    t,
 		})
 		return err
-	})
+	}, dropAnchor)
+	return sendErr
 }
 
 // inboundReplyTarget mirrors threadReplyTarget (used by the event-driven
@@ -406,7 +425,7 @@ func (r *LarkOutcomeReplier) sendChatNotice(ctx context.Context, inst Installati
 	// Same classified fallback as sendIssueOutcome: only thread-reply
 	// failures that mean the topic cannot receive the message fall back
 	// to a chat-level send; ambiguous/transport failures stay failures.
-	return sendWithReplyFallback(r.log, "send notice card", inboundReplyTarget(msg), func(t ReplyTarget) error {
+	return sendWithThreadFallback(r.log, "send notice card", inboundReplyTarget(msg), func(t ReplyTarget) error {
 		_, err := r.client.SendInteractiveCard(ctx, SendCardParams{
 			InstallationID: creds,
 			ChatID:         msg.ChatID,

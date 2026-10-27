@@ -1695,12 +1695,12 @@ INSERT INTO channel_delivery (
     workspace_id, installation_id, channel_type, kind, request_key, route_type,
     reply_policy, task_id, chat_session_id, issue_id, agent_id,
     source_user_id, destination_channel_user_id, destination_chat_id,
-    destination_thread_id, destination_message_id
+    destination_thread_id, destination_message_id, chat_type
 ) VALUES (
     @workspace_id, @installation_id, @channel_type, @kind, @request_key, @route_type,
     @reply_policy, @task_id, @chat_session_id, @issue_id, @agent_id,
     @source_user_id, @destination_channel_user_id, @destination_chat_id,
-    @destination_thread_id, @destination_message_id
+    @destination_thread_id, @destination_message_id, sqlc.narg('chat_type')
 )
 RETURNING *;
 
@@ -1710,12 +1710,12 @@ WITH inserted AS (
         workspace_id, installation_id, channel_type, kind, request_key, route_type,
         reply_policy, task_id, chat_session_id, issue_id, agent_id,
         source_user_id, destination_channel_user_id, destination_chat_id,
-        destination_thread_id, destination_message_id
+        destination_thread_id, destination_message_id, chat_type
     ) VALUES (
         @workspace_id, @installation_id, @channel_type, @kind, @request_key, @route_type,
         @reply_policy, @task_id, @chat_session_id, @issue_id, @agent_id,
         @source_user_id, @destination_channel_user_id, @destination_chat_id,
-        @destination_thread_id, @destination_message_id
+        @destination_thread_id, @destination_message_id, sqlc.narg('chat_type')
     )
     ON CONFLICT DO NOTHING
     RETURNING *
@@ -1735,11 +1735,11 @@ WITH inserted AS (
     INSERT INTO channel_delivery (
         workspace_id, installation_id, channel_type, kind, request_key,
         route_type, reply_policy, chat_session_id, issue_id, agent_id, source_user_id,
-        destination_channel_user_id
+        destination_channel_user_id, destination_chat_id, chat_type
     ) VALUES (
         @workspace_id, @installation_id, @channel_type, 'proactive_push', @request_key,
         @route_type, @reply_policy, @chat_session_id, @issue_id, @agent_id, @source_user_id,
-        @destination_channel_user_id
+        @destination_channel_user_id, sqlc.narg('destination_chat_id'), sqlc.narg('chat_type')
     )
     ON CONFLICT DO NOTHING
     RETURNING *
@@ -1858,6 +1858,22 @@ SELECT EXISTS (
       AND m.status = 'sent'
 ) AS was_sent;
 
+-- name: CommentHasDeliveryMessage :one
+-- Whether a comment was already handed to a channel delivery.
+--
+-- A proactive push persists the pushed content as the task's issue comment
+-- AND sends that content to the channel itself. The comment event that
+-- follows would otherwise have the comment receipt send it a second time,
+-- so the receipt path checks this before sending.
+--
+-- The row exists from before the message goes out, so this answers "was this
+-- comment handed to a delivery" without waiting for the send to complete.
+SELECT EXISTS (
+    SELECT 1
+    FROM channel_delivery_message m
+    WHERE m.source_comment_id = @source_comment_id
+) AS has_delivery;
+
 -- name: DeleteChannelDeliveryDataByInstallation :exec
 WITH deleted_messages AS (
     DELETE FROM channel_delivery_message
@@ -1882,6 +1898,11 @@ deleted_deliveries AS (
     DELETE FROM channel_delivery
     WHERE channel_delivery.issue_id = sqlc.arg('issue_id')
       AND channel_delivery.workspace_id = sqlc.arg('workspace_id')
+),
+deleted_issue_threads AS (
+    DELETE FROM issue_chat_thread
+    WHERE issue_chat_thread.issue_id = sqlc.arg('issue_id')
+      AND issue_chat_thread.workspace_id = sqlc.arg('workspace_id')
 )
 DELETE FROM channel_route_context
 WHERE channel_route_context.issue_id = sqlc.arg('issue_id')
@@ -1961,3 +1982,70 @@ ORDER BY ci.created_at ASC;
 -- name: GetChannelUserBindingForMulticaUser :one
 SELECT * FROM channel_user_binding
 WHERE installation_id = $1 AND multica_user_id = $2;
+
+-- name: TryClaimIssueChatThread :one
+-- Claims the topic for one issue when nobody holds one yet.
+--
+-- The row is inserted with an EMPTY root_message_id: the topic root does not
+-- exist yet, because the bot has not sent the entry message that becomes it.
+-- The empty string is the "claimed, root pending" marker. The winner sends
+-- that entry message and installs its id through UpdateIssueChatThreadRoot.
+--
+-- chat_id records the conversation that opened the topic. An issue has ONE
+-- topic, so a later claim from another conversation loses and reads this row
+-- back — and that caller sees a chat_id of its own, learns the topic lives
+-- elsewhere, and replies flat instead of opening a second topic.
+--
+-- This MUST stay a standalone statement rather than a data-modifying CTE with a
+-- UNION fallback: a data-modifying CTE shares the main query's snapshot, so a
+-- caller blocked by ON CONFLICT until a concurrent winner commits still reads an
+-- empty result and never sees the claim it lost the race to. Callers treat
+-- pgx.ErrNoRows as "someone else won" and re-read through
+-- GetIssueChatThread, which takes a fresh snapshot.
+INSERT INTO issue_chat_thread (workspace_id, installation_id, issue_id, chat_id, root_message_id)
+VALUES (@workspace_id, @installation_id, @issue_id, @chat_id, '')
+ON CONFLICT (workspace_id, installation_id, issue_id, chat_id) DO NOTHING
+RETURNING *;
+
+-- name: GetIssueChatThread :one
+-- Reads the anchor a concurrent winner installed. Runs as its own statement so it
+-- observes the committed row.
+--
+-- The lookup is keyed on the issue alone: one issue has ONE topic, wherever it
+-- was opened. The chat that opened it is recorded on the row, and the caller
+-- compares it with the chat it is replying into — a reply into a different
+-- conversation cannot hang under this topic.
+SELECT * FROM issue_chat_thread
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND issue_id = @issue_id;
+
+-- name: GetIssueChatThreadByRootMessage :one
+-- Finds the issue a topic belongs to, by the topic root message id.
+--
+-- The root is the bot's own entry message, so a follow-up the user writes
+-- inside that topic can be attributed to the same issue: the inbound message
+-- carries the topic's root id, and this lookup turns it back into the issue
+-- the topic was opened for.
+SELECT * FROM issue_chat_thread
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND root_message_id = @root_message_id;
+
+-- name: DeleteIssueChatThread :exec
+-- Drops a topic anchor that Feishu can no longer accept (deleted topic). The
+-- next reply for that issue re-claims a fresh anchor instead of degrading to
+-- the main window forever.
+DELETE FROM issue_chat_thread
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND issue_id = @issue_id;
+
+-- name: UpdateIssueChatThreadRoot :exec
+-- Installs the topic root once the bot's entry message exists.
+--
+-- The entry message is the topic root: the bot sends it as a top-level message
+-- and every later reply of that issue hangs under it. Guarded on the empty
+-- placeholder so a concurrent writer cannot overwrite an installed root.
+UPDATE issue_chat_thread
+SET root_message_id = @root_message_id, updated_at = now()
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND issue_id = @issue_id AND chat_id = @chat_id
+  AND root_message_id = '';

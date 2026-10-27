@@ -171,6 +171,29 @@ function claudeContextCompactionSettings(
   };
 }
 
+// FeishuIssueTopicSettings mirrors the workspace settings blob the Lark
+// outbound layer reads as "feishu_issue_thread". Defaults to off: without an
+// explicit opt-in the bot keeps replying the way it always has.
+interface FeishuIssueTopicSettings {
+  enabled: boolean;
+}
+
+const DEFAULT_FEISHU_ISSUE_TOPIC: FeishuIssueTopicSettings = {
+  enabled: false,
+};
+
+function feishuIssueTopicSettings(
+  workspace: Workspace | null | undefined,
+): FeishuIssueTopicSettings {
+  const raw = workspace?.settings?.feishu_issue_thread;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_FEISHU_ISSUE_TOPIC };
+  }
+  return {
+    enabled: (raw as Record<string, unknown>).enabled === true,
+  };
+}
+
 function workspaceDetailsEqual(
   left: WorkspaceDetailsDraft,
   right: WorkspaceDetailsDraft,
@@ -267,6 +290,10 @@ export function WorkspaceTab() {
     String(taskSilentExitMonitorSettings(workspace).interval_minutes),
   );
   const [monitorSaving, setMonitorSaving] = useState(false);
+  const [feishuIssueTopic, setFeishuIssueTopic] = useState<FeishuIssueTopicSettings>(
+    () => feishuIssueTopicSettings(workspace),
+  );
+  const [feishuIssueTopicSaving, setFeishuIssueTopicSaving] = useState(false);
   const [codexThresholdInput, setCodexThresholdInput] = useState(() =>
     String(codexContextCompactionSettings(workspace).threshold_tokens),
   );
@@ -309,6 +336,7 @@ export function WorkspaceTab() {
     setClaudeThresholdInput(
       String(claudeContextCompactionSettings(workspace).threshold_tokens),
     );
+    setFeishuIssueTopic(feishuIssueTopicSettings(workspace));
   }, [workspace]);
 
   // Letters + digits only, uppercase, capped at 10 chars. The backend
@@ -452,6 +480,36 @@ export function WorkspaceTab() {
       );
     } finally {
       setMonitorSaving(false);
+    }
+  };
+
+  const persistFeishuIssueTopic = async (enabled: boolean) => {
+    if (!workspace || !canManageWorkspace || feishuIssueTopicSaving) return;
+    const previous = feishuIssueTopic;
+    setFeishuIssueTopic({ enabled });
+    setFeishuIssueTopicSaving(true);
+    try {
+      const updated = await api.updateWorkspace(workspace.id, {
+        settings: {
+          ...workspace.settings,
+          feishu_issue_thread: { enabled },
+        },
+      });
+      qc.setQueryData(workspaceKeys.list(), (old: Workspace[] | undefined) =>
+        old?.map((ws) => (ws.id === updated.id ? updated : ws)),
+      );
+      toast.success(t(($) => $.workspace.feishu_issue_topic_toast_saved), {
+        id: "feishu-issue-topic-save",
+      });
+    } catch (error) {
+      setFeishuIssueTopic(previous);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(($) => $.workspace.feishu_issue_topic_toast_failed),
+      );
+    } finally {
+      setFeishuIssueTopicSaving(false);
     }
   };
 
@@ -797,6 +855,32 @@ export function WorkspaceTab() {
                 setClaudeThresholdInput(event.target.value)
               }
               onBlur={() => void persistClaudeThreshold()}
+            />
+          </SettingsRow>
+
+          {!canManageWorkspace && (
+            <div className="px-4 py-3 text-caption text-muted-foreground">
+              {t(($) => $.workspace.manage_hint)}
+            </div>
+          )}
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title={t(($) => $.workspace.feishu_topic_section)}>
+        <SettingsCard>
+          <SettingsRow
+            label={t(($) => $.workspace.feishu_issue_topic_label)}
+            description={t(
+              ($) => $.workspace.feishu_issue_topic_description,
+            )}
+          >
+            <Switch
+              checked={feishuIssueTopic.enabled}
+              disabled={!canManageWorkspace || feishuIssueTopicSaving}
+              aria-label={t(($) => $.workspace.feishu_issue_topic_label)}
+              onCheckedChange={(enabled) => {
+                void persistFeishuIssueTopic(enabled);
+              }}
             />
           </SettingsRow>
 

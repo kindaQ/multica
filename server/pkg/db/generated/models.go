@@ -358,14 +358,14 @@ type ChannelChatSessionBinding struct {
 	LastThreadID           pgtype.Text        `json:"last_thread_id"`
 	Config                 []byte             `json:"config"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
-	AgentID                pgtype.UUID        `json:"agent_id"`
-	PendingFresh           bool               `json:"pending_fresh"`
 	ContextRevision        int64              `json:"context_revision"`
 	RouteRevision          int64              `json:"route_revision"`
 	RetiredAt              pgtype.Timestamptz `json:"retired_at"`
 	HistoryStartMessageID  pgtype.Text        `json:"history_start_message_id"`
 	HistoryEndMessageID    pgtype.Text        `json:"history_end_message_id"`
 	HistoryBoundaryPending bool               `json:"history_boundary_pending"`
+	AgentID                pgtype.UUID        `json:"agent_id"`
+	PendingFresh           bool               `json:"pending_fresh"`
 }
 
 type ChannelDelivery struct {
@@ -395,6 +395,7 @@ type ChannelDelivery struct {
 	LastError                pgtype.Text        `json:"last_error"`
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+	ChatType                 pgtype.Text        `json:"chat_type"`
 }
 
 type ChannelDeliveryMessage struct {
@@ -920,6 +921,17 @@ type Issue struct {
 	LastActivityAt     pgtype.Timestamptz `json:"last_activity_at"`
 	TriageState        pgtype.Text        `json:"triage_state"`
 	DuplicateOfIssueID pgtype.UUID        `json:"duplicate_of_issue_id"`
+}
+
+type IssueChatThread struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	InstallationID pgtype.UUID        `json:"installation_id"`
+	IssueID        pgtype.UUID        `json:"issue_id"`
+	ChatID         string             `json:"chat_id"`
+	RootMessageID  string             `json:"root_message_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type IssueChildEvent struct {

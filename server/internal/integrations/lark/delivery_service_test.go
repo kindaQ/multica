@@ -36,6 +36,23 @@ func TestSelectSingleAccessibleInstallation(t *testing.T) {
 	})
 }
 
+func TestProactiveTopicTargetReplyTarget(t *testing.T) {
+	t.Run("a push without a topic stays flat", func(t *testing.T) {
+		target := proactiveTopicTarget{}
+		if got := target.replyTarget(); got.IsSet() {
+			t.Fatalf("reply target = %+v, want the zero target", got)
+		}
+	})
+
+	t.Run("a push into a topic hangs under the root", func(t *testing.T) {
+		target := proactiveTopicTarget{chatID: ChatID("oc_chat"), root: "om_root", chatType: string(ChatTypeP2P)}
+		got := target.replyTarget()
+		if got.MessageID != "om_root" || !got.InThread {
+			t.Fatalf("reply target = %+v, want an in-thread reply under the root", got)
+		}
+	})
+}
+
 func TestFlattenOutboundPost(t *testing.T) {
 	raw := json.RawMessage(`{"zh_cn":{"title":"阶段完成","content":[[{"tag":"text","text":"当前任务："},{"tag":"a","text":"PEN-4","href":"http://example.test/issues/4"}],[{"tag":"img","image_key":"img_1"}]]}}`)
 	got, err := flattenOutboundPost(raw)

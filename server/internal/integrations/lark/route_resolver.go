@@ -90,13 +90,76 @@ func (r *RouteResolver) ResolveRoute(ctx context.Context, inst engine.ResolvedIn
 		ChannelUserID:   msg.Source.SenderID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return result, nil
+		return r.applyTopicRoute(ctx, result, inst, msg)
 	}
 	if err != nil {
 		return result, fmt.Errorf("load pending route: %w", err)
 	}
 	result.ForceFresh = selected.ForceFreshSession
 	return r.applyRoute(ctx, result, selected.IssueID, selected.AgentID, selected.ID)
+}
+
+// applyTopicRoute attributes a follow-up written inside an issue's topic to
+// that issue.
+//
+// The topic exists only because the bot filed that issue's replies under it,
+// so a follow-up inside it belongs to the same issue. Without this the reply
+// would land in the main window and the topic would look abandoned.
+func (r *RouteResolver) applyTopicRoute(ctx context.Context, result engine.RouteResolution, inst engine.ResolvedInstallation, msg channel.InboundMessage) (engine.RouteResolution, error) {
+	issueID, ok := r.issueForTopic(ctx, inst, msg)
+	if !ok {
+		return result, nil
+	}
+	return r.applyRoute(ctx, result, issueID, pgtype.UUID{}, pgtype.UUID{})
+}
+
+// issueForTopic finds the issue a topic belongs to, from the root id the
+// platform reports on every message written inside that topic.
+func (r *RouteResolver) issueForTopic(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage) (pgtype.UUID, bool) {
+	return issueForTopic(ctx, r.q, inst.WorkspaceID, inst.ID, msg)
+}
+
+// issueTopicLookup is the one query the topic lookup needs. It is satisfied by
+// the production ChannelStore and by focused test fakes.
+type issueTopicLookup interface {
+	GetIssueChatThreadByRootMessage(ctx context.Context, arg db.GetIssueChatThreadByRootMessageParams) (db.IssueChatThread, error)
+}
+
+// issueForTopic finds the issue a topic belongs to, from the root id the
+// platform reports on every message written inside that topic.
+//
+// The topic root is the bot's own entry message, so its id is what identifies
+// the topic. The platform reports it as root_id, and as parent_id for the
+// direct reply form of the same message.
+func issueForTopic(ctx context.Context, q issueTopicLookup, workspaceID, installationID pgtype.UUID, msg channel.InboundMessage) (pgtype.UUID, bool) {
+	if q == nil {
+		return pgtype.UUID{}, false
+	}
+	// A message inside a topic carries the platform's topic id. A plain
+	// message that merely quotes the topic root is not inside the topic, so
+	// in a group only a message that really sits in a topic is attributed.
+	if msg.Source.ChatType == channel.ChatTypeGroup && msg.Source.ThreadID == "" {
+		return pgtype.UUID{}, false
+	}
+	candidates := []string{}
+	if msg.ReplyTo != nil {
+		candidates = append(candidates, msg.ReplyTo.RootID, msg.ReplyTo.MessageID)
+	}
+	for _, candidate := range candidates {
+		if candidate == "" {
+			continue
+		}
+		thread, err := q.GetIssueChatThreadByRootMessage(ctx, db.GetIssueChatThreadByRootMessageParams{
+			WorkspaceID:    workspaceID,
+			InstallationID: installationID,
+			RootMessageID:  candidate,
+		})
+		if err != nil {
+			continue
+		}
+		return thread.IssueID, true
+	}
+	return pgtype.UUID{}, false
 }
 
 func quotedDeliverySourceCommentID(messages []db.ChannelDeliveryMessage, channelMessageID string) pgtype.UUID {

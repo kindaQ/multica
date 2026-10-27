@@ -2953,7 +2953,7 @@ func (h *Handler) computeCommentAgentTriggers(ctx context.Context, issue db.Issu
 		opts.ThreadCommentID = parentComment.ID
 	}
 
-	if isNoteComment(content) {
+	if isNoteComment(content) || actorType == "system" || (actorType == "agent" && util.IsTaskWatchdogContent(content)) {
 		return nil, nil
 	}
 

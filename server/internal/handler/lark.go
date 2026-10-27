@@ -585,6 +585,7 @@ func (h *Handler) GetLarkInstallStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 type createLarkDeliveryRequest struct {
+	Event          string          `json:"event,omitempty"`
 	InstallationID string          `json:"installation_id"`
 	IssueID        string          `json:"issue_id,omitempty"`
 	ParentID       string          `json:"parent_id,omitempty"`
@@ -642,6 +643,14 @@ func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 	var sourceTaskID, parentCommentID pgtype.UUID
 	task, found := h.taskFromRequestHeader(r)
+	if !issueID.Valid && found {
+		// The push named no issue. The task it ran under still knows: an issue
+		// task carries the issue, and a chat task that opened an issue is
+		// recorded as that issue's origin. Without this the push is filed as a
+		// plain chat message and lands in the owner's main window instead of
+		// the issue's topic.
+		issueID = lark.IssueForPush(r.Context(), h.Queries, workspaceUUID, task)
+	}
 	if issueID.Valid && found {
 		sourceTaskID, parentCommentID = proactiveCommentLineage(task, issueID, agentID)
 	}
@@ -679,7 +688,7 @@ func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID: workspaceUUID, InstallationID: installationID, AgentID: agentID,
 		IssueID: issueID, SourceTaskID: sourceTaskID, ParentCommentID: parentCommentID,
 		Content: body.Content, Post: body.Post, IdempotencyKey: body.IdempotencyKey,
-		ReplyPolicy: body.ReplyPolicy,
+		ReplyPolicy: body.ReplyPolicy, Event: body.Event,
 	})
 	if err != nil {
 		slog.Warn("lark proactive delivery rejected", "workspace_id", workspaceID, "agent_id", actorID, "error", err)

@@ -13,9 +13,10 @@ import (
 )
 
 type fakeTaskSilentExitQueries struct {
-	workspaces []db.ListSilentExitMonitorWorkspacesRow
-	candidates []db.ListSilentExitCandidatesRow
-	params     []db.ListSilentExitCandidatesParams
+	workspaces        []db.ListSilentExitMonitorWorkspacesRow
+	candidates        []db.ListSilentExitCandidatesRow
+	params            []db.ListSilentExitCandidatesParams
+	resolvedOnRecheck bool
 }
 
 func (f *fakeTaskSilentExitQueries) ListSilentExitMonitorWorkspaces(context.Context) ([]db.ListSilentExitMonitorWorkspacesRow, error) {
@@ -24,6 +25,9 @@ func (f *fakeTaskSilentExitQueries) ListSilentExitMonitorWorkspaces(context.Cont
 
 func (f *fakeTaskSilentExitQueries) ListSilentExitCandidates(_ context.Context, params db.ListSilentExitCandidatesParams) ([]db.ListSilentExitCandidatesRow, error) {
 	f.params = append(f.params, params)
+	if params.IssueID.Valid && f.resolvedOnRecheck {
+		return nil, nil
+	}
 	return f.candidates, nil
 }
 
@@ -130,13 +134,16 @@ func TestTaskSilentExitMonitorSendsIssueRoutedAlertOncePerSlot(t *testing.T) {
 	monitor.sweep(context.Background())
 	monitor.sweep(context.Background())
 
-	if len(queries.params) != 1 {
-		t.Fatalf("candidate scans = %d, want 1", len(queries.params))
+	if len(queries.params) != 2 {
+		t.Fatalf("candidate scans = %d, want 2 including recheck", len(queries.params))
 	}
 	if len(delivery.pushes) != 1 {
 		t.Fatalf("pushes = %d, want 1", len(delivery.pushes))
 	}
 	push := delivery.pushes[0]
+	if !push.SystemNotification {
+		t.Fatal("watchdog must be a system notification")
+	}
 	if push.ReplyPolicy != "issue_route" || push.IssueID != issueID || push.AgentID != agentID {
 		t.Fatalf("unexpected route: %+v", push)
 	}
@@ -181,5 +188,50 @@ func TestSilentExitDetectionResultMatchesCandidateKind(t *testing.T) {
 	}
 	if got := silentExitDetectionResult("workflow_handoff"); !strings.Contains(got, "没有发现后续 Task") || !strings.Contains(got, "工作流可能停在了这里") {
 		t.Fatalf("workflow handoff result = %q", got)
+	}
+}
+
+func TestSilentExitRecheckDropsResolvedCandidate(t *testing.T) {
+	now := time.Now()
+	q := &fakeTaskSilentExitQueries{resolvedOnRecheck: true, candidates: []db.ListSilentExitCandidatesRow{{IssueID: silentExitTestUUID(1)}}}
+	d := &fakeTaskSilentExitDelivery{}
+	m := &TaskSilentExitMonitor{queries: q, delivery: d}
+	m.sweepWorkspace(context.Background(), silentExitTestUUID(2), parsedTaskSilentExitSchedule{enabledAt: now.Add(-time.Hour)}, now)
+	if len(q.params) != 2 || len(d.pushes) != 0 {
+		t.Fatalf("scans=%d pushes=%d", len(q.params), len(d.pushes))
+	}
+}
+
+func TestSilentExitAlertContainsNoExecutableMentions(t *testing.T) {
+	d := &fakeTaskSilentExitDelivery{}
+	m := &TaskSilentExitMonitor{delivery: d}
+	m.notifyCandidate(context.Background(), db.ListSilentExitCandidatesRow{
+		LastProgress: "done [@tester](mention://agent/00000000-0000-0000-0000-000000000001)",
+	}, time.UTC)
+	if strings.Contains(d.pushes[0].Content, "mention://") {
+		t.Fatal("alert can dispatch a quoted mention")
+	}
+}
+
+func TestSilentExitScanUsesRecent24Hours(t *testing.T) {
+	now := time.Date(2026, 10, 23, 2, 0, 0, 0, time.UTC)
+	for _, enabledAgo := range []time.Duration{60 * 24 * time.Hour, 15 * time.Minute} {
+		t.Run(enabledAgo.String(), func(t *testing.T) {
+			q := &fakeTaskSilentExitQueries{candidates: []db.ListSilentExitCandidatesRow{{IssueID: silentExitTestUUID(1)}}}
+			m := &TaskSilentExitMonitor{queries: q, delivery: &fakeTaskSilentExitDelivery{}}
+			m.sweepWorkspace(context.Background(), silentExitTestUUID(2), parsedTaskSilentExitSchedule{enabledAt: now.Add(-enabledAgo)}, now)
+			wantAfter := now.Add(-24 * time.Hour)
+			if enabledAgo < 24*time.Hour {
+				wantAfter = now.Add(-enabledAgo)
+			}
+			if len(q.params) != 2 {
+				t.Fatalf("scans=%d, want initial scan and recheck", len(q.params))
+			}
+			for _, p := range q.params {
+				if !p.CompletedAfter.Time.Equal(wantAfter) || !p.CompletedBefore.Time.Equal(now.Add(-90*time.Second)) {
+					t.Fatalf("scan window [%s, %s], want [%s, %s]", p.CompletedAfter.Time, p.CompletedBefore.Time, wantAfter, now.Add(-90*time.Second))
+				}
+			}
+		})
 	}
 }

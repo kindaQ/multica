@@ -243,6 +243,8 @@ type fakeIssueDeliveryQueries struct {
 	*fakePatcherQueries
 	deliveries    []db.ChannelDelivery
 	statusUpdates []db.SetChannelDeliveryStatusParams
+	// commentDelivered marks the comment as already carried by a delivery.
+	commentDelivered bool
 }
 
 func (f *fakeIssueDeliveryQueries) GetOrCreateChannelDelivery(context.Context, db.GetOrCreateChannelDeliveryParams) (db.GetOrCreateChannelDeliveryRow, error) {
@@ -251,6 +253,12 @@ func (f *fakeIssueDeliveryQueries) GetOrCreateChannelDelivery(context.Context, d
 
 func (f *fakeIssueDeliveryQueries) ListChannelDeliveriesByTask(context.Context, pgtype.UUID) ([]db.ChannelDelivery, error) {
 	return append([]db.ChannelDelivery(nil), f.deliveries...), nil
+}
+
+// CommentHasDeliveryMessage reports whether a channel delivery already
+// carried this comment, so the receipt path knows to skip it.
+func (f *fakeIssueDeliveryQueries) CommentHasDeliveryMessage(context.Context, pgtype.UUID) (bool, error) {
+	return f.commentDelivered, nil
 }
 
 func (f *fakeIssueDeliveryQueries) CreateChannelDeliveryMessage(context.Context, db.CreateChannelDeliveryMessageParams) (db.ChannelDeliveryMessage, error) {
@@ -274,6 +282,115 @@ func (f *fakeIssueDeliveryQueries) SetChannelDeliveryStatus(_ context.Context, a
 		}
 	}
 	return 1, nil
+}
+
+// commentStructPayload mirrors the shape a comment event carries when the
+// publisher hands over the API response struct instead of a plain map.
+type commentStructPayload struct {
+	ID           string  `json:"id"`
+	AuthorType   string  `json:"author_type"`
+	Content      string  `json:"content"`
+	Type         string  `json:"type"`
+	SourceTaskID *string `json:"source_task_id"`
+}
+
+// TestCommentDeliveryPayloadAcceptsStructPayload pins that a comment event
+// published in-process still reaches the receipt path.
+//
+// The event bus hands the payload over as the publisher put it there, and the
+// API publishers put a response STRUCT in there. Asserting that struct as a
+// map fails, and the comment then never reaches the channel.
+func TestCommentDeliveryPayloadAcceptsStructPayload(t *testing.T) {
+	taskID := "11111111-1111-4111-8111-111111111111"
+	commentID := "22222222-2222-4222-8222-222222222222"
+
+	comment, ok := commentDeliveryPayload(map[string]any{
+		"comment": commentStructPayload{
+			ID:           commentID,
+			AuthorType:   "agent",
+			Content:      "天气查完了",
+			Type:         "comment",
+			SourceTaskID: &taskID,
+		},
+	})
+	if !ok {
+		t.Fatal("a struct payload must reach the receipt path")
+	}
+	if got := uuidString(comment.id); got != commentID {
+		t.Fatalf("comment id = %q, want %q", got, commentID)
+	}
+	if got := uuidString(comment.taskID); got != taskID {
+		t.Fatalf("task id = %q, want %q", got, taskID)
+	}
+	if comment.authorType != "agent" || comment.commentType != "comment" {
+		t.Fatalf("comment = %+v, want an agent comment", comment)
+	}
+	if comment.content != "天气查完了" {
+		t.Fatalf("content = %q, want the comment body", comment.content)
+	}
+}
+
+// TestProcessIssueCommentSkipsAlreadyDeliveredComment pins that a comment a
+// proactive push already sent to the channel is not sent a second time.
+func TestProcessIssueCommentSkipsAlreadyDeliveredComment(t *testing.T) {
+	taskID := uuidFromString(t, "cc111111-1111-4111-8111-111111111111")
+	commentID := uuidFromString(t, "cc222222-2222-4222-8222-222222222222")
+	taskIDText := uuidString(taskID)
+
+	newPatcher := func(delivered bool) (*Patcher, *fakeIssueDeliveryQueries, *fakeAPIClient) {
+		base := &fakePatcherQueries{
+			installation: Installation{
+				ID:                 uuidFromString(t, "dd111111-1111-4111-8111-111111111111"),
+				AppID:              "cli_test_app",
+				AppSecretEncrypted: []byte("ciphertext"),
+				Status:             string(InstallationActive),
+			},
+		}
+		q := &fakeIssueDeliveryQueries{
+			fakePatcherQueries: base,
+			deliveries: []db.ChannelDelivery{{
+				ID:          uuidFromString(t, "cc333333-3333-4333-8333-333333333333"),
+				ChannelType: channelTypeFeishu, RouteType: "issue", Status: "pending",
+			}},
+			commentDelivered: delivered,
+		}
+		api := &fakeAPIClient{}
+		return NewPatcher(q, fakeCredentials{secret: "shh"}, api, PatcherConfig{Logger: newDiscardLogger()}), q, api
+	}
+	event := events.Event{
+		Type: protocol.EventCommentCreated, TaskID: uuidString(taskID),
+		Payload: map[string]any{
+			"comment": commentStructPayload{
+				ID:           uuidString(commentID),
+				AuthorType:   "agent",
+				Content:      "天气查完了",
+				Type:         "comment",
+				SourceTaskID: &taskIDText,
+			},
+		},
+	}
+
+	t.Run("a comment no delivery carried is sent", func(t *testing.T) {
+		p, _, api := newPatcher(false)
+		p.handleEvent(event)
+
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		if len(api.textSent)+len(api.mdCardSent) != 1 {
+			t.Fatalf("messages = %d, want the comment receipt", len(api.textSent)+len(api.mdCardSent))
+		}
+	})
+
+	t.Run("a comment a delivery already carried is not sent again", func(t *testing.T) {
+		p, _, api := newPatcher(true)
+		p.handleEvent(event)
+
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		if len(api.textSent)+len(api.mdCardSent) != 0 {
+			t.Fatalf("messages = %d, want no second copy of the comment", len(api.textSent)+len(api.mdCardSent))
+		}
+	})
 }
 
 func TestPatcherMirrorsNoReplyReactionToFeishuWithoutTerminalText(t *testing.T) {

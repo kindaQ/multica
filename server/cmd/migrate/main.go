@@ -376,6 +376,25 @@ var concurrentIndexCleanups = map[string]string{
 	"482_agent_task_queue_telemetry_started_index":              "idx_agent_task_queue_telemetry_started",
 	"484_issue_triage_state_index":                              "idx_issue_triage_state",
 	"537_issue_duplicate_of_index":                              "idx_issue_duplicate_of",
+	"602_issue_chat_thread_index":                               "idx_issue_chat_thread_issue",
+	"603_issue_chat_thread_root_message_index":                  "idx_issue_chat_thread_root_message",
+	"606_issue_chat_thread_single_topic_index":                  "idx_issue_chat_thread_single_issue",
+	"256_channel_installation_target_index":                     "channel_installation_target_uidx",
+	"257_channel_chat_session_agent_index":                      "channel_chat_session_binding_agent_uidx",
+	"258_channel_route_context_id_index":                        "channel_route_context_id_uidx",
+	"260_channel_route_context_pending_index":                   "channel_route_context_pending_uidx",
+	"261_channel_route_context_expiry_index":                    "channel_route_context_expiry_idx",
+	"262_channel_delivery_id_index":                             "channel_delivery_id_uidx",
+	"264_channel_delivery_dispatch_index":                       "channel_delivery_dispatch_idx",
+	"265_channel_delivery_task_index":                           "channel_delivery_task_idx",
+	"266_channel_delivery_message_id_index":                     "channel_delivery_message_id_uidx",
+	"268_channel_delivery_message_idempotency_index":            "channel_delivery_message_idempotency_uidx",
+	"269_channel_delivery_message_platform_index":               "channel_delivery_message_platform_uidx",
+	"270_channel_delivery_task_destination_index":               "channel_delivery_task_destination_uidx",
+	"273_instance_admin_email_index":                            "idx_instance_admin_email",
+	"274_instance_admin_user_index":                             "idx_instance_admin_user",
+	"275_task_message_tool_analytics_index":                     "idx_task_message_tool_analytics",
+	"437_task_live_input_pending":                               "idx_task_live_input_pending",
 }
 
 // concurrentDownIndexCleanups covers every migration whose down direction
@@ -402,7 +421,6 @@ var concurrentDownIndexCleanups = map[string]string{
 	"598_channel_chat_agent_uidx_drop":                      "channel_chat_session_binding_agent_uidx",
 	"450_drop_comment_delegated_failure_pending_index":      "idx_comment_delegated_failure_pending",
 	"453_drop_pending_issue_agent_unique":                   "idx_one_pending_task_per_issue_agent_v2",
-	"548_task_supplement_comment_task_index":                "task_supplement_comment_uidx",
 	"454_drop_comment_content_bigm_index":                   "idx_comment_content_bigm",
 	"455_drop_comment_content_trgm_index":                   "idx_comment_content_trgm",
 	"463_drop_issue_description_bigm_index":                 "idx_issue_description_bigm",
@@ -486,19 +504,15 @@ var upMigrationConditions = map[string]migrationCondition{
 	"469_issue_status_lifecycle_categories": skipMigration("superseded by 478 expansion and 491 convergence (MUL-7365)"),
 	// Current search no longer consumes an issue-description GIN. Fresh installs
 	// should not build the historical fallback only to retire it at migration 464.
-	"139_issue_description_trgm_index": skipMigration("issue description search indexes are retired by migration 464"),
 	// Current search no longer consumes a comment-content GIN. Fresh installs
 	// should not build the historical fallback only to retire it at migration 455.
-	"140_comment_content_trgm_index": skipMigration("comment content search indexes are retired by migration 455"),
 	// Existing pg_bigm deployments already have both indexes. Remove the
 	// fallback only after proving the preferred index has the exact usable shape;
 	// pg_bigm-less self-hosted databases keep trgm and record 371 as a no-op.
-	"371_comment_content_search_index_strategy": whenIndexUsable(commentContentBigramIndex),
 	// The properties prefilter index is an optimization, not a correctness
 	// requirement: build it where pg_bigm exists and record a no-op everywhere
 	// else, rather than failing the run (and with it backend startup) on every
 	// database without the extension.
-	"446_issue_properties_bigm_index": whenOperatorClassAvailable(pgBigmOperatorClass),
 }
 
 // Migrations 454 and 455 restore the mutually exclusive comment search index
@@ -506,11 +520,7 @@ var upMigrationConditions = map[string]migrationCondition{
 // index, while pg_bigm-less self-hosted deployments get the trigram fallback.
 // Migration 463 independently restores the optional issue-description bigram;
 // migration 464's portable trigram rollback is unconditional.
-var downMigrationConditions = map[string]migrationCondition{
-	"454_drop_comment_content_bigm_index":   whenOperatorClassAvailable(pgBigmOperatorClass),
-	"455_drop_comment_content_trgm_index":   whenOperatorClassUnavailable(pgBigmOperatorClass),
-	"463_drop_issue_description_bigm_index": whenOperatorClassAvailable(pgBigmOperatorClass),
-}
+var downMigrationConditions = map[string]migrationCondition{}
 
 func hooksForDirection(direction string) map[string]preMigrationHook {
 	switch direction {

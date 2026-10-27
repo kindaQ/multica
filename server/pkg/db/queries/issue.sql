@@ -769,3 +769,17 @@ FROM (
     WHERE workspace_id = $1
     LIMIT sqlc.arg('limit')::bigint
 ) bounded_issues;
+
+-- name: GetEarliestIssueByOrigin :one
+-- Finds the issue a task produced, deterministically.
+--
+-- A task that creates several issues leaves several rows with the same
+-- (origin_type, origin_id), and the plain GetIssueByOrigin has no ORDER BY, so
+-- which one comes back is up to Postgres. Topic threading needs the FIRST one
+-- — the issue the task opened with — and the same answer every time.
+SELECT * FROM issue
+WHERE workspace_id = @workspace_id
+  AND origin_type = @origin_type
+  AND origin_id = @origin_id
+ORDER BY created_at ASC, number ASC
+LIMIT 1;

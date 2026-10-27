@@ -476,6 +476,12 @@ deleted_channel_chat_bindings AS (
     WHERE installation_id IN (SELECT id FROM ws_channel_installations)
        OR chat_session_id IN (SELECT id FROM ws_sessions)
 ),
+deleted_issue_chat_threads AS (
+    DELETE FROM issue_chat_thread
+    WHERE workspace_id = $1
+       OR installation_id IN (SELECT id FROM ws_channel_installations)
+       OR issue_id IN (SELECT id FROM ws_issues)
+),
 deleted_dingtalk_group_routes AS (
     DELETE FROM dingtalk_group_route WHERE workspace_id = $1
 ),
