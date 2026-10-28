@@ -208,12 +208,6 @@ func TestStatusRuleIsFactJudgmentAtBothMoments(t *testing.T) {
 		"the board should show the issue being worked while you work, not only after",
 		// No assignee gate: the judgment applies to whoever is running.
 		"whoever the assignee is",
-		// Delivery lands in in_review and the ceiling keeps `done` human.
-		"`done` stays human",
-		// Assigned deliverables must not be misread as status-neutral
-		// research: stage barriers and parent notifications key off the
-		// delivery write.
-		"stage barriers and parent notifications depend on that signal",
 		// Invariant 1: conversation does not move the board. Ancillary is
 		// defined by OUTPUT (no part of the issue's own deliverable), not by
 		// activity words like "research" that also describe real work.
@@ -261,13 +255,13 @@ func TestStatusRuleIsFactJudgmentAtBothMoments(t *testing.T) {
 	// presence-pin cannot tell WHERE a sentence lives, and both field
 	// incidents came from correct sentences sitting in positions that do
 	// not fire. The two anchors must live INSIDE their numbered steps.
-	var step3, step5 string
+	var step3, step4 string
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "3. ") {
 			step3 = line
 		}
-		if strings.HasPrefix(line, "5. ") {
-			step5 = line
+		if strings.HasPrefix(line, "4. ") {
+			step4 = line
 		}
 	}
 	if !strings.Contains(step3, "set `in_progress` FIRST") {
@@ -276,8 +270,8 @@ func TestStatusRuleIsFactJudgmentAtBothMoments(t *testing.T) {
 	if !strings.Contains(step3, "never decides") {
 		t.Errorf("the never-decides guard must live inside step 3, the position that fires\n---\n%s", step3)
 	}
-	if !strings.Contains(step5, "confirm the status still matches") {
-		t.Errorf("the exit-side status check must be anchored inside step 5\n---\n%s", step5)
+	if !strings.Contains(step4, "confirm the status still matches") {
+		t.Errorf("the exit-side status check must be anchored inside step 4\n---\n%s", step4)
 	}
 
 	// The squad-leader bullet must not leak into the ordinary path.
@@ -476,11 +470,7 @@ func TestIssueWorkflowHonorsAgentIdentity(t *testing.T) {
 	}
 }
 
-// A squad leader's dispatch turn must not read as completion: the end-of-turn
-// fact is in_progress, and in_review waits for the re-trigger that confirms
-// the overall goal is met. Without this bullet the general rule's "delivered →
-// in_review" reading would let a leader close out the parent on the very turn
-// it hands work to members.
+// A dispatch turn leaves unfinished issue work in progress.
 func TestSquadLeaderIssueWorkflowKeepsParentInProgress(t *testing.T) {
 	t.Parallel()
 	const issueID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
@@ -492,7 +482,6 @@ func TestSquadLeaderIssueWorkflowKeepsParentInProgress(t *testing.T) {
 	for _, want := range []string{
 		"dispatching members is not delivery",
 		"a dispatch turn leaves the parent `in_progress`",
-		"where you confirm the overall goal is met",
 		// The shared no-write default still governs leader conversation turns.
 		"questions, discussion, and acknowledgements never touch status",
 	} {
@@ -533,9 +522,6 @@ func TestProtocolHeadingInInstructionsGetsNoLeaderBrief(t *testing.T) {
 		if strings.Contains(out, banned) {
 			t.Fatalf("ordinary-agent brief leaked leader-only content %q\n---\n%s", banned, out)
 		}
-	}
-	if !strings.Contains(out, "**Post your final results as a comment — this step is mandatory**") {
-		t.Fatalf("ordinary-agent brief lost the unconditional reply obligation\n---\n%s", out)
 	}
 }
 
@@ -603,47 +589,28 @@ func TestChatOutputDoesNotRequireIssueComment(t *testing.T) {
 	}
 }
 
-// The Output section for issue tasks must forbid mid-run progress
-// comments and require the single final result comment. Guards the
-// MUL-3605 regression where a review agent surfaced its progress
-// narration as the result instead of posting a conclusion. (The
-// pre-existing "Final results MUST be delivered … invisible without it"
-// and "state the outcome, not the process" lines already carry the
-// mandatory-comment and no-process-dump halves.) Chat / quick-create /
-// autopilot kinds keep their own delivery channels and must NOT inherit
-// this rule. Runs both the legacy and slim paths.
-func TestOutputForbidsMidRunProgressComments(t *testing.T) {
-	wantPhrases := []string{
-		"Post exactly ONE comment per run",
-		"Do NOT post progress updates",
-	}
-	issueCtxs := map[string]TaskContextForEnv{
-		"assignment": {IssueID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"},
-		"comment":    {IssueID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", TriggerCommentID: "tc-1"},
-	}
-
-	run := func(t *testing.T, label string) {
-		for name, ctx := range issueCtxs {
-			out := buildMetaSkillContent("claude", ctx)
-			for _, want := range wantPhrases {
-				if !strings.Contains(out, want) {
-					t.Errorf("%s/%s brief missing output rule %q\n---\n%s", label, name, want, out)
-				}
-			}
-		}
-		// Chat keeps its own delivery channel; it must not inherit the
-		// issue-task "post a final comment" rules.
-		chat := buildMetaSkillContent("claude", TaskContextForEnv{ChatSessionID: "chat-1"})
-		for _, banned := range wantPhrases {
-			if strings.Contains(chat, banned) {
-				t.Errorf("%s chat brief must not inherit issue output rule %q", label, banned)
+// Agent workflows own result delivery, notifications, and terminal-state decisions.
+func TestIssueWorkflowDoesNotForceDeliveryPolicy(t *testing.T) {
+	t.Parallel()
+	for _, ctx := range []TaskContextForEnv{
+		{IssueID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"},
+		{IssueID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", TriggerCommentID: "tc-1"},
+		{IssueID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", IsSquadLeader: true},
+	} {
+		out := buildMetaSkillContent("claude", ctx)
+		for _, banned := range []string{
+			"Post exactly ONE comment per run",
+			"Do NOT post progress updates",
+			"Final results MUST be delivered via",
+			"Post your final results as a comment",
+			"`done` stays human",
+			"completion notifications are platform-owned",
+		} {
+			if strings.Contains(out, banned) {
+				t.Errorf("issue brief overrides workflow delivery policy with %q", banned)
 			}
 		}
 	}
-
-	// The `runtime_brief_slim` flag was retired (MUL-4297); there is now a
-	// single brief.
-	run(t, "brief")
 }
 
 // The sub-issue creation rule must reach top-level parents that have no

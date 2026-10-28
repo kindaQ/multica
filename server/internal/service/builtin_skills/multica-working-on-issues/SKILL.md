@@ -16,6 +16,12 @@ For building mention links, load `multica-mentioning` instead — not this skill
 Every contract below is traced to source in
 `references/working-on-issues-source-map.md`.
 
+## Result delivery
+
+Use the configured agent workflow for result comments, progress notifications,
+role handoffs, and completion status. The runtime brief provides commands and
+status side effects without prescribing a single final-comment channel or count.
+
 ## Input received during a running task
 
 A user's leading `/steer` comment can reach the current Codex turn without
