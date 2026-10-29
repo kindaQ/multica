@@ -17,6 +17,7 @@ type fakeTaskSilentExitQueries struct {
 	candidates        []db.ListSilentExitCandidatesRow
 	params            []db.ListSilentExitCandidatesParams
 	resolvedOnRecheck bool
+	failed            []db.ListFailedWorkflowChecksRow
 }
 
 func (f *fakeTaskSilentExitQueries) ListSilentExitMonitorWorkspaces(context.Context) ([]db.ListSilentExitMonitorWorkspacesRow, error) {
@@ -29,6 +30,19 @@ func (f *fakeTaskSilentExitQueries) ListSilentExitCandidates(_ context.Context, 
 		return nil, nil
 	}
 	return f.candidates, nil
+}
+
+func (f *fakeTaskSilentExitQueries) ListFailedWorkflowChecks(context.Context, db.ListFailedWorkflowChecksParams) ([]db.ListFailedWorkflowChecksRow, error) {
+	return f.failed, nil
+}
+
+type fakeWorkflowChecks struct {
+	candidates []db.ListSilentExitCandidatesRow
+}
+
+func (f *fakeWorkflowChecks) EnqueueWorkflowCheck(_ context.Context, c db.ListSilentExitCandidatesRow) error {
+	f.candidates = append(f.candidates, c)
+	return nil
 }
 
 type fakeTaskSilentExitDelivery struct {
@@ -104,7 +118,7 @@ func TestTaskSilentExitScheduleWindows(t *testing.T) {
 	}
 }
 
-func TestTaskSilentExitMonitorSendsIssueRoutedAlertOncePerSlot(t *testing.T) {
+func TestTaskSilentExitMonitorChecksOriginalTaskWithoutAlert(t *testing.T) {
 	now := time.Date(2026, 8, 13, 2, 5, 0, 0, time.UTC) // 10:05 Asia/Shanghai
 	workspaceID, issueID, agentID, taskID, parentID := silentExitTestUUID(1), silentExitTestUUID(2), silentExitTestUUID(3), silentExitTestUUID(4), silentExitTestUUID(5)
 	queries := &fakeTaskSilentExitQueries{
@@ -119,7 +133,7 @@ func TestTaskSilentExitMonitorSendsIssueRoutedAlertOncePerSlot(t *testing.T) {
 			TaskID: taskID, WorkspaceID: workspaceID, IssueID: issueID, AgentID: agentID,
 			CompletedAt: pgtype.Timestamptz{Time: time.Date(2026, 8, 13, 1, 59, 0, 0, time.UTC), Valid: true},
 			IssueStatus: "blocked", IssueTitle: "指标中心需求6", IssueNumber: 43, IssuePrefix: "PEN",
-			WorkspaceSlug: "pengqiang", AgentName: "developer", ParentCommentID: parentID,
+			WorkspaceSlug: "pengqiang", AgentName: "developer", ParentCommentID: parentID, CommentID: parentID,
 			LastProgress: "已完成需求理解。\n当前缺少原型图。",
 			LastProgressAt: pgtype.Timestamptz{
 				Time: time.Date(2026, 8, 13, 1, 23, 0, 0, time.UTC), Valid: true,
@@ -127,8 +141,9 @@ func TestTaskSilentExitMonitorSendsIssueRoutedAlertOncePerSlot(t *testing.T) {
 		}},
 	}
 	delivery := &fakeTaskSilentExitDelivery{}
+	checks := &fakeWorkflowChecks{}
 	monitor := &TaskSilentExitMonitor{
-		queries: queries, delivery: delivery, appURL: "http://multica.example", now: func() time.Time { return now }, lastSlot: make(map[string]string),
+		queries: queries, delivery: delivery, checks: checks, appURL: "http://multica.example", now: func() time.Time { return now }, lastSlot: make(map[string]string),
 	}
 
 	monitor.sweep(context.Background())
@@ -137,35 +152,14 @@ func TestTaskSilentExitMonitorSendsIssueRoutedAlertOncePerSlot(t *testing.T) {
 	if len(queries.params) != 2 {
 		t.Fatalf("candidate scans = %d, want 2 including recheck", len(queries.params))
 	}
-	if len(delivery.pushes) != 1 {
-		t.Fatalf("pushes = %d, want 1", len(delivery.pushes))
+	if len(delivery.pushes) != 0 || len(checks.candidates) != 1 {
+		t.Fatalf("alerts=%d checks=%d", len(delivery.pushes), len(checks.candidates))
 	}
-	push := delivery.pushes[0]
-	if !push.SystemNotification {
-		t.Fatal("watchdog must be a system notification")
+	c := checks.candidates[0]
+	if c.TaskID != taskID || c.AgentID != agentID || c.IssueID != issueID || c.CommentID != parentID {
+		t.Fatalf("check lost task/comment identity: %+v", c)
 	}
-	if push.ReplyPolicy != "issue_route" || push.IssueID != issueID || push.AgentID != agentID {
-		t.Fatalf("unexpected route: %+v", push)
-	}
-	if push.ParentCommentID != parentID || push.SourceTaskID != taskID {
-		t.Fatalf("unexpected comment lineage: %+v", push)
-	}
-	if push.IdempotencyKey != "task-watchdog:silent-exit:00000000-0000-0000-0000-000000000004" {
-		t.Fatalf("idempotency key = %q", push.IdempotencyKey)
-	}
-	for _, want := range []string{
-		"⚠️ 工作流可能异常停止，请关注",
-		"[PEN-43｜指标中心需求6](http://multica.example/pengqiang/issues/00000000-0000-0000-0000-000000000002)",
-		"Task 完成时间：2026-08-13 09:59",
-		"> 已完成需求理解。",
-		"> 当前缺少原型图。",
-		"该评论发布于 09:23。Task 随后继续运行约 36 分钟，并于 09:59 完成，但没有再发布结果或后续交接。",
-		"请直接引用本消息回复",
-	} {
-		if !strings.Contains(push.Content, want) {
-			t.Fatalf("content missing %q:\n%s", want, push.Content)
-		}
-	}
+
 }
 
 func TestSilentExitProgressLimitsOnlyQuotedBody(t *testing.T) {
@@ -195,7 +189,7 @@ func TestSilentExitRecheckDropsResolvedCandidate(t *testing.T) {
 	now := time.Now()
 	q := &fakeTaskSilentExitQueries{resolvedOnRecheck: true, candidates: []db.ListSilentExitCandidatesRow{{IssueID: silentExitTestUUID(1)}}}
 	d := &fakeTaskSilentExitDelivery{}
-	m := &TaskSilentExitMonitor{queries: q, delivery: d}
+	m := &TaskSilentExitMonitor{queries: q, delivery: d, checks: &fakeWorkflowChecks{}}
 	m.sweepWorkspace(context.Background(), silentExitTestUUID(2), parsedTaskSilentExitSchedule{enabledAt: now.Add(-time.Hour)}, now)
 	if len(q.params) != 2 || len(d.pushes) != 0 {
 		t.Fatalf("scans=%d pushes=%d", len(q.params), len(d.pushes))
@@ -218,7 +212,7 @@ func TestSilentExitScanUsesRecent24Hours(t *testing.T) {
 	for _, enabledAgo := range []time.Duration{60 * 24 * time.Hour, 15 * time.Minute} {
 		t.Run(enabledAgo.String(), func(t *testing.T) {
 			q := &fakeTaskSilentExitQueries{candidates: []db.ListSilentExitCandidatesRow{{IssueID: silentExitTestUUID(1)}}}
-			m := &TaskSilentExitMonitor{queries: q, delivery: &fakeTaskSilentExitDelivery{}}
+			m := &TaskSilentExitMonitor{queries: q, delivery: &fakeTaskSilentExitDelivery{}, checks: &fakeWorkflowChecks{}}
 			m.sweepWorkspace(context.Background(), silentExitTestUUID(2), parsedTaskSilentExitSchedule{enabledAt: now.Add(-enabledAgo)}, now)
 			wantAfter := now.Add(-24 * time.Hour)
 			if enabledAgo < 24*time.Hour {
@@ -233,5 +227,23 @@ func TestSilentExitScanUsesRecent24Hours(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTaskSilentExitFailedCheckAlertsWithoutRechecking(t *testing.T) {
+	now := time.Now()
+	q := &fakeTaskSilentExitQueries{failed: []db.ListFailedWorkflowChecksRow{{
+		TaskID: silentExitTestUUID(1), IssueID: silentExitTestUUID(2), AgentID: silentExitTestUUID(3),
+		LastProgress: "provider unavailable", CompletedAt: pgtype.Timestamptz{Time: now.Add(-time.Hour), Valid: true},
+	}}}
+	d := &fakeTaskSilentExitDelivery{}
+	checks := &fakeWorkflowChecks{}
+	m := &TaskSilentExitMonitor{queries: q, delivery: d, checks: checks}
+	m.sweepWorkspace(context.Background(), silentExitTestUUID(4), parsedTaskSilentExitSchedule{enabledAt: now.Add(-2 * time.Hour)}, now)
+	if len(checks.candidates) != 0 || len(d.pushes) != 1 || !d.pushes[0].SystemNotification {
+		t.Fatalf("checks=%d alerts=%+v", len(checks.candidates), d.pushes)
+	}
+	if !strings.Contains(d.pushes[0].Content, "核查执行失败") {
+		t.Fatal(d.pushes[0].Content)
 	}
 }

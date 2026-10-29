@@ -11,6 +11,89 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listFailedWorkflowChecks = `-- name: ListFailedWorkflowChecks :many
+SELECT t.id AS task_id, w.id AS workspace_id, t.issue_id, t.agent_id,
+       t.completed_at, i.status AS issue_status, i.title AS issue_title,
+       i.number AS issue_number, w.issue_prefix, w.slug AS workspace_slug,
+       a.name AS agent_name, COALESCE(t.error, '')::text AS last_progress
+FROM agent_task_queue t
+JOIN issue i ON i.id = t.issue_id
+JOIN workspace w ON w.id = i.workspace_id
+JOIN agent a ON a.id = t.agent_id
+WHERE w.id = $1 AND t.trigger_evidence_kind = 'workflow_check'
+  AND t.status = 'failed' AND t.completed_at >= $2 AND t.completed_at <= $3
+  AND issue_effective_status(w.id, i.status) <> 'cancelled'
+  AND NOT EXISTS (SELECT 1 FROM agent_task_queue retry WHERE retry.retry_of_task_id = t.id)
+  AND NOT EXISTS (SELECT 1 FROM agent_task_queue active WHERE active.issue_id = t.issue_id
+      AND active.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred'))
+  AND NOT EXISTS (SELECT 1 FROM agent_task_queue newer WHERE newer.issue_id = t.issue_id
+      AND newer.trigger_evidence_kind IS DISTINCT FROM 'workflow_check' AND newer.created_at > t.created_at)
+  AND NOT EXISTS (SELECT 1 FROM channel_delivery d JOIN channel_delivery_message m ON m.delivery_id = d.id
+      WHERE d.workspace_id = w.id AND d.issue_id = t.issue_id
+        AND d.request_key = 'task-watchdog:silent-exit:' || t.id::text AND m.status = 'sent')
+ORDER BY t.completed_at LIMIT $4
+`
+
+type ListFailedWorkflowChecksParams struct {
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	CompletedAfter  pgtype.Timestamptz `json:"completed_after"`
+	CompletedBefore pgtype.Timestamptz `json:"completed_before"`
+	CandidateLimit  int32              `json:"candidate_limit"`
+}
+
+type ListFailedWorkflowChecksRow struct {
+	TaskID        pgtype.UUID        `json:"task_id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	IssueID       pgtype.UUID        `json:"issue_id"`
+	AgentID       pgtype.UUID        `json:"agent_id"`
+	CompletedAt   pgtype.Timestamptz `json:"completed_at"`
+	IssueStatus   string             `json:"issue_status"`
+	IssueTitle    string             `json:"issue_title"`
+	IssueNumber   int32              `json:"issue_number"`
+	IssuePrefix   string             `json:"issue_prefix"`
+	WorkspaceSlug string             `json:"workspace_slug"`
+	AgentName     string             `json:"agent_name"`
+	LastProgress  string             `json:"last_progress"`
+}
+
+func (q *Queries) ListFailedWorkflowChecks(ctx context.Context, arg ListFailedWorkflowChecksParams) ([]ListFailedWorkflowChecksRow, error) {
+	rows, err := q.db.Query(ctx, listFailedWorkflowChecks,
+		arg.WorkspaceID,
+		arg.CompletedAfter,
+		arg.CompletedBefore,
+		arg.CandidateLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFailedWorkflowChecksRow{}
+	for rows.Next() {
+		var i ListFailedWorkflowChecksRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.WorkspaceID,
+			&i.IssueID,
+			&i.AgentID,
+			&i.CompletedAt,
+			&i.IssueStatus,
+			&i.IssueTitle,
+			&i.IssueNumber,
+			&i.IssuePrefix,
+			&i.WorkspaceSlug,
+			&i.AgentName,
+			&i.LastProgress,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSilentExitCandidates = `-- name: ListSilentExitCandidates :many
 WITH candidates AS (
 SELECT
@@ -29,6 +112,7 @@ SELECT
         WHEN t.delegated_from_task_id IS NULL THEN 'user_reply'
         ELSE 'workflow_handoff'
     END AS detection_kind,
+    last_output.id AS comment_id,
     COALESCE(last_output.id, t.trigger_comment_id) AS parent_comment_id,
     COALESCE(last_output.content, NULLIF(t.result->>'output', ''), '') AS last_progress,
     last_output.created_at AS last_progress_at,
@@ -48,6 +132,7 @@ LEFT JOIN LATERAL (
     WHERE c.source_task_id = t.id
       AND c.workspace_id = w.id
       AND c.issue_id = t.issue_id
+      AND c.author_type = 'agent'
       AND c.type = 'comment'
       AND c.content NOT LIKE '⚠️ 工作流可能已静默停止%'
       AND c.content NOT LIKE '⚠️ 工作流可能异常停止，请关注%'
@@ -105,7 +190,25 @@ LEFT JOIN LATERAL (
 ) handoffs ON TRUE
 WHERE w.id = $2
   AND ($3::uuid IS NULL OR t.issue_id = $3::uuid)
-  AND issue_effective_status(w.id, i.status) NOT IN ('done', 'cancelled')
+  AND issue_effective_status(w.id, i.status) <> 'cancelled'
+  AND t.autopilot_run_id IS NULL
+  AND t.trigger_evidence_kind IS DISTINCT FROM 'workflow_check'
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_task_queue checked
+      WHERE checked.issue_id = t.issue_id AND checked.trigger_evidence_kind = 'workflow_check'
+        AND checked.trigger_evidence_ref_id = t.id
+  )
+  -- Work already in flight takes precedence over a housekeeping check.
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_task_queue active WHERE active.issue_id = t.issue_id
+        AND active.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
+  )
+  -- A later business run owns the next closeout, even after it has completed.
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_task_queue newer WHERE newer.issue_id = t.issue_id
+        AND newer.trigger_evidence_kind IS DISTINCT FROM 'workflow_check'
+        AND newer.status = 'completed' AND newer.completed_at > t.completed_at
+  )
   AND NOT EXISTS (
       SELECT 1 FROM activity_log evaluation
       WHERE evaluation.issue_id = t.issue_id AND evaluation.actor_type = 'agent'
@@ -123,26 +226,6 @@ WHERE w.id = $2
   AND t.issue_id IS NOT NULL
   AND t.completed_at >= $4
   AND t.completed_at <= $5
-  AND (
-      t.delegated_from_task_id IS NOT NULL
-      OR EXISTS (
-          SELECT 1
-          FROM comment trigger_comment
-          JOIN channel_delivery_message incoming_message
-            ON incoming_message.source_comment_id = trigger_comment.parent_id
-           AND incoming_message.status = 'sent'
-          JOIN channel_delivery incoming_delivery
-            ON incoming_delivery.id = incoming_message.delivery_id
-           AND incoming_delivery.workspace_id = w.id
-           AND incoming_delivery.issue_id = t.issue_id
-           AND incoming_delivery.route_type = 'issue'
-           AND incoming_delivery.reply_policy = 'issue_route'
-          WHERE trigger_comment.id = t.trigger_comment_id
-            AND trigger_comment.workspace_id = w.id
-            AND trigger_comment.issue_id = t.issue_id
-            AND trigger_comment.author_type = 'member'
-      )
-  )
   AND (handoffs.total = 0 OR handoffs.missing > 0)
   AND (handoffs.missing > 0 OR NOT EXISTS (
       SELECT 1 FROM agent_task_queue successor
@@ -188,20 +271,20 @@ WHERE w.id = $2
             )
         )
         AND (
-            t.delegated_from_task_id IS NULL
+            (t.delegated_from_task_id IS NULL AND outcome_delivery.kind = 'conversation_reply')
             OR COALESCE(notification.details->>'event', substring(outcome_delivery.request_key FROM '(?:^|:)(approval_required|human_required|completed|failed|cancelled|canceled)(?::|$)'))
                IN ('approval_required', 'human_required', 'completed', 'failed', 'cancelled', 'canceled')
         )
   ))
 ), grouped AS (
-    SELECT candidates.task_id, candidates.workspace_id, candidates.issue_id, candidates.agent_id, candidates.completed_at, candidates.issue_status, candidates.issue_title, candidates.issue_number, candidates.issue_prefix, candidates.workspace_slug, candidates.agent_name, candidates.detection_kind, candidates.parent_comment_id, candidates.last_progress, candidates.last_progress_at, candidates.already_alerted,
+    SELECT candidates.task_id, candidates.workspace_id, candidates.issue_id, candidates.agent_id, candidates.completed_at, candidates.issue_status, candidates.issue_title, candidates.issue_number, candidates.issue_prefix, candidates.workspace_slug, candidates.agent_name, candidates.detection_kind, candidates.comment_id, candidates.parent_comment_id, candidates.last_progress, candidates.last_progress_at, candidates.already_alerted,
            bool_or(already_alerted) OVER (PARTITION BY issue_id) AS issue_already_alerted,
            row_number() OVER (PARTITION BY issue_id ORDER BY completed_at DESC, task_id DESC) AS issue_rank
     FROM candidates
 )
 SELECT task_id, workspace_id, issue_id, agent_id, completed_at, issue_status,
        issue_title, issue_number, issue_prefix, workspace_slug, agent_name,
-       detection_kind, parent_comment_id, last_progress, last_progress_at
+       detection_kind, comment_id, parent_comment_id, last_progress, last_progress_at
 FROM grouped
 WHERE issue_rank = 1 AND NOT issue_already_alerted
 ORDER BY completed_at ASC, task_id ASC
@@ -229,6 +312,7 @@ type ListSilentExitCandidatesRow struct {
 	WorkspaceSlug   string             `json:"workspace_slug"`
 	AgentName       string             `json:"agent_name"`
 	DetectionKind   string             `json:"detection_kind"`
+	CommentID       pgtype.UUID        `json:"comment_id"`
 	ParentCommentID pgtype.UUID        `json:"parent_comment_id"`
 	LastProgress    string             `json:"last_progress"`
 	LastProgressAt  pgtype.Timestamptz `json:"last_progress_at"`
@@ -264,6 +348,7 @@ func (q *Queries) ListSilentExitCandidates(ctx context.Context, arg ListSilentEx
 			&i.WorkspaceSlug,
 			&i.AgentName,
 			&i.DetectionKind,
+			&i.CommentID,
 			&i.ParentCommentID,
 			&i.LastProgress,
 			&i.LastProgressAt,
@@ -308,4 +393,70 @@ func (q *Queries) ListSilentExitMonitorWorkspaces(ctx context.Context) ([]ListSi
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockWorkflowCheckSource = `-- name: LockWorkflowCheckSource :one
+SELECT id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, trigger_summary, force_fresh_session, is_leader_task, wait_reason, initiator_user_id, handoff_note, prepare_lease_expires_at, squad_id, runtime_mcp_overlay, escalation_for_task_id, fire_at, originator_user_id, runtime_connected_apps, coalesced_comment_ids, delivered_comment_ids, chat_input_task_id, chat_finalize_deferred_at, originator_source, delegated_from_task_id, retry_of_task_id, rerun_of_task_id, rule_version_id, trigger_evidence_kind, trigger_evidence_ref_id, accountable_user_id, session_rollout_missing, retired_session_id, quick_actions_disabled, regenerate_quick_actions_for, branch_name, durable_work_dir, channel_context_revision FROM agent_task_queue WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockWorkflowCheckSource(ctx context.Context, id pgtype.UUID) (AgentTaskQueue, error) {
+	row := q.db.QueryRow(ctx, lockWorkflowCheckSource, id)
+	var i AgentTaskQueue
+	err := row.Scan(
+		&i.ID,
+		&i.AgentID,
+		&i.IssueID,
+		&i.Status,
+		&i.Priority,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.Result,
+		&i.Error,
+		&i.CreatedAt,
+		&i.Context,
+		&i.RuntimeID,
+		&i.SessionID,
+		&i.WorkDir,
+		&i.TriggerCommentID,
+		&i.ChatSessionID,
+		&i.AutopilotRunID,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.ParentTaskID,
+		&i.FailureReason,
+		&i.TriggerSummary,
+		&i.ForceFreshSession,
+		&i.IsLeaderTask,
+		&i.WaitReason,
+		&i.InitiatorUserID,
+		&i.HandoffNote,
+		&i.PrepareLeaseExpiresAt,
+		&i.SquadID,
+		&i.RuntimeMcpOverlay,
+		&i.EscalationForTaskID,
+		&i.FireAt,
+		&i.OriginatorUserID,
+		&i.RuntimeConnectedApps,
+		&i.CoalescedCommentIds,
+		&i.DeliveredCommentIds,
+		&i.ChatInputTaskID,
+		&i.ChatFinalizeDeferredAt,
+		&i.OriginatorSource,
+		&i.DelegatedFromTaskID,
+		&i.RetryOfTaskID,
+		&i.RerunOfTaskID,
+		&i.RuleVersionID,
+		&i.TriggerEvidenceKind,
+		&i.TriggerEvidenceRefID,
+		&i.AccountableUserID,
+		&i.SessionRolloutMissing,
+		&i.RetiredSessionID,
+		&i.QuickActionsDisabled,
+		&i.RegenerateQuickActionsFor,
+		&i.BranchName,
+		&i.DurableWorkDir,
+		&i.ChannelContextRevision,
+	)
+	return i, err
 }

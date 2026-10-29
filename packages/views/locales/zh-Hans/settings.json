@@ -677,7 +677,7 @@
     "claude_compaction_toast_failed": "保存 Claude Code 上下文压缩设置失败",
     "monitor_section": "任务监控",
     "monitor_enabled_label": "静默停止检测",
-    "monitor_enabled_description": "Issue Task 完成后，如果没有后续 Task、等待人工通知或最终完成通知，通过飞书提醒机器人主人。",
+    "monitor_enabled_description": "检查最近 24 小时完成的任务，由原智能体核查并补充遗漏的通知或交接；核查执行失败时通过飞书提醒。",
     "monitor_start_label": "每天开始时间",
     "monitor_time_description": "时间使用 {{timezone}} 时区，精确到分钟。",
     "monitor_end_label": "每天结束时间",

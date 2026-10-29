@@ -55,7 +55,7 @@ func TestSilentExitRealDeliveryKeepsSystemAuthorAndReplyRoute(t *testing.T) {
 	dbfx.Insert(t, "channel_user_binding", testutil.Cols{"workspace_id": testWorkspaceID, "multica_user_id": testUserID,
 		"installation_id": inst.ID, "channel_type": "feishu", "channel_user_id": "test-user"})
 	client := &watchdogDeliveryClient{prefix: f.task}
-	delivery := lark.NewDeliveryService(testHandler.Queries, lark.NewChannelStore(testHandler.Queries), install, client)
+	delivery := lark.NewDeliveryService(testHandler.Queries, lark.NewChannelStore(testHandler.Queries), install, client, testPool)
 	// Agent requests reach the real service through the authenticated endpoint.
 	h := *testHandler
 	h.LarkDelivery = delivery

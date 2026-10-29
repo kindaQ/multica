@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
+	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -28,6 +29,11 @@ const (
 type taskSilentExitQueries interface {
 	ListSilentExitMonitorWorkspaces(context.Context) ([]db.ListSilentExitMonitorWorkspacesRow, error)
 	ListSilentExitCandidates(context.Context, db.ListSilentExitCandidatesParams) ([]db.ListSilentExitCandidatesRow, error)
+	ListFailedWorkflowChecks(context.Context, db.ListFailedWorkflowChecksParams) ([]db.ListFailedWorkflowChecksRow, error)
+}
+
+type workflowCheckDispatcher interface {
+	EnqueueWorkflowCheck(context.Context, db.ListSilentExitCandidatesRow) error
 }
 
 type taskSilentExitDelivery interface {
@@ -57,11 +63,12 @@ type parsedTaskSilentExitSchedule struct {
 
 // TaskSilentExitMonitor detects completed issue tasks that were expected to
 // close out but produced neither a successor task nor a machine-recognisable
-// user-wait/final notification. It only reports; it never changes issue state
-// or starts another agent task.
+// user-wait/final notification. It schedules one check by the original agent
+// and alerts a human only when that check fails.
 type TaskSilentExitMonitor struct {
 	queries  taskSilentExitQueries
 	delivery taskSilentExitDelivery
+	checks   workflowCheckDispatcher
 	appURL   string
 	now      func() time.Time
 
@@ -69,9 +76,9 @@ type TaskSilentExitMonitor struct {
 	lastSlot map[string]string
 }
 
-func NewTaskSilentExitMonitor(queries *db.Queries, delivery *lark.DeliveryService, appURL string) *TaskSilentExitMonitor {
+func NewTaskSilentExitMonitor(queries *db.Queries, delivery *lark.DeliveryService, tasks *service.TaskService, appURL string) *TaskSilentExitMonitor {
 	monitor := &TaskSilentExitMonitor{
-		queries: queries, appURL: strings.TrimRight(strings.TrimSpace(appURL), "/"), now: time.Now,
+		queries: queries, checks: tasks, appURL: strings.TrimRight(strings.TrimSpace(appURL), "/"), now: time.Now,
 		lastSlot: make(map[string]string),
 	}
 	if delivery != nil {
@@ -81,7 +88,7 @@ func NewTaskSilentExitMonitor(queries *db.Queries, delivery *lark.DeliveryServic
 }
 
 func (m *TaskSilentExitMonitor) Run(ctx context.Context) {
-	if m == nil || m.queries == nil || m.delivery == nil {
+	if m == nil || m.queries == nil || m.checks == nil {
 		return
 	}
 	m.sweep(ctx)
@@ -150,7 +157,7 @@ func (m *TaskSilentExitMonitor) sweepWorkspace(ctx context.Context, workspaceID 
 		return
 	}
 	for _, candidate := range candidates {
-		// Recheck this issue immediately before sending: a handoff or human-wait
+		// Recheck this issue immediately before enqueueing: a handoff or human-wait
 		// notification may have arrived since the workspace scan.
 		current, err := m.queries.ListSilentExitCandidates(ctx, db.ListSilentExitCandidatesParams{
 			WorkspaceID: workspaceID, IssueID: candidate.IssueID,
@@ -162,8 +169,29 @@ func (m *TaskSilentExitMonitor) sweepWorkspace(ctx context.Context, workspaceID 
 			continue
 		}
 		if len(current) != 0 {
-			m.notifyCandidate(ctx, current[0], schedule.location)
+			if err := m.checks.EnqueueWorkflowCheck(ctx, current[0]); err != nil {
+				slog.Warn("task silent-exit monitor: enqueue check failed", "task_id", util.UUIDToString(current[0].TaskID), "error", err)
+			}
 		}
+	}
+	if m.delivery == nil {
+		return
+	}
+	failed, err := m.queries.ListFailedWorkflowChecks(ctx, db.ListFailedWorkflowChecksParams{
+		WorkspaceID: workspaceID, CompletedAfter: pgtype.Timestamptz{Time: completedAfter, Valid: true},
+		CompletedBefore: pgtype.Timestamptz{Time: completedBefore, Valid: true}, CandidateLimit: taskSilentExitBatchSize,
+	})
+	if err != nil {
+		slog.Warn("task silent-exit monitor: list failed checks", "error", err)
+		return
+	}
+	for _, f := range failed {
+		m.notifyCandidate(ctx, db.ListSilentExitCandidatesRow{
+			TaskID: f.TaskID, WorkspaceID: f.WorkspaceID, IssueID: f.IssueID, AgentID: f.AgentID,
+			CompletedAt: f.CompletedAt, IssueStatus: f.IssueStatus, IssueTitle: f.IssueTitle,
+			IssueNumber: f.IssueNumber, IssuePrefix: f.IssuePrefix, WorkspaceSlug: f.WorkspaceSlug,
+			AgentName: f.AgentName, DetectionKind: "workflow_check_failed", LastProgress: f.LastProgress,
+		}, schedule.location)
 	}
 }
 
@@ -187,7 +215,7 @@ func (m *TaskSilentExitMonitor) notifyCandidate(ctx context.Context, candidate d
 		progress += "\n\n" + note
 	}
 	content := strings.Join([]string{
-		"⚠️ 工作流可能异常停止，请关注",
+		"⚠️ 工作流核查执行失败，请关注",
 		"",
 		"📌【Issue】",
 		issueReference,
@@ -197,7 +225,7 @@ func (m *TaskSilentExitMonitor) notifyCandidate(ctx context.Context, candidate d
 		fmt.Sprintf("Task 完成时间：%s", completedAt.Format("2006-01-02 15:04")),
 		fmt.Sprintf("Issue 状态：%s", candidate.IssueStatus),
 		"",
-		"📝【卡住前的最后进展】",
+		"📝【核查执行信息】",
 		progress,
 		"",
 		"⚠️【检测结果】",
@@ -227,6 +255,9 @@ func (m *TaskSilentExitMonitor) notifyCandidate(ctx context.Context, candidate d
 }
 
 func silentExitDetectionResult(kind string) string {
+	if kind == "workflow_check_failed" {
+		return "原 Agent 的自动核查执行失败，未能确认通知与交接是否完整。请查看执行信息后决定如何继续。"
+	}
 	if kind == "user_reply" {
 		return "Agent Task 已处理用户的飞书回复，但没有发现新的飞书回复或后续 Task，本次交互可能没有闭环。"
 	}

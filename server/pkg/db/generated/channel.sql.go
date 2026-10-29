@@ -2088,6 +2088,64 @@ func (q *Queries) GetLatestProactiveChatDelivery(ctx context.Context, arg GetLat
 	return i, err
 }
 
+const getNotificationForComment = `-- name: GetNotificationForComment :one
+SELECT d.id, d.workspace_id, d.installation_id, d.channel_type, d.kind, d.request_key, d.route_type, d.reply_policy, d.task_id, d.chat_session_id, d.issue_id, d.agent_id, d.source_user_id, d.destination_channel_user_id, d.destination_chat_id, d.destination_thread_id, d.destination_message_id, d.status, d.lease_token, d.lease_expires_at, d.attempt_count, d.next_attempt_at, d.terminal_reason, d.last_error, d.created_at, d.updated_at FROM channel_delivery d
+JOIN channel_delivery_message m ON m.delivery_id = d.id
+WHERE d.workspace_id = $1 AND d.issue_id = $2
+  AND d.installation_id = $3 AND m.source_comment_id = $4
+  AND (d.kind = 'proactive_push' OR (m.status = 'sent' AND m.channel_message_id IS NOT NULL))
+ORDER BY (m.status = 'sent' AND m.channel_message_id IS NOT NULL) DESC, d.created_at DESC
+LIMIT 1
+`
+
+type GetNotificationForCommentParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+	InstallationID pgtype.UUID `json:"installation_id"`
+	CommentID      pgtype.UUID `json:"comment_id"`
+}
+
+// Reuse an existing proactive attempt, including a failed send. A successful
+// reply through another delivery also satisfies an explicit supplement.
+func (q *Queries) GetNotificationForComment(ctx context.Context, arg GetNotificationForCommentParams) (ChannelDelivery, error) {
+	row := q.db.QueryRow(ctx, getNotificationForComment,
+		arg.WorkspaceID,
+		arg.IssueID,
+		arg.InstallationID,
+		arg.CommentID,
+	)
+	var i ChannelDelivery
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.InstallationID,
+		&i.ChannelType,
+		&i.Kind,
+		&i.RequestKey,
+		&i.RouteType,
+		&i.ReplyPolicy,
+		&i.TaskID,
+		&i.ChatSessionID,
+		&i.IssueID,
+		&i.AgentID,
+		&i.SourceUserID,
+		&i.DestinationChannelUserID,
+		&i.DestinationChatID,
+		&i.DestinationThreadID,
+		&i.DestinationMessageID,
+		&i.Status,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.AttemptCount,
+		&i.NextAttemptAt,
+		&i.TerminalReason,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getOrCreateChannelDelivery = `-- name: GetOrCreateChannelDelivery :one
 WITH inserted AS (
     INSERT INTO channel_delivery (

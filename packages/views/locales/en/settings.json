@@ -679,7 +679,7 @@
     "claude_compaction_toast_failed": "Failed to save Claude Code context compaction setting",
     "monitor_section": "Task monitoring",
     "monitor_enabled_label": "Silent-stop detection",
-    "monitor_enabled_description": "Notify the Feishu bot owner when an issue task finishes without a successor task, a human-wait notification, or a final completion notification.",
+    "monitor_enabled_description": "Check tasks completed within the last 24 hours. Ask the original agent to repair missing notifications or handoffs; notify via Feishu if the check fails.",
     "monitor_start_label": "Daily start time",
     "monitor_time_description": "Times use {{timezone}} and are precise to the minute.",
     "monitor_end_label": "Daily end time",

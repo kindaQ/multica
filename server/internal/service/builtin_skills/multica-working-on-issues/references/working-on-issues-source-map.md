@@ -234,3 +234,10 @@ grep -n 'qualifyingIdents\|reference_only\|ReferenceOnly' internal/handler/githu
 grep -n 'prevIssue.Status == "backlog"\|func (h \*Handler) shouldEnqueueAgentTask' internal/handler/issue.go
 grep -n 'func notifyParentOfChildDone'       internal/handler/issue_child_done.go
 ```
+
+## Workflow checks and notification supplements
+
+- `internal/handler/task_silent_exit_monitor.go`, `pkg/db/queries/task_silent_exit.sql`: recent candidates, one check per source task, failure alerts.
+- `internal/service/workflow_check.go`: original role, durable check evidence, task/comment IDs in the prompt.
+- `internal/handler/comment.go`: check progress skips implicit squad dispatch; explicit handoffs remain available.
+- `internal/handler/lark.go`, `internal/integrations/lark/delivery_service.go`: `comment_id` supplement validation, stored content, delivery reuse.

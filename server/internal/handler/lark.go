@@ -589,6 +589,7 @@ type createLarkDeliveryRequest struct {
 	InstallationID string          `json:"installation_id"`
 	IssueID        string          `json:"issue_id,omitempty"`
 	ParentID       string          `json:"parent_id,omitempty"`
+	CommentID      string          `json:"comment_id,omitempty"`
 	Content        string          `json:"content"`
 	Post           json.RawMessage `json:"post,omitempty"`
 	IdempotencyKey string          `json:"idempotency_key"`
@@ -641,10 +642,21 @@ func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var sourceTaskID, parentCommentID pgtype.UUID
+	var sourceTaskID, parentCommentID, commentID pgtype.UUID
 	task, found := h.taskFromRequestHeader(r)
 	if issueID.Valid && found {
 		sourceTaskID, parentCommentID = proactiveCommentLineage(task, issueID, agentID)
+	}
+	if strings.TrimSpace(body.CommentID) != "" {
+		commentID, ok = parseUUIDOrBadRequest(w, body.CommentID, "comment id")
+		if !ok {
+			return
+		}
+		if !sourceTaskID.Valid || body.ParentID != "" {
+			writeError(w, http.StatusBadRequest, "comment_id requires the current task's issue and excludes parent_id")
+			return
+		}
+		parentCommentID = pgtype.UUID{}
 	}
 	if strings.TrimSpace(body.ParentID) != "" {
 		parentCommentID, ok = parseUUIDOrBadRequest(w, body.ParentID, "parent id")
@@ -678,12 +690,16 @@ func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.LarkDelivery.Push(r.Context(), lark.ProactivePushParams{
 		WorkspaceID: workspaceUUID, InstallationID: installationID, AgentID: agentID,
-		IssueID: issueID, SourceTaskID: sourceTaskID, ParentCommentID: parentCommentID,
+		IssueID: issueID, SourceTaskID: sourceTaskID, ParentCommentID: parentCommentID, CommentID: commentID,
 		Content: body.Content, Post: body.Post, IdempotencyKey: body.IdempotencyKey,
 		ReplyPolicy: body.ReplyPolicy, Event: body.Event,
 	})
 	if err != nil {
 		slog.Warn("lark proactive delivery rejected", "workspace_id", workspaceID, "agent_id", actorID, "error", err)
+		if errors.Is(err, lark.ErrNotificationDeliveryFailed) {
+			writeError(w, http.StatusBadGateway, "Feishu delivery is unconfirmed; retry the same request")
+			return
+		}
 		if errors.Is(err, lark.ErrNoAccessibleInstallation) || errors.Is(err, lark.ErrAmbiguousInstallations) {
 			writeError(w, http.StatusConflict, err.Error())
 			return

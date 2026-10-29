@@ -61,17 +61,19 @@ func (f silentExitFixture) event(t *testing.T, delivery, event string) {
 		"actor_type": "agent", "actor_id": f.agent, "action": "channel_notification", "details": fmt.Sprintf(`{"event":%q}`, event)})
 }
 
-func TestSilentExitQueryNoActionAndTerminalIssue(t *testing.T) {
+func TestSilentExitQueryNoActionAndCancelledIssue(t *testing.T) {
 	f := newSilentExitFixture(t)
 	expectSilentExit(t, f.issue, 1)
 	activity := dbfx.Insert(t, "activity_log", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": f.issue, "actor_type": "agent", "actor_id": f.agent,
 		"action": "squad_leader_evaluated", "details": fmt.Sprintf(`{"task_id":%q,"outcome":"no_action"}`, f.task)})
 	expectSilentExit(t, f.issue, 0)
 	dbfx.Exec(t, "DELETE FROM activity_log WHERE id=$1", activity)
-	for _, status := range []string{"done", "cancelled"} {
+	for _, status := range []string{"cancelled"} {
 		dbfx.Exec(t, "UPDATE issue SET status=$2 WHERE id=$1", f.issue, status)
 		expectSilentExit(t, f.issue, 0)
 	}
+	dbfx.Exec(t, "UPDATE issue SET status='done' WHERE id=$1", f.issue)
+	expectSilentExit(t, f.issue, 1)
 }
 
 func TestSilentExitQueryHandoffReceipts(t *testing.T) {
@@ -98,7 +100,7 @@ func TestSilentExitQueryHandoffReceipts(t *testing.T) {
 	}
 }
 
-func TestSilentExitQueryPartialHandoffStillAlerts(t *testing.T) {
+func TestSilentExitQueryActiveTaskDefersPartialHandoffCheck(t *testing.T) {
 	f := newSilentExitFixture(t)
 	a := dbfx.Agent(t, "tester", f.runtime)
 	b := dbfx.Agent(t, "helper", f.runtime)
@@ -107,7 +109,7 @@ func TestSilentExitQueryPartialHandoffStillAlerts(t *testing.T) {
 	notice := f.comment(t, "completed")
 	d := f.delivery(t, notice, "independent-key", "sent")
 	f.event(t, d, "completed")
-	expectSilentExit(t, f.issue, 1)
+	expectSilentExit(t, f.issue, 0)
 }
 
 func TestSilentExitQuerySharedWait(t *testing.T) {
@@ -125,7 +127,7 @@ func TestSilentExitQuerySharedWait(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSilentExitFixture(t)
 			sender := dbfx.Agent(t, "tester", f.runtime)
-			source := dbfx.Task(t, sender, testutil.Cols{"issue_id": f.issue, "runtime_id": f.runtime, "status": "running"})
+			source := dbfx.Task(t, sender, testutil.Cols{"issue_id": f.issue, "runtime_id": f.runtime, "status": "completed", "completed_at": testutil.Raw("now() - interval '30 minutes'")})
 			c := dbfx.Comment(t, f.issue, "please approve", testutil.Cols{"author_type": "agent", "author_id": sender, "source_task_id": source})
 			d := f.delivery(t, c, "opaque-operation-id", "sent")
 			if tc.status != "sent" {
