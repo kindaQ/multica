@@ -24,6 +24,7 @@ SELECT
         WHEN t.delegated_from_task_id IS NULL THEN 'user_reply'
         ELSE 'workflow_handoff'
     END AS detection_kind,
+    last_output.id AS comment_id,
     COALESCE(last_output.id, t.trigger_comment_id) AS parent_comment_id,
     COALESCE(last_output.content, NULLIF(t.result->>'output', ''), '') AS last_progress,
     last_output.created_at AS last_progress_at,
@@ -43,6 +44,7 @@ LEFT JOIN LATERAL (
     WHERE c.source_task_id = t.id
       AND c.workspace_id = w.id
       AND c.issue_id = t.issue_id
+      AND c.author_type = 'agent'
       AND c.type = 'comment'
       AND c.content NOT LIKE '⚠️ 工作流可能已静默停止%'
       AND c.content NOT LIKE '⚠️ 工作流可能异常停止，请关注%'
@@ -100,7 +102,25 @@ LEFT JOIN LATERAL (
 ) handoffs ON TRUE
 WHERE w.id = @workspace_id
   AND (sqlc.narg('issue_id')::uuid IS NULL OR t.issue_id = sqlc.narg('issue_id')::uuid)
-  AND issue_effective_status(w.id, i.status) NOT IN ('done', 'cancelled')
+  AND issue_effective_status(w.id, i.status) <> 'cancelled'
+  AND t.autopilot_run_id IS NULL
+  AND t.trigger_evidence_kind IS DISTINCT FROM 'workflow_check'
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_task_queue checked
+      WHERE checked.issue_id = t.issue_id AND checked.trigger_evidence_kind = 'workflow_check'
+        AND checked.trigger_evidence_ref_id = t.id
+  )
+  -- Work already in flight takes precedence over a housekeeping check.
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_task_queue active WHERE active.issue_id = t.issue_id
+        AND active.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
+  )
+  -- A later business run owns the next closeout, even after it has completed.
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_task_queue newer WHERE newer.issue_id = t.issue_id
+        AND newer.trigger_evidence_kind IS DISTINCT FROM 'workflow_check'
+        AND newer.status = 'completed' AND newer.completed_at > t.completed_at
+  )
   AND NOT EXISTS (
       SELECT 1 FROM activity_log evaluation
       WHERE evaluation.issue_id = t.issue_id AND evaluation.actor_type = 'agent'
@@ -118,26 +138,6 @@ WHERE w.id = @workspace_id
   AND t.issue_id IS NOT NULL
   AND t.completed_at >= @completed_after
   AND t.completed_at <= @completed_before
-  AND (
-      t.delegated_from_task_id IS NOT NULL
-      OR EXISTS (
-          SELECT 1
-          FROM comment trigger_comment
-          JOIN channel_delivery_message incoming_message
-            ON incoming_message.source_comment_id = trigger_comment.parent_id
-           AND incoming_message.status = 'sent'
-          JOIN channel_delivery incoming_delivery
-            ON incoming_delivery.id = incoming_message.delivery_id
-           AND incoming_delivery.workspace_id = w.id
-           AND incoming_delivery.issue_id = t.issue_id
-           AND incoming_delivery.route_type = 'issue'
-           AND incoming_delivery.reply_policy = 'issue_route'
-          WHERE trigger_comment.id = t.trigger_comment_id
-            AND trigger_comment.workspace_id = w.id
-            AND trigger_comment.issue_id = t.issue_id
-            AND trigger_comment.author_type = 'member'
-      )
-  )
   AND (handoffs.total = 0 OR handoffs.missing > 0)
   AND (handoffs.missing > 0 OR NOT EXISTS (
       SELECT 1 FROM agent_task_queue successor
@@ -183,7 +183,7 @@ WHERE w.id = @workspace_id
             )
         )
         AND (
-            t.delegated_from_task_id IS NULL
+            (t.delegated_from_task_id IS NULL AND outcome_delivery.kind = 'conversation_reply')
             OR COALESCE(notification.details->>'event', substring(outcome_delivery.request_key FROM '(?:^|:)(approval_required|human_required|completed|failed|cancelled|canceled)(?::|$)'))
                IN ('approval_required', 'human_required', 'completed', 'failed', 'cancelled', 'canceled')
         )
@@ -196,8 +196,33 @@ WHERE w.id = @workspace_id
 )
 SELECT task_id, workspace_id, issue_id, agent_id, completed_at, issue_status,
        issue_title, issue_number, issue_prefix, workspace_slug, agent_name,
-       detection_kind, parent_comment_id, last_progress, last_progress_at
+       detection_kind, comment_id, parent_comment_id, last_progress, last_progress_at
 FROM grouped
 WHERE issue_rank = 1 AND NOT issue_already_alerted
 ORDER BY completed_at ASC, task_id ASC
 LIMIT @candidate_limit;
+
+-- name: LockWorkflowCheckSource :one
+SELECT * FROM agent_task_queue WHERE id = @id FOR UPDATE;
+
+-- name: ListFailedWorkflowChecks :many
+SELECT t.id AS task_id, w.id AS workspace_id, t.issue_id, t.agent_id,
+       t.completed_at, i.status AS issue_status, i.title AS issue_title,
+       i.number AS issue_number, w.issue_prefix, w.slug AS workspace_slug,
+       a.name AS agent_name, COALESCE(t.error, '')::text AS last_progress
+FROM agent_task_queue t
+JOIN issue i ON i.id = t.issue_id
+JOIN workspace w ON w.id = i.workspace_id
+JOIN agent a ON a.id = t.agent_id
+WHERE w.id = @workspace_id AND t.trigger_evidence_kind = 'workflow_check'
+  AND t.status = 'failed' AND t.completed_at >= @completed_after AND t.completed_at <= @completed_before
+  AND issue_effective_status(w.id, i.status) <> 'cancelled'
+  AND NOT EXISTS (SELECT 1 FROM agent_task_queue retry WHERE retry.retry_of_task_id = t.id)
+  AND NOT EXISTS (SELECT 1 FROM agent_task_queue active WHERE active.issue_id = t.issue_id
+      AND active.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred'))
+  AND NOT EXISTS (SELECT 1 FROM agent_task_queue newer WHERE newer.issue_id = t.issue_id
+      AND newer.trigger_evidence_kind IS DISTINCT FROM 'workflow_check' AND newer.created_at > t.created_at)
+  AND NOT EXISTS (SELECT 1 FROM channel_delivery d JOIN channel_delivery_message m ON m.delivery_id = d.id
+      WHERE d.workspace_id = w.id AND d.issue_id = t.issue_id
+        AND d.request_key = 'task-watchdog:silent-exit:' || t.id::text AND m.status = 'sent')
+ORDER BY t.completed_at LIMIT @candidate_limit;

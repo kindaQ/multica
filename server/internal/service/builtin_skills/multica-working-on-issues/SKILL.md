@@ -16,6 +16,23 @@ For building mention links, load `multica-mentioning` instead — not this skill
 Every contract below is traced to source in
 `references/working-on-issues-source-map.md`.
 
+## Result delivery
+
+Use the configured agent workflow for result comments, progress notifications,
+role handoffs, and completion status. The runtime brief provides commands and
+status side effects without prescribing a single final-comment channel or count.
+
+## Platform workflow checks
+
+A workflow check resumes the original role and supplies the previous task and
+comment IDs. Check current instructions and receipts, then repair only missing
+notifications, handoffs, or status changes. Preserve user approval requirements.
+Record internal findings with `/note`; use explicit mentions for actual handoffs.
+For an existing comment, `POST /api/workspaces/{id}/lark/deliveries` with
+`issue_id`, `comment_id` and `event` sends its saved content without creating a
+comment; successful prior delivery is reused. New notifications keep their normal
+content/post and idempotency key. Checks and their progress do not start more checks.
+
 ## Input received during a running task
 
 A user's leading `/steer` comment can reach the current Codex turn without

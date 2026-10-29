@@ -1461,6 +1461,17 @@ WHERE installation_id = $1
 ORDER BY created_at DESC
 LIMIT 1;
 
+-- name: GetNotificationForComment :one
+-- Reuse an existing proactive attempt, including a failed send. A successful
+-- reply through another delivery also satisfies an explicit supplement.
+SELECT d.* FROM channel_delivery d
+JOIN channel_delivery_message m ON m.delivery_id = d.id
+WHERE d.workspace_id = @workspace_id AND d.issue_id = @issue_id
+  AND d.installation_id = @installation_id AND m.source_comment_id = @comment_id
+  AND (d.kind = 'proactive_push' OR (m.status = 'sent' AND m.channel_message_id IS NOT NULL))
+ORDER BY (m.status = 'sent' AND m.channel_message_id IS NOT NULL) DESC, d.created_at DESC
+LIMIT 1;
+
 -- name: GetChannelDelivery :one
 SELECT * FROM channel_delivery WHERE id = $1;
 

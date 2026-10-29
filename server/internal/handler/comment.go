@@ -2872,6 +2872,17 @@ func (h *Handler) computeCommentAgentTriggers(ctx context.Context, issue db.Issu
 		return nil, nil
 	}
 
+	// Check-only progress must not wake the squad leader implicitly. Explicit
+	// mentions above still create genuine handoffs and remain independently
+	// eligible for later checks.
+	if actorType == "agent" && opts.ExcludeTriggerCommentID.Valid {
+		if comment, err := h.Queries.GetCommentInWorkspace(ctx, db.GetCommentInWorkspaceParams{ID: opts.ExcludeTriggerCommentID, WorkspaceID: issue.WorkspaceID}); err == nil && comment.SourceTaskID.Valid {
+			if task, err := h.Queries.GetAgentTask(ctx, comment.SourceTaskID); err == nil && service.IsWorkflowCheck(task) {
+				return nil, nil
+			}
+		}
+	}
+
 	if actorType != "member" {
 		// Agent-authored comments do not participate in the member-driven
 		// conversation routing (parent-author / thread-root continuation) or

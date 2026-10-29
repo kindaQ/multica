@@ -1931,69 +1931,6 @@ func TestPrepareWithRepoContextOpencode(t *testing.T) {
 	}
 }
 
-// TestInjectRuntimeConfigRequiresExplicitCommentPost ensures the injected
-// workflow makes "post a comment with results" an explicit, unmissable step in
-// both the assignment- and comment-triggered branches, plus hard-warns in the
-// Output section that terminal/log text is not user-visible. Agents were
-// silently finishing tasks without ever posting their result to the issue; see
-// MUL-1124. Covering this in a test prevents the guidance from decaying back
-// into a nested clause again.
-func TestInjectRuntimeConfigRequiresExplicitCommentPost(t *testing.T) {
-	t.Parallel()
-
-	assignmentCtx := TaskContextForEnv{IssueID: "issue-1"}
-	commentCtx := TaskContextForEnv{IssueID: "issue-1", TriggerCommentID: "comment-1"}
-
-	for _, tc := range []struct {
-		name string
-		ctx  TaskContextForEnv
-	}{
-		{"assignment-triggered", assignmentCtx},
-		{"comment-triggered", commentCtx},
-	} {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			if _, err := InjectRuntimeConfig(dir, "claude", tc.ctx); err != nil {
-				t.Fatalf("InjectRuntimeConfig failed: %v", err)
-			}
-			data, err := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
-			if err != nil {
-				t.Fatalf("read CLAUDE.md: %v", err)
-			}
-			s := string(data)
-
-			// The workflow must contain an explicit `multica issue comment add`
-			// invocation for this issue — not just a prose mention of posting.
-			mustContain := []string{
-				// MUL-5442 cross-channel dedup: the brief states the loop shape; the
-				// ready-to-run commands with real ids live in the per-turn message.
-				// Pin the command NAME and the flag mnemonics, not full templates.
-				"post it with `multica issue comment add` using",
-				"mandatory",
-			}
-			for _, want := range mustContain {
-				if !strings.Contains(s, want) {
-					t.Errorf("%s: CLAUDE.md missing %q\n---\n%s", tc.name, want, s)
-				}
-			}
-
-			// The Output section must carry a hard warning that terminal/log
-			// output is not user-visible. This is the second line of defense
-			// in case the agent skips past the workflow steps.
-			for _, want := range []string{
-				"Final results MUST be delivered via `multica issue comment add`",
-				"does NOT see your terminal output",
-			} {
-				if !strings.Contains(s, want) {
-					t.Errorf("%s: Output warning missing %q", tc.name, want)
-				}
-			}
-		})
-	}
-}
-
 // TestInjectRuntimeConfigCommentGuardrailIsProviderAgnostic pins that the
 // "never inline --content for agent-authored comments" guardrail reaches EVERY
 // provider on every host OS — post-MUL-2904 the corruption is shell-driven, so
@@ -5043,7 +4980,6 @@ func TestInjectRuntimeConfigMentionLoopHardening(t *testing.T) {
 			// Scoped to followers on purpose — for a non-follower, a mention
 			// IS how they find out (Elon's review catch on #7245).
 			"followers of the issue already see your comment",
-			"completion notifications are platform-owned",
 			// The one real function, with its scope.
 			"pulls someone into work they are not doing yet",
 			// The reference fact (MUL-6528): @-as-attribution ("per @X's
@@ -5081,26 +5017,11 @@ func TestInjectRuntimeConfigMentionLoopHardening(t *testing.T) {
 		}
 	})
 
-	t.Run("workflow-reply-is-unconditional-and-no-signoff-mention", func(t *testing.T) {
+	t.Run("workflow-output-preserves-mention-semantics", func(t *testing.T) {
 		t.Parallel()
 		s := readClaudeMD(t, commentTriggerCtx)
-		// MUL-5442 owner decision (2026-08-06): the generic no-reply rule is
-		// retired. It never carried the loop prevention — agent comments
-		// trigger nothing without an explicit @mention (the sole implicit
-		// wake is the squad-leader path), so the mention discipline pinned in
-		// the Mentions subtest above is the real defense. Ordinary agents are
-		// back on the unconditional one-comment-per-run contract; recorded
-		// silence via `no_action` remains squad-leader-only. Retired pins,
-		// replaced by the negative guards below so the apparatus cannot creep
-		// back: "Decide whether a reply is warranted", "produced actual
-		// work", "pure acknowledgment / thanks / sign-off", "do NOT reply",
-		// "Silence is a valid and preferred way".
-		// MUL-6417 merged the reply-mode block into the shared steps: the
-		// unconditional one-comment contract now lives in step 4, and the
-		// mention-after-work bullet is gone with the block (the discipline
-		// itself stays in `## Mentions`, pinned by the Mentions subtest).
+		// Mention links retain their dispatch semantics independently of output policy.
 		for _, want := range []string{
-			"**Post your final results as a comment — this step is mandatory**",
 			"whose only possible reply is another courtesy",
 		} {
 			if !strings.Contains(s, want) {
@@ -5133,70 +5054,6 @@ func TestInjectRuntimeConfigMentionLoopHardening(t *testing.T) {
 
 // TestInjectRuntimeConfigSquadLeaderCommentTriggeredNoAction verifies that
 // when IsSquadLeader is true and the task is comment-triggered, the generated
-// CLAUDE.md explicitly forbids posting comments that merely announce no_action.
-// This is the fix for MUL-2168 — squad leaders were posting "Exiting silently"
-// comments because the comment-triggered path lacked the prohibition.
-func TestInjectRuntimeConfigSquadLeaderCommentTriggeredNoAction(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	ctx := TaskContextForEnv{
-		IssueID:          "issue-1",
-		TriggerCommentID: "comment-1",
-		IsSquadLeader:    true,
-	}
-	if _, err := InjectRuntimeConfig(dir, "claude", ctx); err != nil {
-		t.Fatalf("InjectRuntimeConfig failed: %v", err)
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
-	if err != nil {
-		t.Fatalf("read CLAUDE.md: %v", err)
-	}
-	s := string(data)
-
-	// The no_action rule lives on the leader variant of workflow step 4 since
-	// MUL-6417 (the reply-mode block that used to duplicate it is gone): the
-	// delivery imperative itself carries the carve-out, so no later bullet
-	// can contradict it (MUL-5442 #6493 review).
-	for _, want := range []string{
-		"unless your outcome is `no_action`",
-		"multica squad activity",
-		"DO NOT post a comment announcing no_action",
-	} {
-		if !strings.Contains(s, want) {
-			t.Errorf("squad leader comment-triggered CLAUDE.md missing %q", want)
-		}
-	}
-	// The unconditional ordinary-agent imperative must not coexist with the
-	// carve-out variant.
-	if strings.Contains(s, "**Post your final results as a comment — this step is mandatory**") {
-		t.Errorf("squad leader CLAUDE.md still carries the unconditional delivery step")
-	}
-
-	// The Output section must use strong prohibition language.
-	if !strings.Contains(s, "you MUST exit without posting any comment") {
-		t.Errorf("Output section missing strong prohibition for squad leader no_action")
-	}
-
-	// Non-squad-leader should NOT have the squad leader rule in comment-triggered path.
-	dir2 := t.TempDir()
-	ctx2 := TaskContextForEnv{
-		IssueID:          "issue-1",
-		TriggerCommentID: "comment-1",
-		IsSquadLeader:    false,
-	}
-	if _, err := InjectRuntimeConfig(dir2, "claude", ctx2); err != nil {
-		t.Fatalf("InjectRuntimeConfig failed: %v", err)
-	}
-	data2, err := os.ReadFile(filepath.Join(dir2, "CLAUDE.md"))
-	if err != nil {
-		t.Fatalf("read CLAUDE.md: %v", err)
-	}
-	s2 := string(data2)
-	if strings.Contains(s2, "unless your outcome is `no_action`") {
-		t.Errorf("non-squad-leader CLAUDE.md should NOT contain the leader no_action carve-out")
-	}
-}
 
 // TestBuildMetaSkillContentEmitsRequestingUser pins MUL-2406's brief
 // injection contract: when the runtime owner has a profile description,

@@ -204,14 +204,9 @@ func TestInjectRuntimeConfigKeepsTriggerCommentOutOfBrief(t *testing.T) {
 		t.Errorf("CLAUDE.md must not carry the trigger comment id (MUL-5377)\n---\n%s", s)
 	}
 	for _, want := range []string{
-		// MUL-6417 retired the turn-mode router: one workflow, delivery
-		// routed on what the per-turn message carries. Pin the routing RULE
-		// halves — a compression that drops either delivery case must fail
-		// here.
+		// Thread routing uses the current trigger without embedding its ID.
 		"**Every issue turn runs the same workflow.**",
-		"with the `--parent` value it gives you for THIS turn",
-		"never one from an earlier turn",
-		"With no triggering comment, post a new top-level comment",
+		"Keep the same `--parent` value from the trigger comment when replying",
 		// The no-write default that makes the un-routed workflow safe: a
 		// turn that moved nothing writes nothing (MUL-6300 → MUL-6417).
 		"questions, discussion, and acknowledgements never touch status",

@@ -403,6 +403,11 @@ WHERE id = $1;
 SELECT * FROM comment
 WHERE id = $1 AND workspace_id = $2;
 
+-- name: GetCommentForNotificationUpdate :one
+SELECT * FROM comment
+WHERE id = @id AND workspace_id = @workspace_id
+FOR UPDATE;
+
 -- name: GetThreadRoot :one
 -- Returns the thread-root comment for @comment_id by walking parent_id up to
 -- the row whose parent_id IS NULL. For a root comment it returns that comment

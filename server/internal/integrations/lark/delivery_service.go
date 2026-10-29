@@ -26,6 +26,7 @@ type ProactivePushParams struct {
 	IssueID            pgtype.UUID
 	SourceTaskID       pgtype.UUID
 	ParentCommentID    pgtype.UUID
+	CommentID          pgtype.UUID
 	Content            string
 	Post               json.RawMessage
 	IdempotencyKey     string
@@ -40,25 +41,66 @@ type ProactivePushResult struct {
 }
 
 var (
-	ErrNoAccessibleInstallation = errors.New("no active Feishu Bot is available to this agent")
-	ErrAmbiguousInstallations   = errors.New("multiple active Feishu Bots are available")
+	ErrNoAccessibleInstallation   = errors.New("no active Feishu Bot is available to this agent")
+	ErrAmbiguousInstallations     = errors.New("multiple active Feishu Bots are available")
+	ErrNotificationDeliveryFailed = errors.New("Feishu notification delivery failed")
 )
+
+type deliveryTxStarter interface {
+	Begin(context.Context) (pgx.Tx, error)
+}
 
 // DeliveryService is the single guarded entry point for agent-initiated
 // Feishu messages. The recipient is derived from the installation owner; a
 // caller can never supply an arbitrary open_id.
 type DeliveryService struct {
-	q       *db.Queries
-	store   *ChannelStore
-	install *InstallationService
-	client  APIClient
+	q         *db.Queries
+	store     *ChannelStore
+	install   *InstallationService
+	client    APIClient
+	txStarter deliveryTxStarter
 }
 
-func NewDeliveryService(q *db.Queries, store *ChannelStore, install *InstallationService, client APIClient) *DeliveryService {
-	return &DeliveryService{q: q, store: store, install: install, client: client}
+func NewDeliveryService(q *db.Queries, store *ChannelStore, install *InstallationService, client APIClient, txStarter deliveryTxStarter) *DeliveryService {
+	return &DeliveryService{q: q, store: store, install: install, client: client, txStarter: txStarter}
 }
 
 func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (ProactivePushResult, error) {
+	if !p.CommentID.Valid {
+		return s.push(ctx, p)
+	}
+	if s == nil || s.txStarter == nil {
+		return ProactivePushResult{}, errors.New("notification transaction service is unavailable")
+	}
+	if !p.IssueID.Valid || p.Content != "" || len(p.Post) != 0 || p.ParentCommentID.Valid {
+		return ProactivePushResult{}, errors.New("comment_id requires issue_id and excludes content, post and parent_id")
+	}
+	tx, err := s.txStarter.Begin(ctx)
+	if err != nil {
+		return ProactivePushResult{}, fmt.Errorf("%w: begin supplement: %v", ErrNotificationDeliveryFailed, err)
+	}
+	defer tx.Rollback(ctx)
+	copy := *s
+	copy.q = s.q.WithTx(tx)
+	comment, err := copy.q.GetCommentForNotificationUpdate(ctx, db.GetCommentForNotificationUpdateParams{ID: p.CommentID, WorkspaceID: p.WorkspaceID})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return ProactivePushResult{}, fmt.Errorf("%w: load comment: %v", ErrNotificationDeliveryFailed, err)
+	}
+	if err != nil || comment.IssueID != p.IssueID || comment.AuthorType != "agent" || comment.Type != "comment" {
+		return ProactivePushResult{}, errors.New("comment_id must reference an agent comment in this issue")
+	}
+	p.Content = comment.Content
+	p.IdempotencyKey = "workflow:comment:" + uuidString(p.CommentID)
+	result, sendErr := copy.push(ctx, p)
+	// Persist failed attempts as well so a retry can reuse the delivery. The
+	// comment lock serializes supplements across server instances.
+	if err := tx.Commit(ctx); err != nil {
+		return ProactivePushResult{}, fmt.Errorf("%w: commit supplement: %v", ErrNotificationDeliveryFailed, err)
+	}
+	return result, sendErr
+}
+
+func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (ProactivePushResult, error) {
 	if s == nil || s.q == nil || s.store == nil || s.install == nil || s.client == nil {
 		return ProactivePushResult{}, errors.New("feishu delivery service is not configured")
 	}
@@ -182,10 +224,21 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 	delivery, err := s.q.GetProactiveDeliveryByKey(ctx, db.GetProactiveDeliveryByKeyParams{
 		InstallationID: inst.ID, RequestKey: textOrNull(p.IdempotencyKey),
 	})
-	var sourceCommentID pgtype.UUID
+	if p.CommentID.Valid {
+		existing, lookupErr := s.q.GetNotificationForComment(ctx, db.GetNotificationForCommentParams{
+			WorkspaceID: p.WorkspaceID, IssueID: p.IssueID, InstallationID: inst.ID, CommentID: p.CommentID,
+		})
+		if lookupErr == nil {
+			delivery, err = existing, nil
+			p.IdempotencyKey = existing.RequestKey.String
+		} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
+			return ProactivePushResult{}, fmt.Errorf("load comment notification: %w", lookupErr)
+		}
+	}
+	sourceCommentID := p.CommentID
 	if errors.Is(err, pgx.ErrNoRows) {
 		var chatSessionID pgtype.UUID
-		if p.IssueID.Valid {
+		if p.IssueID.Valid && !p.CommentID.Valid {
 			authorType := "agent"
 			if p.SystemNotification {
 				authorType = "system"
@@ -199,7 +252,7 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 				return ProactivePushResult{}, fmt.Errorf("persist proactive issue comment: %w", commentErr)
 			}
 			sourceCommentID = comment.ID
-		} else {
+		} else if !p.IssueID.Valid {
 			previous, previousErr := s.q.GetLatestProactiveChatDelivery(ctx, db.GetLatestProactiveChatDeliveryParams{
 				InstallationID: inst.ID, AgentID: p.AgentID,
 			})
@@ -239,12 +292,15 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 	} else if err != nil {
 		return ProactivePushResult{}, fmt.Errorf("load proactive delivery: %w", err)
 	}
+	if p.CommentID.Valid && (delivery.WorkspaceID != p.WorkspaceID || delivery.IssueID != p.IssueID) {
+		return ProactivePushResult{}, errors.New("notification key belongs to another issue")
+	}
 	messages, err := s.q.ListChannelDeliveryMessages(ctx, delivery.ID)
 	if err != nil {
 		return ProactivePushResult{}, fmt.Errorf("list proactive messages: %w", err)
 	}
 	for _, message := range messages {
-		if message.Status == "sent" && message.ChannelMessageID.Valid {
+		if message.Status == "sent" && message.ChannelMessageID.Valid && (!p.CommentID.Valid || message.SourceCommentID == p.CommentID) {
 			return ProactivePushResult{InstallationID: inst.ID, DeliveryID: delivery.ID, MessageID: message.ChannelMessageID.String, Duplicate: true}, nil
 		}
 	}
@@ -253,6 +309,9 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 	})
 	if err != nil {
 		return ProactivePushResult{}, fmt.Errorf("create proactive message: %w", err)
+	}
+	if p.CommentID.Valid && message.SourceCommentID != p.CommentID {
+		return ProactivePushResult{}, errors.New("notification key belongs to another comment")
 	}
 	if p.IssueID.Valid && p.Event != "" && !p.SystemNotification {
 		details, _ := json.Marshal(map[string]string{"event": p.Event, "source_task_id": uuidString(p.SourceTaskID)})
@@ -294,10 +353,10 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 	if err != nil {
 		_, _ = s.q.MarkChannelDeliveryMessageFailed(ctx, db.MarkChannelDeliveryMessageFailedParams{ID: message.ID, LastError: textOrNull("send_failed")})
 		_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "failed", TerminalReason: textOrNull("send_failed")})
-		return ProactivePushResult{}, err
+		return ProactivePushResult{}, fmt.Errorf("%w: %v", ErrNotificationDeliveryFailed, err)
 	}
 	if _, err := s.q.MarkChannelDeliveryMessageSent(ctx, db.MarkChannelDeliveryMessageSentParams{ID: message.ID, ChannelMessageID: textOrNull(messageID)}); err != nil {
-		return ProactivePushResult{}, fmt.Errorf("persist proactive message id: %w", err)
+		return ProactivePushResult{}, fmt.Errorf("%w: persist message id: %v", ErrNotificationDeliveryFailed, err)
 	}
 	_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "sent", TerminalReason: textOrNull("sent")})
 	return ProactivePushResult{InstallationID: inst.ID, DeliveryID: delivery.ID, MessageID: messageID}, nil

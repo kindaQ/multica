@@ -616,7 +616,7 @@ func main() {
 		go runAutopilotQuotaReconciler(autopilotCtx, autopilotSvc)
 	}
 	go runDBStatsLogger(sweepCtx, pool)
-	go handler.NewTaskSilentExitMonitor(queries, h.LarkDelivery, appURLFromEnv()).Run(sweepCtx)
+	go handler.NewTaskSilentExitMonitor(queries, h.LarkDelivery, h.TaskService, appURLFromEnv()).Run(sweepCtx)
 	if h.WebhookDeliveryWorker != nil {
 		go h.WebhookDeliveryWorker.Run(sweepCtx)
 	}
