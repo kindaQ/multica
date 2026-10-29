@@ -2,6 +2,7 @@ import { CheckCircle2, ChevronRight } from "lucide-react";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { Card } from "@multica/ui/components/ui/card";
 import type { TimelineEntry } from "@multica/core/types";
+import { isDeletedComment } from "@multica/core/issues/comment-deletion";
 import { resolveActorDisplayName } from "@multica/core/issues/actor-display-name";
 import { useT } from "../../i18n";
 
@@ -22,6 +23,7 @@ const MAX_NAMED_AUTHORS = 2;
 
 // Distinct authors across `entries`, first-seen order, collapsed to a label
 // ("Alice", "Alice, Bob", "Alice, Bob and 2 others"). Shared by both bars.
+// Deleted comments name no author.
 function useAuthorsLabel(entries: TimelineEntry[]): string {
   const { t } = useT("issues");
   const { getActorName } = useActorName();
@@ -29,6 +31,7 @@ function useAuthorsLabel(entries: TimelineEntry[]): string {
   const seen = new Set<string>();
   const authors: TimelineEntry[] = [];
   for (const e of entries) {
+    if (isDeletedComment(e)) continue;
     const key = `${e.actor_type}:${e.actor_id}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -36,11 +39,11 @@ function useAuthorsLabel(entries: TimelineEntry[]): string {
   }
 
   if (authors.length <= MAX_NAMED_AUTHORS) {
-    return authors.map((a) => resolveActorDisplayName(a, getActorName)).join(", ");
+    return authors.map((a) => a.actor_name || resolveActorDisplayName(a, getActorName)).join(", ");
   }
   const named = authors
     .slice(0, MAX_NAMED_AUTHORS)
-    .map((a) => resolveActorDisplayName(a, getActorName))
+    .map((a) => a.actor_name || resolveActorDisplayName(a, getActorName))
     .join(", ");
   return t(($) => $.comment.resolve.bar_authors_more, {
     names: named,
@@ -55,7 +58,9 @@ function useAuthorsLabel(entries: TimelineEntry[]): string {
 export function ResolvedThreadBar({ entry, replies, onExpand }: ResolvedThreadBarProps) {
   const { t } = useT("issues");
   const authorsLabel = useAuthorsLabel([entry, ...replies]);
-  const count = 1 + replies.length;
+  // Deleted replies render nothing when the thread is expanded, so the folded
+  // count must not promise them either.
+  const count = 1 + replies.filter((reply) => !isDeletedComment(reply)).length;
 
   return (
     <Card className="!py-0 !gap-0 overflow-hidden">

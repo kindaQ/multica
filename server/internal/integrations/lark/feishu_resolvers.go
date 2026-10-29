@@ -189,8 +189,9 @@ func (r *feishuSessionBinder) StartSession(ctx context.Context, p engine.StartSe
 			BindingKey: bindingKey, BindingConfig: config, ChatType: p.Message.Source.ChatType,
 		},
 		Initiator: p.Sender,
-		Body:      p.Message.Text, MessageID: p.Message.MessageID, ThreadID: p.Message.Source.ThreadID,
-		ClaimToken: p.ClaimToken, MediaPendingSeconds: p.MediaPendingSeconds,
+		Body:      p.Message.Text, CommandText: p.Message.CommandText, MessageID: p.Message.MessageID, ThreadID: p.Message.Source.ThreadID,
+		SenderChannelID: p.Message.Source.SenderID,
+		ClaimToken:      p.ClaimToken, MediaPendingSeconds: p.MediaPendingSeconds,
 		PersistMessage: p.PersistMessage, HistoryBoundaryPending: p.HistoryBoundaryPending,
 		BeforeCommit: p.BeforeCommit,
 	})
@@ -257,6 +258,7 @@ func (r *feishuSessionBinder) AppendMessage(ctx context.Context, p engine.Append
 		CommandText:         commandText,
 		MessageID:           p.Message.MessageID,
 		ThreadID:            p.Message.Source.ThreadID,
+		SenderChannelID:     p.Message.Source.SenderID,
 		ClaimToken:          p.ClaimToken,
 		RouteContextID:      p.RouteContextID,
 		MediaPendingSeconds: p.MediaPendingSeconds,
@@ -327,6 +329,7 @@ func dispatchResultFromEngine(res engine.Result) DispatchResult {
 		IssueID:            res.IssueID,
 		IssueNumber:        res.IssueNumber,
 		IssueIdentifier:    res.IssueIdentifier,
+		IssueWorkspaceSlug: res.IssueWorkspaceSlug,
 		IssueTitle:         res.IssueTitle,
 		IssueDuplicate:     res.IssueDuplicate,
 		Message:            res.Message,
@@ -338,19 +341,31 @@ func dispatchResultFromEngine(res engine.Result) DispatchResult {
 
 type feishuTypingNotifier struct{ mgr *TypingIndicatorManager }
 
-func (r *feishuTypingNotifier) OnIngested(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage, sessionID pgtype.UUID) {
+func (r *feishuTypingNotifier) OnIngested(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage, sessionID pgtype.UUID, chatMessageID pgtype.UUID) {
 	larkInst, ok := inst.Platform.(Installation)
 	if !ok {
 		return
 	}
 	lm, _ := larkMsgFromRaw(msg)
-	r.mgr.Add(ctx, larkInst, sessionID, msg.MessageID, lm.CreateTime)
+	r.mgr.Add(ctx, larkInst, sessionID, msg.MessageID, lm.CreateTime, chatMessageID)
+}
+
+// OnIngestedForTask covers the issue route: that message never becomes a
+// chat_message row, so the task it created is the only anchor whose terminal
+// state can retire the badge.
+func (r *feishuTypingNotifier) OnIngestedForTask(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage, taskID pgtype.UUID) {
+	larkInst, ok := inst.Platform.(Installation)
+	if !ok {
+		return
+	}
+	lm, _ := larkMsgFromRaw(msg)
+	r.mgr.AddForTask(ctx, larkInst, taskID, msg.MessageID, lm.CreateTime)
 }
 
 // OnSettled clears the reaction when the run trigger enqueued no task (agent
 // offline / archived, or an enqueue failure) — the Patcher's bus-driven clear on
 // chat-done / task-failed never fires for those, so without this the Typing
 // reaction sticks.
-func (r *feishuTypingNotifier) OnSettled(ctx context.Context, sessionID pgtype.UUID) {
-	r.mgr.Clear(ctx, sessionID)
+func (r *feishuTypingNotifier) OnSettled(ctx context.Context, sessionID pgtype.UUID, scope engine.TypingSettlement) {
+	r.mgr.Settle(ctx, sessionID, scope)
 }

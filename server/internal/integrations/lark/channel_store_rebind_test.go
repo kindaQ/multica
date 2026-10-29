@@ -326,8 +326,8 @@ VALUES ($1, $2, $3, 'feishu', 'ou_rb_user')
 			t.Fatalf("insert user binding: %v", err)
 		}
 		if _, err := pool.Exec(ctx, `
-INSERT INTO channel_chat_session_binding (chat_session_id, installation_id, channel_type, channel_chat_id, chat_type)
-VALUES ($1, $2, 'feishu', 'oc_rb_chat', 'p2p')
+INSERT INTO channel_chat_session_binding (chat_session_id, installation_id, agent_id, channel_type, channel_chat_id, chat_type)
+VALUES ($1, $2, (SELECT agent_id FROM channel_installation WHERE id = $2), 'feishu', 'oc_rb_chat', 'p2p')
 `, rbChatSess, installID); err != nil {
 			t.Fatalf("insert chat-session binding: %v", err)
 		}
@@ -452,8 +452,8 @@ RETURNING id
 	}
 	seed(`INSERT INTO channel_user_binding (workspace_id, multica_user_id, installation_id, channel_type, channel_user_id)
 VALUES ($1, $2, $3, 'feishu', 'ou_rb_user')`, rbWS, rbUser, oldID)
-	seed(`INSERT INTO channel_chat_session_binding (chat_session_id, installation_id, channel_type, channel_chat_id, chat_type)
-VALUES ($1, $2, 'feishu', 'oc_rb_chat', 'p2p')`, rbChatSess, oldID)
+	seed(`INSERT INTO channel_chat_session_binding (chat_session_id, installation_id, agent_id, channel_type, channel_chat_id, chat_type)
+VALUES ($1, $2, (SELECT agent_id FROM channel_installation WHERE id = $2), 'feishu', 'oc_rb_chat', 'p2p')`, rbChatSess, oldID)
 	seed(`INSERT INTO channel_outbound_card_message (chat_session_id, channel_type, channel_chat_id, channel_card_message_id, status)
 VALUES ($1, 'feishu', 'oc_rb_chat', 'om_rb_card', 'final')`, rbChatSess)
 	seed(`INSERT INTO channel_binding_token (token_hash, workspace_id, installation_id, channel_type, channel_user_id, expires_at)
@@ -561,8 +561,8 @@ RETURNING id
 	}
 	seed(`INSERT INTO channel_user_binding (workspace_id, multica_user_id, installation_id, channel_type, channel_user_id)
 VALUES ($1, $2, $3, 'feishu', 'ou_rb_user')`, rbWS, rbUser, idStr)
-	seed(`INSERT INTO channel_chat_session_binding (chat_session_id, installation_id, channel_type, channel_chat_id, chat_type)
-VALUES ($1, $2, 'feishu', 'oc_rb_chat', 'p2p')`, rbChatSess, idStr)
+	seed(`INSERT INTO channel_chat_session_binding (chat_session_id, installation_id, agent_id, channel_type, channel_chat_id, chat_type)
+VALUES ($1, $2, (SELECT agent_id FROM channel_installation WHERE id = $2), 'feishu', 'oc_rb_chat', 'p2p')`, rbChatSess, idStr)
 	seed(`INSERT INTO channel_binding_token (token_hash, workspace_id, installation_id, channel_type, channel_user_id, expires_at)
 VALUES ($1, $2, $3, 'feishu', 'ou_rb_user', now() + interval '10 minutes')`, tokenHash, rbWS, idStr)
 	seed(`INSERT INTO channel_inbound_audit (installation_id, channel_type, event_type, channel_event_id, drop_reason)

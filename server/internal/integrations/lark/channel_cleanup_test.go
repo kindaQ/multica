@@ -49,8 +49,8 @@ func seedFullInstallation(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	t.Helper()
 	var id string
 	if err := pool.QueryRow(ctx, `
-INSERT INTO channel_installation (workspace_id, agent_id, channel_type, config, installer_user_id, status)
-VALUES ($1, $2, 'feishu', jsonb_build_object('app_id', $3::text), $4, 'active')
+INSERT INTO channel_installation (workspace_id, agent_id, target_type, target_id, channel_type, config, installer_user_id, status)
+VALUES ($1, $2, 'agent', $2, 'feishu', jsonb_build_object('app_id', $3::text), $4, 'active')
 RETURNING id
 `, ws, agent, app, ccInstaller).Scan(&id); err != nil {
 		t.Fatalf("seed installation app=%s: %v", app, err)
@@ -62,8 +62,8 @@ RETURNING id
 	}
 	exec(`INSERT INTO channel_user_binding (workspace_id, multica_user_id, installation_id, channel_type, channel_user_id)
 VALUES ($1, $2, $3, 'feishu', 'ou_cc_user')`, ws, ccUser, id)
-	exec(`INSERT INTO channel_chat_session_binding (chat_session_id, installation_id, channel_type, channel_chat_id, chat_type)
-VALUES ($1, $2, 'feishu', 'oc_cc_chat', 'p2p')`, chatSess, id)
+	exec(`INSERT INTO channel_chat_session_binding (chat_session_id, installation_id, agent_id, channel_type, channel_chat_id, chat_type)
+VALUES ($1, $2, (SELECT agent_id FROM channel_installation WHERE id = $2), 'feishu', 'oc_cc_chat', 'p2p')`, chatSess, id)
 	exec(`INSERT INTO channel_binding_token (token_hash, workspace_id, installation_id, channel_type, channel_user_id, expires_at)
 VALUES ($1, $2, $3, 'feishu', 'ou_cc_user', now() + interval '10 minutes')`, tokenHash, ws, id)
 	exec(`INSERT INTO channel_outbound_card_message (chat_session_id, channel_type, channel_chat_id, channel_card_message_id, status)

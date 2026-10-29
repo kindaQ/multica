@@ -49,39 +49,42 @@ function firstTitle(lanes: readonly { title: string }[]): string | undefined {
 }
 
 describe("columnOf", () => {
-  it("keeps every built-in status in its own column", () => {
-    expect(columnOf(issue({ status: "in_progress" }))).toBe("in_progress");
-    expect(columnOf(issue({ status: "blocked" }))).toBe("blocked");
-    expect(columnOf(issue({ status: "cancelled" }))).toBe("cancelled");
+  it("maps every built-in status onto its lifecycle category", () => {
+    expect(columnOf(issue({ status: "backlog" }))).toBe("unstarted");
+    expect(columnOf(issue({ status: "todo" }))).toBe("unstarted");
+    expect(columnOf(issue({ status: "in_progress" }))).toBe("started");
+    expect(columnOf(issue({ status: "blocked" }))).toBe("started");
+    expect(columnOf(issue({ status: "done" }))).toBe("done");
+    expect(columnOf(issue({ status: "cancelled" }))).toBe("closed");
   });
 
-  it("falls a custom status into todo rather than into no column", () => {
+  it("falls a custom status into unstarted rather than into no column", () => {
     // The admin feed carries no status_category, so a workspace-defined status
-    // cannot be resolved. Landing in todo keeps the card visible; dropping it
-    // would make the issue invisible on the board.
-    expect(columnOf(issue({ status: "awaiting_response" }))).toBe("todo");
+    // cannot be resolved. Landing in unstarted keeps the card visible; dropping
+    // it would make the issue invisible on the board.
+    expect(columnOf(issue({ status: "awaiting_response" }))).toBe("unstarted");
   });
 });
 
 describe("visibleCategories", () => {
   it("returns the full ordered set when nothing is filtered", () => {
     expect(visibleCategories([], [])).toEqual([
-      "backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled",
+      "unstarted", "started", "done", "closed",
     ]);
   });
 
   it("keeps a hidden column out and preserves category order", () => {
-    expect(visibleCategories(["done", "backlog"], [])).toEqual([
-      "todo", "in_progress", "in_review", "blocked", "cancelled",
+    expect(visibleCategories(["done", "closed"], [])).toEqual([
+      "unstarted", "started",
     ]);
   });
 
   it("narrows to the focused set only when one is chosen", () => {
-    expect(visibleCategories([], ["done", "in_progress"])).toEqual(["in_progress", "done"]);
+    expect(visibleCategories([], ["done", "started"])).toEqual(["started", "done"]);
   });
 
   it("applies both — a hidden category never returns via a focused set", () => {
-    expect(visibleCategories(["done"], ["done", "blocked"])).toEqual(["blocked"]);
+    expect(visibleCategories(["done"], ["done", "started"])).toEqual(["started"]);
   });
 });
 
@@ -137,16 +140,16 @@ describe("buildLanes", () => {
         issue({ id: "3", workspace_id: "w2", workspace_name: "Beta", status: "todo" }),
       ],
       "workspace",
-      ["todo", "done", "blocked"],
+      ["unstarted", "started", "done"],
       new Set(["w1"]),
       () => null,
     );
     expect(lanes.map((lane) => lane.title)).toEqual(["Alpha", "Beta"]);
     const alpha = lanes[0];
     expect(alpha?.total).toBe(2);
-    expect(alpha?.cells.get("todo")?.map((row) => row.id)).toEqual(["1"]);
+    expect(alpha?.cells.get("unstarted")?.map((row) => row.id)).toEqual(["1"]);
     expect(alpha?.cells.get("done")?.map((row) => row.id)).toEqual(["2"]);
-    expect(alpha?.cells.get("blocked")).toEqual([]);
+    expect(alpha?.cells.get("started")).toEqual([]);
   });
 
   it("marks a lane read-only only when every issue in it is foreign", () => {
@@ -156,7 +159,7 @@ describe("buildLanes", () => {
         issue({ id: "2", workspace_id: "w2", workspace_name: "Beta" }),
       ],
       "workspace",
-      ["todo"],
+      ["unstarted"],
       new Set(["w1"]),
       () => null,
     );
@@ -174,7 +177,7 @@ describe("buildLanes", () => {
         issue({ id: "2", workspace_id: "w2", workspace_name: "Beta" }),
       ],
       "owner",
-      ["todo"],
+      ["unstarted"],
       new Set(["w1"]),
       () => "same-owner",
     );
@@ -189,7 +192,7 @@ describe("buildLanes", () => {
         issue({ id: "2", agent_id: "a1", agent_name: "Builder" }),
       ],
       "agent",
-      ["todo"],
+      ["unstarted"],
       new Set(["w1"]),
       () => null,
     );
@@ -204,7 +207,7 @@ describe("buildLanes", () => {
         issue({ id: "3", workspace_id: "w2", workspace_name: "Busy" }),
       ],
       "workspace",
-      ["todo"],
+      ["unstarted"],
       new Set<string>(),
       () => null,
     );

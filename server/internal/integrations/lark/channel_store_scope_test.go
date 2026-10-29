@@ -81,8 +81,8 @@ func TestChannelStore_ScopesToFeishu(t *testing.T) {
 	insertInstallation := func(channelType, app string) pgtype.UUID {
 		var id string
 		if err := pool.QueryRow(ctx, `
-INSERT INTO channel_installation (workspace_id, agent_id, channel_type, config, installer_user_id)
-VALUES ($1, $2, $3, jsonb_build_object('app_id', $4::text), $5)
+INSERT INTO channel_installation (workspace_id, agent_id, target_type, target_id, channel_type, config, installer_user_id)
+VALUES ($1, $2, 'agent', $2, $3, jsonb_build_object('app_id', $4::text), $5)
 RETURNING id
 `, wsID, agentID, channelType, app, installerID).Scan(&id); err != nil {
 			t.Fatalf("insert %s installation: %v", channelType, err)
@@ -94,8 +94,8 @@ RETURNING id
 
 	// A non-Feishu binding/card sharing this test's chat_session and task.
 	if _, err := pool.Exec(ctx, `
-INSERT INTO channel_chat_session_binding (chat_session_id, installation_id, channel_type, channel_chat_id, chat_type)
-VALUES ($1, $2, 'slack', 'oc_scope_slack', 'p2p')
+INSERT INTO channel_chat_session_binding (chat_session_id, installation_id, agent_id, channel_type, channel_chat_id, chat_type)
+VALUES ($1, $2, (SELECT agent_id FROM channel_installation WHERE id = $2), 'slack', 'oc_scope_slack', 'p2p')
 `, chatSessionID, slackID); err != nil {
 		t.Fatalf("insert slack chat binding: %v", err)
 	}

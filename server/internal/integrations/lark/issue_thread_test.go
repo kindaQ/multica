@@ -863,7 +863,7 @@ func TestSendChatReplyOpensIssueTopic(t *testing.T) {
 			Logger: discardLogger(),
 		})
 
-		if err := patcher.sendChatReply(ctx, InstallationCredentials{}, binding, payload, "", issueID, ws); err != nil {
+		if err := patcher.sendChatReply(ctx, InstallationCredentials{}, binding, "", payload, "", issueID, ws); err != nil {
 			t.Fatalf("send chat reply: %v", err)
 		}
 		if len(api.textSent) != 2 {
@@ -898,7 +898,7 @@ func TestSendChatReplyOpensIssueTopic(t *testing.T) {
 			Logger: discardLogger(),
 		})
 
-		if err := patcher.sendChatReply(ctx, InstallationCredentials{}, binding, payload, "", issueID, ws); err != nil {
+		if err := patcher.sendChatReply(ctx, InstallationCredentials{}, binding, "", payload, "", issueID, ws); err != nil {
 			t.Fatalf("send chat reply: %v", err)
 		}
 		if len(api.textSent) != 1 {

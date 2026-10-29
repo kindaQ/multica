@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/integrations/channel/engine"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -284,16 +285,10 @@ func (p *Patcher) SetTypingIndicatorManager(m *TypingIndicatorManager) {
 //     BroadcastCancelledTasks resolved each task's workspace through its
 //     chat_session, the same row its transaction had just deleted, and an
 //     event with no workspace is dropped before it reaches the bus. It now
-//     takes the workspace from its caller. Two holes are left, neither of
-//     them a missing subscription: archiving an agent stays silent by
-//     choice — agent:archived invalidates every client's task list
-//     instead — and no list refresh removes a Lark reaction; and an
-//     ending that arrives while the reaction is still being added clears
-//     nothing, because Add records its state only after the Lark call
-//     returns, so the badge lands after the clear with nothing left to
-//     take it off. That second one predates task:cancelled — chat-done
-//     and task-failed race the add the same way — and closing it needs a
-//     per-session generation the add can check when its call returns.
+//     takes the workspace from its caller. Archiving an agent also publishes
+//     task:cancelled for chat tasks after commit, clearing their reactions
+//     through this subscription. Clear marks in-flight adds as ended so a
+//     late Add removes its own reaction when the HTTP call returns.
 //
 // We deliberately do NOT subscribe to EventTaskQueued / EventTaskRunning
 // (no thinking-card lifecycle anymore — adds noise without value) or to
@@ -310,7 +305,6 @@ func (p *Patcher) Register(bus *events.Bus) {
 	bus.Subscribe(protocol.EventCommentCreated, p.handleEvent)
 	bus.Subscribe(protocol.EventReactionAdded, p.handleEvent)
 	bus.Subscribe(protocol.EventChatDone, p.handleEvent)
-	bus.Subscribe(protocol.EventTaskCancelled, p.handleEvent)
 }
 
 func (p *Patcher) handleEvent(e events.Event) {
@@ -344,42 +338,31 @@ func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
 		return nil
 	}
 	if !chatSessionID.Valid {
+		// An issue-routed badge is anchored on the task, so its terminal state is
+		// what releases it.
 		if p.typingIndicator != nil {
-			p.typingIndicator.Clear(ctx, taskID)
+			p.typingIndicator.ReconcileTask(ctx, taskID)
 		}
 		return p.processIssueTerminal(ctx, taskID, e)
 	}
-	// A cancelled run has no reply to place, so the only thing owed to the user
-	// is taking the Typing badge off. That runs before every lookup below,
-	// because each of them can answer "no" for a run that still has a badge on
-	// screen:
-	//
-	//   - the binding is gone by the time a session delete's cancels are
-	//     broadcast (they fire after the transaction that dropped it commits);
-	//
-	//   - the origin classification answers "does this answer belong on Lark",
-	//     and a task cancelled for owning an empty input batch — the failure
-	//     #6611 fixed the cause of — reports no channel-ingested messages, so a
-	//     clear behind it would be skipped on exactly the run that most needs
-	//     it. A cancellation has no answer to misroute, so the question does not
-	//     arise.
-	//
-	// Nothing is posted here, so neither gate is protecting anything: the badge
-	// is Lark's own, and Clear only touches sessions this process put one on.
-	// The clear is keyed by session rather than by turn, so cancelling one of
-	// two turns in a session takes the badge off both; the worst that costs is a
-	// missing badge on a turn still running.
+	// Cleanup runs after reply delivery (including failed sends and early
+	// returns), with its own budget. A slow reaction API cannot consume the
+	// reply's context deadline. The bus still waits for bounded cleanup.
+	if p.typingIndicator != nil {
+		defer func() {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), typingCleanupTimeout)
+			defer cancel()
+			covered := p.typingIndicator.Reconcile(cleanupCtx, chatSessionID)
+			p.sweepTypingForTask(cleanupCtx, taskID, e.ChannelReactionTarget, covered)
+		}()
+	}
 	if e.Type == protocol.EventTaskCancelled {
-		if p.typingIndicator != nil {
-			p.typingIndicator.Clear(ctx, chatSessionID)
-		}
 		return nil
 	}
 
 	delivery, err := p.queries.GetChannelTaskDelivery(ctx, taskID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			// Direct Multica task or violated snapshot invariant — fail closed.
 			return nil
 		}
 		return fmt.Errorf("lookup lark task delivery: %w", err)
@@ -391,6 +374,7 @@ func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
 		ID: delivery.BindingID, InstallationID: delivery.InstallationID,
 		ChannelChatID: delivery.ChannelChatID, ChatType: delivery.ChatType, Config: delivery.Config,
 		LastMessageID: delivery.ChannelMessageID, LastThreadID: delivery.ChannelThreadID,
+		LastSenderID: delivery.ChannelSenderID,
 	}
 
 	// Only bound sessions reach here, so classify the task origin before
@@ -408,6 +392,11 @@ func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
 		return fmt.Errorf("classify task input origin: %w", err)
 	}
 	if !deliver {
+		return nil
+	}
+
+	if topicSendWithoutTrigger(binding) {
+		slog.Warn("lark: missing trigger message for topic-isolated reply", "task_id", uuidString(taskID))
 		return nil
 	}
 
@@ -430,13 +419,6 @@ func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
 		agentName = agent.Name
 	}
 
-	// Clear the "processing" reaction before the reply is visible so the
-	// user sees a clean transition. Best-effort: a failure here is logged
-	// but does not block the actual reply.
-	if p.typingIndicator != nil {
-		p.typingIndicator.Clear(ctx, chatSessionID)
-	}
-
 	// Which issue this task's replies belong to. It is needed before any topic
 	// can be opened: the issue decides the topic. The resolution is skipped
 	// entirely when the workspace is opted out, so a switched-off workspace keeps
@@ -457,13 +439,15 @@ func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
 			}
 			return p.sendDeliveryMessage(ctx, dq, delivery, pgtype.UUID{}, "chat:done", content, proactiveMessageFooter(agentName, ""))
 		}
-		return p.sendChatReply(ctx, creds, binding, e.Payload, proactiveMessageFooter(agentName, ""), issueID, inst.WorkspaceID)
+		return p.sendChatReply(ctx, creds, binding, mentionOpenID(binding), e.Payload, proactiveMessageFooter(agentName, ""), issueID, inst.WorkspaceID)
 	case protocol.EventTaskFailed:
 		return p.fail(ctx, creds, binding, taskID, agentName, e.Payload, issueID, inst.WorkspaceID)
 	}
 	return nil
 }
 
+// processIssueReaction turns a user emoji reaction on an agent message into the
+// local issue-steer input.
 func (p *Patcher) processIssueReaction(ctx context.Context, e events.Event) error {
 	if e.ActorType != "agent" {
 		return nil
@@ -471,9 +455,6 @@ func (p *Patcher) processIssueReaction(ctx context.Context, e events.Event) erro
 	taskID := pgtype.UUID{}
 	if err := taskID.Scan(e.TaskID); err != nil || !taskID.Valid {
 		return nil
-	}
-	if p.typingIndicator != nil {
-		p.typingIndicator.Clear(ctx, taskID)
 	}
 	root, ok := e.Payload.(map[string]any)
 	if !ok {
@@ -606,7 +587,7 @@ func (p *Patcher) processIssueComment(ctx context.Context, e events.Event) error
 		}
 	}
 	if p.typingIndicator != nil {
-		p.typingIndicator.Clear(ctx, comment.taskID)
+		p.typingIndicator.ReconcileTask(ctx, comment.taskID)
 	}
 	deliveries, err := dq.ListChannelDeliveriesByTask(ctx, comment.taskID)
 	if err != nil {
@@ -842,6 +823,85 @@ func (p *Patcher) deliveryFooter(ctx context.Context, delivery db.ChannelDeliver
 	return proactiveMessageFooter(agentName, issueIdentifier)
 }
 
+// sweepTypingForTask uses the frozen trigger message. Session deletion carries
+// that anchor on the internal event before deleting the delivery row.
+func (p *Patcher) sweepTypingForTask(ctx context.Context, taskID pgtype.UUID, target *events.ChannelReactionTarget, covered map[string]bool) {
+	delivery, err := p.queries.GetChannelTaskDelivery(ctx, taskID)
+	if errors.Is(err, pgx.ErrNoRows) && target != nil {
+		installationID, parseErr := util.ParseUUID(target.InstallationID)
+		if parseErr != nil {
+			return
+		}
+		delivery = db.ChannelTaskDelivery{
+			ChannelType: target.ChannelType, InstallationID: installationID,
+			ChannelMessageID: pgtype.Text{String: target.MessageID, Valid: target.MessageID != ""},
+		}
+		err = nil
+	}
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			p.cfg.Logger.Warn("lark patcher: typing sweep delivery lookup failed",
+				"task_id", uuidString(taskID),
+				"error", err,
+			)
+		}
+		return
+	}
+	if delivery.ChannelType != channelTypeFeishu || !delivery.ChannelMessageID.Valid || delivery.ChannelMessageID.String == "" {
+		return
+	}
+	if covered[uuidString(delivery.InstallationID)+"/"+delivery.ChannelMessageID.String] {
+		return
+	}
+	inst, err := p.queries.GetLarkInstallation(ctx, delivery.InstallationID)
+	if err != nil {
+		p.cfg.Logger.Warn("lark patcher: typing sweep installation lookup failed",
+			"task_id", uuidString(taskID),
+			"error", err,
+		)
+		return
+	}
+	creds, err := p.installationCredentials(inst)
+	if err != nil {
+		p.cfg.Logger.Warn("lark patcher: typing sweep credentials resolution failed",
+			"task_id", uuidString(taskID),
+			"error", err,
+		)
+		return
+	}
+	p.typingIndicator.SweepMessage(ctx, creds, delivery.ChannelMessageID.String)
+}
+
+// mentionOpenID returns the Feishu open_id to @-mention on this reply, or ""
+// for "send without a mention".
+//
+// It reads the sender frozen onto this task's delivery row — the same
+// per-task snapshot the reply target comes from, recorded together with it on
+// the inbound turn. Two properties follow, and both matter:
+//
+//   - The mention names the account that sent THIS trigger, not whoever
+//     messaged the chat most recently, so a slow answer cannot mention a
+//     later speaker.
+//
+//   - It is the exact platform identity, not one re-derived from the Multica
+//     member. channel_user_binding is unique on (installation_id,
+//     channel_user_id) only, so one member can hold several open_ids on a
+//     single installation; a member-keyed reverse lookup would then be free
+//     to name whichever it found first, and a reply to one account could
+//     mention another.
+//
+// Group chats only. A p2p reply already lands in a 1:1 conversation that
+// notifies on its own, so a mention there is pure noise.
+//
+// Pre-migration deliveries carry no sender and mention nobody, which is the
+// same degradation as an unresolvable one — the answer still goes out.
+func mentionOpenID(binding ChatSessionBinding) string {
+	if ChatType(binding.ChatType) != ChatTypeGroup || !binding.LastSenderID.Valid {
+		return ""
+	}
+	return binding.LastSenderID.String
+}
+
 // sendChatReply turns ChatDonePayload.Content into a Lark message.
 // The wire shape is chosen per-reply based on whether the body
 // contains any markdown syntax:
@@ -864,7 +924,7 @@ func (p *Patcher) deliveryFooter(ctx context.Context, delivery db.ChannelDeliver
 // the task without producing visible output, which only happens for
 // edge cases like a chat task that just acknowledged a system event;
 // not emitting a message there is the right product call.
-func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentials, binding ChatSessionBinding, payload any, footer string, issueID pgtype.UUID, workspaceID pgtype.UUID) error {
+func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentials, binding ChatSessionBinding, mentionOpenID string, payload any, footer string, issueID pgtype.UUID, workspaceID pgtype.UUID) error {
 	content := chatDoneContent(payload)
 	if content == "" {
 		return nil
@@ -884,18 +944,20 @@ func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentia
 	}
 	send := func(t ReplyTarget) error {
 		if containsMarkdown(content) {
+			markdown := prependMarkdownMention(mentionOpenID, content)
 			_, err := p.client.SendMarkdownCard(ctx, SendMarkdownCardParams{
 				InstallationID: creds,
 				ChatID:         outboundChatID(binding),
-				Markdown:       content,
+				Markdown:       markdown,
 				ReplyTarget:    t,
 			})
 			return err
 		}
+		text := prependTextMention(mentionOpenID, content)
 		_, err := p.client.SendTextMessage(ctx, SendTextParams{
 			InstallationID: creds,
 			ChatID:         outboundChatID(binding),
-			Text:           content,
+			Text:           text,
 			ReplyTarget:    t,
 		})
 		return err
@@ -918,27 +980,87 @@ func outboundChatID(b ChatSessionBinding) ChatID {
 	return ChatID(b.ChannelChatID)
 }
 
-// threadReplyTarget derives the outbound reply target from the chat
-// binding's most-recent inbound trigger. We thread the reply ONLY when
-// that trigger was itself inside a Lark topic (last_lark_thread_id
-// present): normal group / p2p chats keep the unchanged chat-level send
-// path, and only an @-mention that happened inside a thread gets a
-// threaded reply (replying to last_lark_message_id with reply_in_thread).
-// The zero ReplyTarget means "send at the chat level".
-func threadReplyTarget(binding ChatSessionBinding) ReplyTarget {
-	if binding.LastThreadID.Valid && binding.LastThreadID.String != "" &&
-		binding.LastMessageID.Valid && binding.LastMessageID.String != "" {
-		return ReplyTarget{MessageID: binding.LastMessageID.String, InThread: true}
+// threadReplyTarget derives the outbound reply target from the trigger
+// snapshot the delivery row froze for THIS task. Three cases:
+//
+//   - Trigger inside a Lark topic (last_lark_thread_id present) → reply
+//     with reply_in_thread so the answer stays in the 话题 rather than
+//     leaking into the main group chat. Unchanged.
+//
+//   - Trigger in an ordinary group → reply to that message natively
+//     (#8234). A standalone message in a busy group loses which of the
+//     several questions in flight it answers; the native reply is what
+//     restores that attribution.
+//
+//   - Anything else (p2p, or no trigger message id recorded) → the
+//     chat-level send, unchanged. A 1:1 conversation has no ambiguity
+//     for a quote to resolve, so quoting every DM turn would be chrome
+//     without a reader.
+//
+// isTopicIsolated reports whether this binding is one Lark topic (话题) rather
+// than a whole chat. larkSessionRouting writes a config only for topic
+// sessions — key "chat:thread", config {"chat_id": real} — so a decoded
+// chat_id IS the isolation marker. Pre-topic rows carry "{}" and plain chats
+// carry no config, both of which read as not isolated.
+func isTopicIsolated(b ChatSessionBinding) bool {
+	if len(b.Config) == 0 {
+		return false
 	}
-	return ReplyTarget{}
+	var cfg larkBindingConfig
+	if err := json.Unmarshal(b.Config, &cfg); err != nil {
+		return false
+	}
+	return cfg.ChatID != "" && cfg.ChatID != b.ChannelChatID
 }
 
-// sendWithThreadFallback runs send with the thread reply target and,
-// ONLY when the threaded attempt fails with a Lark error that means the
-// topic reply legitimately cannot land (message recalled, topic gone,
-// topics disabled, aggregated message — see
-// threadReplyUnsupportedCodes), retries once at the chat level so the
-// reply is not silently lost. Any other failure — transport error,
+// topicSendWithoutTrigger reports that this task belongs to a topic-isolated
+// session but carries no trigger message to reply to.
+//
+// It is the one combination Lark cannot serve. Slack and Telegram can place a
+// message in a thread from the thread id alone (thread_ts,
+// message_thread_id); Lark's only route into a topic is replying to a message
+// inside it, so with no trigger the send would fall through to
+// outboundChatID, which resolves the composite key to the whole chat. The
+// answer to a question asked in one topic would then appear in the main group
+// — not a confidentiality break (group members can open the topic either way)
+// but the wrong place, and the session isolation that topic routing exists to
+// provide would be silently undone.
+//
+// So we decline to send. The member can ask again, the answer is still in
+// Multica, and this is a one-time window: it is reachable only for
+// generations predating migration 460 that are recovered after deploy without
+// a new inbound turn, since every turn after deploy records a trigger before
+// its task is enqueued.
+//
+// Deliberately narrower than sendWithThreadFallback's chat-level retry, which
+// fires only when Lark reports the topic itself cannot receive the reply. The
+// topic is unusable there, so delivering beats losing the reply; here the
+// topic is fine and only our own bookkeeping is missing.
+func topicSendWithoutTrigger(b ChatSessionBinding) bool {
+	hasTrigger := b.LastMessageID.Valid && b.LastMessageID.String != ""
+	return isTopicIsolated(b) && !hasTrigger
+}
+
+func threadReplyTarget(binding ChatSessionBinding) ReplyTarget {
+	if !binding.LastMessageID.Valid || binding.LastMessageID.String == "" {
+		return ReplyTarget{}
+	}
+	if binding.LastThreadID.Valid && binding.LastThreadID.String != "" {
+		return ReplyTarget{MessageID: binding.LastMessageID.String, InThread: true}
+	}
+	if ChatType(binding.ChatType) != ChatTypeGroup {
+		return ReplyTarget{}
+	}
+	return ReplyTarget{MessageID: binding.LastMessageID.String}
+}
+
+// sendWithThreadFallback runs send against the reply target and, ONLY
+// when the attempt fails with a Lark error that means this specific
+// trigger message legitimately cannot receive a reply (message
+// recalled, invisible to the operator, self-destructing; plus the
+// topic-only cases: topic gone, topics disabled, aggregated message —
+// see threadReplyUnsupportedCodes), retries once at the chat level so
+// the reply is not silently lost. Any other failure — transport error,
 // 5xx, timeout, rate limit, or an ambiguous "the server may have
 // received it" error — is logged and returned as a failure rather than
 // retried: a blind chat-level retry could duplicate the reply or leak a
@@ -968,13 +1090,13 @@ func sendWithThreadFallback(log *slog.Logger, op string, target ReplyTarget, sen
 			}
 		}
 		if fallbackErr := send(ReplyTarget{}); fallbackErr != nil {
-			return fmt.Errorf("%s (chat-level fallback after thread-unsupported reply: %v): %w", op, err, fallbackErr)
+			return fmt.Errorf("%s (chat-level fallback after unusable reply target: %v): %w", op, err, fallbackErr)
 		}
 		return nil
 	}
 	if target.IsSet() {
-		log.Warn("lark: thread reply failed; not falling back (non-classified error)",
-			"op", op, "reply_message_id", target.MessageID, "error", err)
+		log.Warn("lark: reply failed; not falling back (non-classified error)",
+			"op", op, "reply_message_id", target.MessageID, "in_thread", target.InThread, "error", err)
 	}
 	return fmt.Errorf("%s: %w", op, err)
 }
