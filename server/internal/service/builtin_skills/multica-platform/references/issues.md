@@ -3,6 +3,7 @@
 Product contracts the runtime brief does not fully encode.
 
 - [Platform workflow checks](#platform-workflow-checks)
+- [Feishu issue topics](#feishu-issue-topics)
 - [PR linking](#pr-linking)
 - [Reading a linked PR's real state](#reading-a-linked-prs-real-state)
 - [Custom properties: typed workflow state](#custom-properties-typed-workflow-state)
@@ -33,6 +34,13 @@ comment; successful prior delivery is reused. Reuse this supplement for existing
 content instead of rewriting it with a new notification key. Create a new
 notification only when needed and no existing comment can be used. Each original
 task receives at most one check; checks do not trigger further checks.
+
+## Feishu issue topics
+
+When issue topics are enabled, notifications use the bot owner's direct-chat
+replies on that issue to locate its topic. This also applies to delegated work
+and notification supplements without a chat session or issue creation origin.
+The server handles routing; agents only supply the issue and notification content.
 
 ## PR linking
 

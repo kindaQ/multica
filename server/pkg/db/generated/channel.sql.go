@@ -2618,6 +2618,39 @@ func (q *Queries) GetIssueChatThreadByRootMessage(ctx context.Context, arg GetIs
 	return i, err
 }
 
+const getLatestIssueDirectChatForUser = `-- name: GetLatestIssueDirectChatForUser :one
+SELECT COALESCE(destination_chat_id, '') AS chat_id
+FROM channel_delivery
+WHERE workspace_id = $1 AND installation_id = $2
+  AND issue_id = $3 AND source_user_id = $4
+  AND channel_type = 'feishu' AND kind = 'conversation_reply'
+  AND chat_type = 'p2p' AND destination_chat_id IS NOT NULL
+  AND destination_chat_id <> ''
+ORDER BY created_at DESC, id DESC
+LIMIT 1
+`
+
+type GetLatestIssueDirectChatForUserParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	InstallationID pgtype.UUID `json:"installation_id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+	SourceUserID   pgtype.UUID `json:"source_user_id"`
+}
+
+// User replies to an issue establish its recipient's conversation even when
+// the issue was created outside a chat and later work runs without a session.
+func (q *Queries) GetLatestIssueDirectChatForUser(ctx context.Context, arg GetLatestIssueDirectChatForUserParams) (string, error) {
+	row := q.db.QueryRow(ctx, getLatestIssueDirectChatForUser,
+		arg.WorkspaceID,
+		arg.InstallationID,
+		arg.IssueID,
+		arg.SourceUserID,
+	)
+	var chat_id string
+	err := row.Scan(&chat_id)
+	return chat_id, err
+}
+
 const getLatestProactiveChatDelivery = `-- name: GetLatestProactiveChatDelivery :one
 SELECT id, workspace_id, installation_id, channel_type, kind, request_key, route_type, reply_policy, task_id, chat_session_id, issue_id, agent_id, source_user_id, destination_channel_user_id, destination_chat_id, destination_thread_id, destination_message_id, status, lease_token, lease_expires_at, attempt_count, next_attempt_at, terminal_reason, last_error, created_at, updated_at, chat_type FROM channel_delivery
 WHERE installation_id = $1

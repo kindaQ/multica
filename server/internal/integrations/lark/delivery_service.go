@@ -382,16 +382,8 @@ func (t proactiveTopicTarget) replyTarget() ReplyTarget {
 	return ReplyTarget{MessageID: t.root, InThread: true}
 }
 
-// resolveProactiveTopic finds the issue topic a proactive push belongs in.
-//
-// A push is part of the work that produced it, so it follows that work into
-// the conversation it ran in: the task knows its chat session, and that
-// session's binding knows the Lark conversation and its kind. The topic is
-// recorded per issue, so the conversation selects it.
-//
-// The recipient stays the bot owner, and so does the conversation: the chat
-// must be the owner's own, because a push must never land in another
-// member's direct chat.
+// resolveProactiveTopic sends issue pushes to the installation owner's direct
+// conversation and reuses the issue topic in that conversation.
 func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Installation, p ProactivePushParams) proactiveTopicTarget {
 	if !p.IssueID.Valid {
 		slog.Warn("lark proactive push: the push names no issue", "task_id", p.SourceTaskID)
@@ -405,39 +397,12 @@ func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Instal
 	if !issueThreadEnabled(workspace) {
 		return proactiveTopicTarget{}
 	}
-	chatSessionID, reason := s.chatSessionForPush(ctx, p)
-	if !chatSessionID.Valid {
+	chatID, reason := s.chatForPush(ctx, inst, p)
+	if chatID == "" {
 		slog.Warn("lark proactive push: no conversation for the topic",
 			"issue_id", p.IssueID, "task_id", p.SourceTaskID, "reason", reason)
 		return proactiveTopicTarget{}
 	}
-	binding, err := s.store.GetLarkChatSessionBindingBySession(ctx, chatSessionID)
-	if err != nil {
-		slog.Warn("lark proactive push: load conversation binding failed",
-			"issue_id", p.IssueID, "chat_session_id", chatSessionID, "error", err)
-		return proactiveTopicTarget{}
-	}
-	if binding.ChatType != string(ChatTypeP2P) {
-		// A push reaches the bot OWNER, so it stays in the owner's own direct
-		// chat. Opening a topic in a group would put the owner's message in
-		// front of the whole group, which is a different thing from what a push
-		// is for. Group topics are opened by the command and comment paths.
-		slog.Warn("lark proactive push: only a direct chat can hold the topic",
-			"issue_id", p.IssueID, "chat_type", binding.ChatType)
-		return proactiveTopicTarget{}
-	}
-	session, err := s.q.GetChatSession(ctx, chatSessionID)
-	if err != nil {
-		slog.Warn("lark proactive push: load conversation failed",
-			"issue_id", p.IssueID, "chat_session_id", chatSessionID, "error", err)
-		return proactiveTopicTarget{}
-	}
-	if session.CreatorID != inst.InstallerUserID {
-		slog.Warn("lark proactive push: conversation belongs to another member",
-			"issue_id", p.IssueID, "chat_session_id", chatSessionID)
-		return proactiveTopicTarget{}
-	}
-	chatID := outboundChatID(binding)
 
 	// The topic may not exist yet: the message that opened the issue can have
 	// been sent before the workspace opted in, or its own send may have failed.
@@ -449,7 +414,7 @@ func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Instal
 		InstallationID: inst.ID,
 		IssueID:        p.IssueID,
 		ChatID:         string(chatID),
-		ChatType:       binding.ChatType,
+		ChatType:       string(ChatTypeP2P),
 	})
 	if planErr != nil {
 		slog.Warn("lark proactive push: resolve issue topic failed",
@@ -488,23 +453,46 @@ func (s *DeliveryService) resolveProactiveTopic(ctx context.Context, inst Instal
 			"issue_id", p.IssueID, "chat_id", string(chatID))
 		return proactiveTopicTarget{}
 	}
-	return proactiveTopicTarget{chatID: chatID, root: root, chatType: binding.ChatType}
+	return proactiveTopicTarget{chatID: chatID, root: root, chatType: string(ChatTypeP2P)}
 }
 
-// chatSessionForPush finds the conversation a push belongs to.
-//
-// The push's own task is only a hint, and often not even that: an agent that
-// opened the issue from a plain chat ran under a CHAT task, which carries no
-// issue id, so the push arrives without a task that points at a conversation.
-// The conversation is therefore looked up on the ISSUE, where it is always
-// recorded:
-//
-//   - An issue opened by an agent run records the TASK that opened it, so the
-//     conversation is one lookup further away.
-//   - An issue opened by a channel command records the CONVERSATION itself.
-//
-// The reason string says which lookup failed, so a push that stays flat can be
-// traced from the logs.
+// chatForPush uses the recipient's issue replies before consulting creation
+// provenance. Issue tasks and delegated work do not need a chat session.
+func (s *DeliveryService) chatForPush(ctx context.Context, inst Installation, p ProactivePushParams) (ChatID, string) {
+	chatID, err := s.q.GetLatestIssueDirectChatForUser(ctx, db.GetLatestIssueDirectChatForUserParams{
+		WorkspaceID: p.WorkspaceID, InstallationID: inst.ID,
+		IssueID: p.IssueID, SourceUserID: inst.InstallerUserID,
+	})
+	if err == nil {
+		return ChatID(chatID), ""
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Sprintf("load recipient issue conversation: %v", err)
+	}
+	chatSessionID, reason := s.chatSessionForPush(ctx, p)
+	if !chatSessionID.Valid {
+		return "", reason
+	}
+	binding, err := s.store.GetLarkChatSessionBindingBySession(ctx, chatSessionID)
+	if err != nil {
+		return "", fmt.Sprintf("load conversation binding: %v", err)
+	}
+	if binding.InstallationID != inst.ID || binding.ChatType != string(ChatTypeP2P) {
+		return "", "conversation is not a direct chat on this installation"
+	}
+	session, err := s.q.GetChatSession(ctx, chatSessionID)
+	if err != nil {
+		return "", fmt.Sprintf("load conversation: %v", err)
+	}
+	if session.WorkspaceID != p.WorkspaceID || session.CreatorID != inst.InstallerUserID {
+		return "", "conversation belongs to another workspace or member"
+	}
+	return outboundChatID(binding), ""
+}
+
+// chatSessionForPush finds a source conversation when the recipient has not
+// replied to the issue yet. An agent-created issue references its creating task;
+// a channel-created issue references the conversation itself.
 func (s *DeliveryService) chatSessionForPush(ctx context.Context, p ProactivePushParams) (pgtype.UUID, string) {
 	if p.SourceTaskID.Valid {
 		task, err := s.q.GetAgentTask(ctx, p.SourceTaskID)

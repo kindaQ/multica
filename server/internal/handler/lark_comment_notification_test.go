@@ -206,3 +206,73 @@ func TestWorkflowCheckCommentNotificationUsesIssueTopic(t *testing.T) {
 		})
 	}
 }
+
+func TestProactiveNotificationUsesRecipientIssueConversation(t *testing.T) {
+	for _, scenario := range []string{"existing_topic", "new_topic", "new_content", "newer_foreign_user", "foreign_user", "foreign_installation", "foreign_workspace", "foreign_issue", "group", "topic_disabled"} {
+		t.Run(scenario, func(t *testing.T) {
+			f, h, client := commentNotificationFixture(t)
+			var settings, installationID string
+			dbfx.QueryRow(t, "SELECT settings::text FROM workspace WHERE id=$1", testWorkspaceID).Scan(&settings)
+			dbfx.Cleanup(t, "UPDATE workspace SET settings=$2::jsonb WHERE id=$1", testWorkspaceID, settings)
+			dbfx.Exec(t, `UPDATE workspace SET settings=settings || '{"feishu_issue_thread":{"enabled":true}}'::jsonb WHERE id=$1`, testWorkspaceID)
+			dbfx.QueryRow(t, "SELECT id::text FROM channel_installation WHERE agent_id=$1 AND channel_type='feishu'", f.agent).Scan(&installationID)
+			chat, root := "oc_owner_"+f.issue, "om_root_"+f.issue
+			cols := testutil.Cols{
+				"workspace_id": testWorkspaceID, "installation_id": installationID, "channel_type": "feishu",
+				"kind": "conversation_reply", "route_type": "issue", "reply_policy": "issue_route",
+				"issue_id": f.issue, "source_user_id": testUserID, "destination_chat_id": chat, "chat_type": "p2p",
+			}
+			switch scenario {
+			case "foreign_user":
+				cols["source_user_id"] = testutil.Raw("gen_random_uuid()")
+			case "foreign_installation":
+				cols["installation_id"] = testutil.Raw("gen_random_uuid()")
+			case "foreign_workspace":
+				cols["workspace_id"] = testutil.Raw("gen_random_uuid()")
+			case "foreign_issue":
+				cols["issue_id"] = testutil.Raw("gen_random_uuid()")
+			case "group":
+				cols["chat_type"] = "group"
+			case "topic_disabled":
+				dbfx.Exec(t, `UPDATE workspace SET settings=settings || '{"feishu_issue_thread":{"enabled":false}}'::jsonb WHERE id=$1`, testWorkspaceID)
+			}
+			dbfx.Insert(t, "channel_delivery", cols)
+			if scenario == "newer_foreign_user" {
+				cols["source_user_id"] = testutil.Raw("gen_random_uuid()")
+				cols["destination_chat_id"] = "oc_other"
+				cols["created_at"] = testutil.Raw("now()+interval '1 second'")
+				dbfx.Insert(t, "channel_delivery", cols)
+			}
+			dbfx.Cleanup(t, "DELETE FROM issue_chat_thread WHERE issue_id=$1", f.issue)
+			if scenario != "new_topic" {
+				dbfx.Insert(t, "issue_chat_thread", testutil.Cols{
+					"workspace_id": testWorkspaceID, "installation_id": installationID,
+					"issue_id": f.issue, "chat_id": chat, "root_message_id": root,
+				})
+			}
+			body := map[string]any{"issue_id": f.issue, "event": "completed"}
+			if scenario == "new_content" {
+				body["content"], body["idempotency_key"] = "验证完成", "topic-"+f.issue
+			} else {
+				body["comment_id"] = f.comment(t, "验证完成")
+			}
+			callCommentNotification(t, h, f, body, 200)
+			result := callCommentNotification(t, h, f, body, 200)
+			wantTopic := scenario == "existing_topic" || scenario == "new_topic" || scenario == "new_content" || scenario == "newer_foreign_user"
+			wantSends := 1
+			if scenario == "new_topic" {
+				root, wantSends = "comment-notification-1", 2
+			}
+			if client.sends != wantSends || result["duplicate"] != true {
+				t.Fatalf("sends=%d want=%d result=%v", client.sends, wantSends, result)
+			}
+			if wantTopic {
+				if string(client.chat) != chat || client.reply.MessageID != root || !client.reply.InThread {
+					t.Fatalf("chat=%s reply=%+v, want recipient issue topic", client.chat, client.reply)
+				}
+			} else if client.chat != "" || client.reply.IsSet() {
+				t.Fatalf("notification entered an ineligible conversation: chat=%s reply=%+v", client.chat, client.reply)
+			}
+		})
+	}
+}

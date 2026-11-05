@@ -1994,6 +1994,19 @@ ORDER BY ci.created_at ASC;
 SELECT * FROM channel_user_binding
 WHERE installation_id = $1 AND multica_user_id = $2;
 
+-- name: GetLatestIssueDirectChatForUser :one
+-- User replies to an issue establish its recipient's conversation even when
+-- the issue was created outside a chat and later work runs without a session.
+SELECT COALESCE(destination_chat_id, '') AS chat_id
+FROM channel_delivery
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND issue_id = @issue_id AND source_user_id = @source_user_id
+  AND channel_type = 'feishu' AND kind = 'conversation_reply'
+  AND chat_type = 'p2p' AND destination_chat_id IS NOT NULL
+  AND destination_chat_id <> ''
+ORDER BY created_at DESC, id DESC
+LIMIT 1;
+
 -- name: TryClaimIssueChatThread :one
 -- Claims the topic for one issue when nobody holds one yet.
 --
