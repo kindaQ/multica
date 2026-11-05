@@ -102,7 +102,19 @@ LEFT JOIN LATERAL (
 ) handoffs ON TRUE
 WHERE w.id = @workspace_id
   AND (sqlc.narg('issue_id')::uuid IS NULL OR t.issue_id = sqlc.narg('issue_id')::uuid)
-  AND issue_effective_status(w.id, i.status) <> 'cancelled'
+  AND issue_effective_status(w.id, i.status) NOT IN ('done', 'cancelled')
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_task_queue stopped
+      WHERE stopped.issue_id = t.issue_id AND stopped.status = 'cancelled'
+        AND stopped.cancelled_by_type = 'member'
+        AND NOT EXISTS (
+            SELECT 1 FROM agent_task_queue resumed
+            WHERE resumed.issue_id = t.issue_id AND resumed.created_at > stopped.completed_at
+              AND resumed.originator_source = 'direct_human'
+              AND resumed.trigger_evidence_kind IN ('comment', 'issue_assignment', 'rerun')
+              AND resumed.retry_of_task_id IS NULL
+        )
+  )
   AND t.autopilot_run_id IS NULL
   AND t.trigger_evidence_kind IS DISTINCT FROM 'workflow_check'
   AND NOT EXISTS (
@@ -214,9 +226,23 @@ FROM agent_task_queue t
 JOIN issue i ON i.id = t.issue_id
 JOIN workspace w ON w.id = i.workspace_id
 JOIN agent a ON a.id = t.agent_id
+JOIN agent_task_queue source ON source.id = t.trigger_evidence_ref_id
 WHERE w.id = @workspace_id AND t.trigger_evidence_kind = 'workflow_check'
   AND t.status = 'failed' AND t.completed_at >= @completed_after AND t.completed_at <= @completed_before
-  AND issue_effective_status(w.id, i.status) <> 'cancelled'
+  AND source.completed_at >= @completed_after
+  AND issue_effective_status(w.id, i.status) NOT IN ('done', 'cancelled')
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_task_queue stopped
+      WHERE stopped.issue_id = t.issue_id AND stopped.status = 'cancelled'
+        AND stopped.cancelled_by_type = 'member'
+        AND NOT EXISTS (
+            SELECT 1 FROM agent_task_queue resumed
+            WHERE resumed.issue_id = t.issue_id AND resumed.created_at > stopped.completed_at
+              AND resumed.originator_source = 'direct_human'
+              AND resumed.trigger_evidence_kind IN ('comment', 'issue_assignment', 'rerun')
+              AND resumed.retry_of_task_id IS NULL
+        )
+  )
   AND NOT EXISTS (SELECT 1 FROM agent_task_queue retry WHERE retry.retry_of_task_id = t.id)
   AND NOT EXISTS (SELECT 1 FROM agent_task_queue active WHERE active.issue_id = t.issue_id
       AND active.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred'))
@@ -226,3 +252,48 @@ WHERE w.id = @workspace_id AND t.trigger_evidence_kind = 'workflow_check'
       WHERE d.workspace_id = w.id AND d.issue_id = t.issue_id
         AND d.request_key = 'task-watchdog:silent-exit:' || t.id::text AND m.status = 'sent')
 ORDER BY t.completed_at LIMIT @candidate_limit;
+
+-- name: IsWorkflowCheckAllowed :one
+-- User cancellation is a durable stop. Only a later direct human invocation
+-- resumes recovery; autonomous handoffs and retries cannot clear that boundary.
+SELECT EXISTS (
+    SELECT 1 FROM issue i
+    JOIN agent a ON a.workspace_id = i.workspace_id AND a.id = @agent_id
+    JOIN agent_task_queue source ON source.issue_id = i.id AND source.agent_id = a.id
+    WHERE i.id = @issue_id AND source.id = @source_task_id
+      AND source.status = 'completed' AND source.completed_at >= @completed_after
+      AND source.trigger_evidence_kind IS DISTINCT FROM 'workflow_check'
+      AND issue_effective_status(i.workspace_id, i.status) NOT IN ('done', 'cancelled')
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_task_queue active
+          WHERE active.issue_id = i.id
+            AND active.id IS DISTINCT FROM sqlc.narg('check_task_id')::uuid
+            AND active.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_task_queue newer
+          WHERE newer.issue_id = i.id AND newer.status = 'completed'
+            AND newer.trigger_evidence_kind IS DISTINCT FROM 'workflow_check'
+            AND newer.completed_at > source.completed_at
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_task_queue stopped
+          WHERE stopped.issue_id = i.id AND stopped.status = 'cancelled'
+            AND stopped.cancelled_by_type = 'member'
+            AND NOT EXISTS (
+                SELECT 1 FROM agent_task_queue resumed
+                WHERE resumed.issue_id = i.id AND resumed.created_at > stopped.completed_at
+                  AND resumed.originator_source = 'direct_human'
+                  AND resumed.trigger_evidence_kind IN ('comment', 'issue_assignment', 'rerun')
+                  AND resumed.retry_of_task_id IS NULL
+            )
+      )
+) AS allowed;
+
+-- name: CancelWorkflowChecksForIssue :many
+UPDATE agent_task_queue
+SET status = 'cancelled', completed_at = now(), prepare_lease_expires_at = NULL,
+    cancelled_by_type = 'system', cancelled_by_id = NULL, cancelled_by_name = NULL
+WHERE issue_id = @issue_id AND trigger_evidence_kind = 'workflow_check'
+  AND status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
+RETURNING *;

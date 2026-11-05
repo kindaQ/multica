@@ -759,7 +759,7 @@
     "feishu_issue_topic_toast_failed": "Feishu のトピック設定を保存できませんでした",
     "monitor_section": "タスク監視",
     "monitor_enabled_label": "サイレント停止の検出",
-    "monitor_enabled_description": "Issue Task が後続 Task、ユーザー待ち通知、または最終完了通知なしで終了した場合、Feishu Bot の所有者に通知します。",
+    "monitor_enabled_description": "過去24時間以内に終了した実行を確認し、元のエージェントが停止した処理の再開を判断します。確認失敗はFeishuで通知します。完了、キャンセル、ユーザーが停止したタスクは対象外です。",
     "monitor_start_label": "毎日の開始時刻",
     "monitor_time_description": "時刻は {{timezone}} タイムゾーンを使用し、分単位で指定します。",
     "monitor_end_label": "毎日の終了時刻",

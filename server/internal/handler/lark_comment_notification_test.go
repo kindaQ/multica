@@ -180,7 +180,7 @@ func TestWorkflowCheckCommentNotificationUsesIssueTopic(t *testing.T) {
 			comment := f.comment(t, "验收完成")
 			dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", f.task)
 			dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", f.issue)
-			if err := h.TaskService.EnqueueWorkflowCheck(context.Background(), scanSilentExit(t, f.issue)[0]); err != nil {
+			if err := workflowCheckTestService().EnqueueWorkflowCheck(context.Background(), scanSilentExit(t, f.issue)[0]); err != nil {
 				t.Fatal(err)
 			}
 			var checkTask string

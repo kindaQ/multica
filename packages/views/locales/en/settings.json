@@ -766,7 +766,7 @@
     "feishu_issue_topic_toast_failed": "Failed to save Feishu topic setting",
     "monitor_section": "Task monitoring",
     "monitor_enabled_label": "Silent-stop detection",
-    "monitor_enabled_description": "Check tasks completed within the last 24 hours. Ask the original agent to repair missing notifications or handoffs; notify via Feishu if the check fails.",
+    "monitor_enabled_description": "Check runs completed within the last 24 hours. The original agent assesses and resumes stalled work; Feishu reports check failures. Completed, cancelled and user-stopped issues are excluded.",
     "monitor_start_label": "Daily start time",
     "monitor_time_description": "Times use {{timezone}} and are precise to the minute.",
     "monitor_end_label": "Daily end time",

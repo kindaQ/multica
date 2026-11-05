@@ -16,14 +16,23 @@ To attach a local file to an existing issue description, use `multica issue upda
 
 ## Platform workflow checks
 
-A workflow check resumes the original role and supplies the previous task and
-comment IDs. Check current instructions and receipts, then repair only missing
-notifications, handoffs, or status changes. Preserve user approval requirements.
-Record internal findings with `/note`; use explicit mentions for actual handoffs.
+A workflow check preserves the original role and supplies the previous task and
+comment IDs as investigation clues. It considers tasks completed within the last
+24 hours; done/cancelled issues are excluded. User cancellation pauses checks until a later direct human instruction
+or manual run. Pending checks are revalidated before delivery and execution.
+
+Read current comments, status, notification receipts and receiver runs before
+deciding whether work stopped silently. An unsent comment alone does not imply a
+required notification. Repair only verified gaps in notifications, handoffs or
+status, preserving user approvals. Already finished, handed-off or user-waiting
+work needs no reply. Use `/note` only when an internal record is useful; use the
+configured workflow handoff tool after confirming no receiver already took over.
 For an existing comment, `POST /api/workspaces/{id}/lark/deliveries` with
 `issue_id`, `comment_id` and `event` sends its saved content without creating a
-comment; successful prior delivery is reused. New notifications keep their normal
-content/post and idempotency key. Checks and their progress do not start more checks.
+comment; successful prior delivery is reused. Reuse this supplement for existing
+content instead of rewriting it with a new notification key. Create a new
+notification only when needed and no existing comment can be used. Each original
+task receives at most one check; checks do not trigger further checks.
 
 ## PR linking
 

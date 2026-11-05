@@ -3152,6 +3152,7 @@ func (s *TaskService) CancelTaskWithResult(ctx context.Context, taskID pgtype.UU
 	var (
 		task                 db.AgentTaskQueue
 		cancelledChatMessage *CancelledChatMessageResult
+		cancelledChecks      []db.AgentTaskQueue
 		err                  error
 	)
 	if opts.QueuedOnly {
@@ -3216,6 +3217,15 @@ func (s *TaskService) CancelTaskWithResult(ctx context.Context, taskID pgtype.UU
 			if err := SettleTerminalTaskState(ctx, qtx, cancelled); err != nil {
 				return err
 			}
+			if opts.UserInitiated && opts.CancelledBy.Type == "member" && cancelled.IssueID.Valid {
+				cancelledChecks, err = qtx.CancelWorkflowChecksForIssue(ctx, cancelled.IssueID)
+				if err != nil {
+					return err
+				}
+				if err := SettleTerminalTaskState(ctx, qtx, cancelledChecks...); err != nil {
+					return err
+				}
+			}
 			if !cancelled.ChatSessionID.Valid {
 				return nil
 			}
@@ -3248,6 +3258,12 @@ func (s *TaskService) CancelTaskWithResult(ctx context.Context, taskID pgtype.UU
 	// Broadcast cancellation as a task:failed event so frontends clear the live card
 	s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, task)
 	s.NotifyTaskFinished(task)
+	for _, check := range cancelledChecks {
+		s.captureTaskCancelled(ctx, check)
+		s.ReconcileAgentStatus(ctx, check.AgentID)
+		s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, check)
+		s.NotifyTaskFinished(check)
+	}
 
 	return &CancelTaskResult{
 		Task:                 task,
@@ -4442,6 +4458,13 @@ func (s *TaskService) maybeLogClaimSlow(agentID pgtype.UUID, outcome string, sta
 // StartTask transitions a dispatched task to running.
 // Issue status is NOT changed here — the agent manages it via the CLI.
 func (s *TaskService) StartTask(ctx context.Context, taskID pgtype.UUID, supplementSupport ...bool) (*db.AgentTaskQueue, error) {
+	current, err := s.Queries.GetAgentTask(ctx, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("load task before start: %w", err)
+	}
+	if err := s.CheckWorkflowCheck(ctx, current); err != nil {
+		return nil, err
+	}
 	enableTaskSupplement := len(supplementSupport) > 0 && supplementSupport[0]
 	task, err := s.Queries.StartAgentTaskWithSupplement(ctx, db.StartAgentTaskWithSupplementParams{
 		TaskID:               taskID,
@@ -4470,6 +4493,16 @@ func (s *TaskService) StartTaskForClaim(ctx context.Context, claim db.LockAgentT
 	task, err := qtx.LockAgentTaskStartClaim(ctx, claim)
 	if err != nil {
 		return nil, fmt.Errorf("lock task start claim: %w", err)
+	}
+	allowed, err := s.workflowCheckAllowed(ctx, qtx, task)
+	if err != nil {
+		return nil, fmt.Errorf("validate workflow check before start: %w", err)
+	}
+	if !allowed {
+		if err := tx.Rollback(ctx); err != nil {
+			return nil, err
+		}
+		return nil, s.cancelObsoleteWorkflowCheck(ctx, task)
 	}
 	replay := task.Status == "running"
 	if !replay {

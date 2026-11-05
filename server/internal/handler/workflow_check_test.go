@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -13,8 +14,14 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+func workflowCheckTestService() *service.TaskService {
+	tasks := service.NewTaskService(testHandler.Queries, testPool, testHandler.Hub, testHandler.Bus)
+	return tasks
+}
+
 func TestWorkflowCheckConcurrentScansPreserveRoleAndComment(t *testing.T) {
 	ctx := context.Background()
+	tasks := workflowCheckTestService()
 	f := newSilentExitFixture(t)
 	comment := f.comment(t, "交付已保存")
 	squad := dbfx.Squad(t, "check role", f.agent)
@@ -25,7 +32,7 @@ func TestWorkflowCheckConcurrentScansPreserveRoleAndComment(t *testing.T) {
 	errors := make(chan error, 4)
 	for i := 0; i < 4; i++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); errors <- testHandler.TaskService.EnqueueWorkflowCheck(ctx, c) }()
+		go func() { defer wg.Done(); errors <- tasks.EnqueueWorkflowCheck(ctx, c) }()
 	}
 	wg.Wait()
 	close(errors)
@@ -113,7 +120,7 @@ func TestWorkflowCheckRechecksBeforeEnqueue(t *testing.T) {
 	f := newSilentExitFixture(t)
 	c := scanSilentExit(t, f.issue)[0]
 	dbfx.Task(t, f.agent, testutil.Cols{"issue_id": f.issue, "runtime_id": f.runtime})
-	if err := testHandler.TaskService.EnqueueWorkflowCheck(context.Background(), c); err != nil {
+	if err := workflowCheckTestService().EnqueueWorkflowCheck(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
 	var count int
@@ -127,7 +134,7 @@ func TestWorkflowCheckRetryRetainsPromptAndFailureAlertsOnce(t *testing.T) {
 	ctx := context.Background()
 	f := newSilentExitFixture(t)
 	dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", f.issue)
-	if err := testHandler.TaskService.EnqueueWorkflowCheck(ctx, scanSilentExit(t, f.issue)[0]); err != nil {
+	if err := workflowCheckTestService().EnqueueWorkflowCheck(ctx, scanSilentExit(t, f.issue)[0]); err != nil {
 		t.Fatal(err)
 	}
 	var id string
@@ -157,4 +164,233 @@ func TestWorkflowCheckRetryRetainsPromptAndFailureAlertsOnce(t *testing.T) {
 		t.Fatalf("sent failure alert repeated: %v %v", failed, err)
 	}
 	expectSilentExit(t, f.issue, 0)
+}
+
+func TestWorkflowCheckEnqueueRejectsHistoryAndClosedIssue(t *testing.T) {
+	for _, state := range []string{"expired", "done", "cancelled", "custom_done"} {
+		t.Run(state, func(t *testing.T) {
+			f := newSilentExitFixture(t)
+			candidate := scanSilentExit(t, f.issue)[0]
+			tasks := workflowCheckTestService()
+			if state == "expired" {
+				dbfx.Exec(t, "UPDATE agent_task_queue SET completed_at=now()-interval '25 hours' WHERE id=$1", f.task)
+			} else {
+				if state == "custom_done" {
+					createTestCustomStatus(t, state, "done")
+				}
+				dbfx.Exec(t, "UPDATE issue SET status=$2 WHERE id=$1", f.issue, state)
+			}
+			if err := tasks.EnqueueWorkflowCheck(context.Background(), candidate); err != nil {
+				t.Fatal(err)
+			}
+			var count int
+			dbfx.QueryRow(t, "SELECT count(*) FROM agent_task_queue WHERE issue_id=$1 AND trigger_evidence_kind='workflow_check'", f.issue).Scan(&count)
+			if count != 0 {
+				t.Fatalf("obsolete check was enqueued: %d", count)
+			}
+		})
+	}
+}
+
+func createWorkflowCheck(t *testing.T, tasks *service.TaskService, f silentExitFixture) db.AgentTaskQueue {
+	t.Helper()
+	dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", f.issue)
+	if err := tasks.EnqueueWorkflowCheck(context.Background(), scanSilentExit(t, f.issue)[0]); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	dbfx.QueryRow(t, "SELECT id::text FROM agent_task_queue WHERE trigger_evidence_kind='workflow_check' AND trigger_evidence_ref_id=$1", f.task).Scan(&id)
+	check, err := testHandler.Queries.GetAgentTask(context.Background(), parseUUID(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return check
+}
+
+func TestWorkflowCheckRevalidatesBeforeDeliveryAndExecution(t *testing.T) {
+	for _, stage := range []string{"claim", "legacy_start", "claim_start"} {
+		for _, state := range []string{"current", "after_restart", "expired", "done", "cancelled", "active_work", "newer_work"} {
+			t.Run(stage+"/"+state, func(t *testing.T) {
+				ctx := context.Background()
+				f := newSilentExitFixture(t)
+				tasks := workflowCheckTestService()
+				check := createWorkflowCheck(t, tasks, f)
+				dbfx.Exec(t, "UPDATE agent_task_queue SET status='dispatched', dispatched_at=now() WHERE id=$1", check.ID)
+				check, err := testHandler.Queries.GetAgentTask(ctx, check.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if state == "expired" {
+					dbfx.Exec(t, "UPDATE agent_task_queue SET completed_at=now()-interval '25 hours' WHERE id=$1", f.task)
+				} else if state == "after_restart" {
+					tasks = workflowCheckTestService()
+					monitor := NewTaskSilentExitMonitor(testHandler.Queries, nil, tasks, "")
+					monitor.queries = &fakeTaskSilentExitQueries{}
+					monitor.sweep(ctx)
+				} else if state == "active_work" || state == "newer_work" {
+					worker := dbfx.Agent(t, "new worker", f.runtime)
+					cols := testutil.Cols{"issue_id": f.issue, "runtime_id": f.runtime}
+					if state == "newer_work" {
+						cols["status"] = "completed"
+						cols["completed_at"] = testutil.Raw("now()-interval '2 minutes'")
+					}
+					dbfx.Task(t, worker, cols)
+				} else if state != "current" {
+					dbfx.Exec(t, "UPDATE issue SET status=$2 WHERE id=$1", f.issue, state)
+				}
+				switch stage {
+				case "claim":
+					err = tasks.CheckWorkflowCheck(ctx, check)
+				case "legacy_start":
+					_, err = tasks.StartTask(ctx, check.ID)
+				case "claim_start":
+					_, err = tasks.StartTaskForClaim(ctx, db.LockAgentTaskStartClaimParams{ID: check.ID, RuntimeID: check.RuntimeID, DispatchedAt: check.DispatchedAt})
+				}
+				if state == "current" || state == "after_restart" {
+					if err != nil {
+						t.Fatalf("current silent exit cannot resume: %v", err)
+					}
+				} else if !errors.Is(err, service.ErrWorkflowCheckObsolete) {
+					t.Fatalf("check was allowed to execute: %v", err)
+				}
+				var status string
+				dbfx.QueryRow(t, "SELECT status FROM agent_task_queue WHERE id=$1", check.ID).Scan(&status)
+				wantStatus := "cancelled"
+				if state == "current" || state == "after_restart" {
+					wantStatus = "running"
+					if stage == "claim" {
+						wantStatus = "dispatched"
+					}
+				}
+				if status != wantStatus {
+					t.Fatalf("check status=%s want=%s", status, wantStatus)
+				}
+			})
+		}
+	}
+}
+
+func TestWorkflowCheckUserStopRequiresNewHumanInvocation(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, evidence string
+		retry, wantCheck       bool
+	}{
+		{name: "stopped"},
+		{name: "autonomous handoff", source: "delegation", evidence: "comment"},
+		{name: "automatic retry", source: "direct_human", evidence: "rerun", retry: true},
+		{name: "human rerun", source: "direct_human", evidence: "rerun", wantCheck: true},
+		{name: "human instruction", source: "direct_human", evidence: "comment", wantCheck: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newSilentExitFixture(t)
+			candidate := scanSilentExit(t, f.issue)[0]
+			tasks := workflowCheckTestService()
+			stopped := dbfx.Task(t, f.agent, testutil.Cols{"issue_id": f.issue, "runtime_id": f.runtime})
+			if _, err := tasks.CancelTaskByUser(ctx, parseUUID(stopped), service.TaskCancellationActor{Type: "member", ID: parseUUID(testUserID), Name: "User"}); err != nil {
+				t.Fatal(err)
+			}
+			dbfx.Exec(t, "UPDATE agent_task_queue SET completed_at=now()-interval '5 minutes' WHERE id=$1", stopped)
+			if tc.source != "" {
+				cols := testutil.Cols{"issue_id": f.issue, "runtime_id": f.runtime, "status": "completed",
+					"created_at": testutil.Raw("now()-interval '4 minutes'"), "completed_at": testutil.Raw("now()-interval '2 minutes'"),
+					"originator_source": tc.source, "trigger_evidence_kind": tc.evidence}
+				if tc.retry {
+					cols["retry_of_task_id"] = f.task
+				}
+				dbfx.Task(t, f.agent, cols)
+			}
+			candidates := scanSilentExit(t, f.issue)
+			if (len(candidates) == 1) != tc.wantCheck {
+				t.Fatalf("scan candidates=%d wantCheck=%v", len(candidates), tc.wantCheck)
+			}
+			if len(candidates) != 0 {
+				candidate = candidates[0]
+			}
+			if err := tasks.EnqueueWorkflowCheck(ctx, candidate); err != nil {
+				t.Fatal(err)
+			}
+			var count int
+			dbfx.QueryRow(t, "SELECT count(*) FROM agent_task_queue WHERE issue_id=$1 AND trigger_evidence_kind='workflow_check'", f.issue).Scan(&count)
+			if (count == 1) != tc.wantCheck {
+				t.Fatalf("check count=%d wantCheck=%v", count, tc.wantCheck)
+			}
+		})
+	}
+}
+
+func TestWorkflowCheckUserCancellationSettlesPendingChecks(t *testing.T) {
+	ctx := context.Background()
+	f := newSilentExitFixture(t)
+	tasks := workflowCheckTestService()
+	check := createWorkflowCheck(t, tasks, f)
+	worker := dbfx.Agent(t, "other worker", f.runtime)
+	active := dbfx.Task(t, worker, testutil.Cols{"issue_id": f.issue, "runtime_id": f.runtime, "status": "running"})
+	if _, err := tasks.CancelTaskByUser(ctx, parseUUID(active), service.TaskCancellationActor{Type: "member", ID: parseUUID(testUserID)}); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	dbfx.QueryRow(t, "SELECT status FROM agent_task_queue WHERE id=$1", check.ID).Scan(&status)
+	if status != "cancelled" {
+		t.Fatalf("pending check survived the user stop: %s", status)
+	}
+	if err := tasks.CheckWorkflowCheck(ctx, check); !errors.Is(err, service.ErrWorkflowCheckObsolete) {
+		t.Fatalf("stopped issue allows recovery: %v", err)
+	}
+}
+
+func TestWorkflowCheckFailureAlertRejectsClosedAndExpiredSource(t *testing.T) {
+	for _, state := range []string{"current", "done", "cancelled", "expired", "user_stopped"} {
+		t.Run(state, func(t *testing.T) {
+			ctx := context.Background()
+			f := newSilentExitFixture(t)
+			tasks := workflowCheckTestService()
+			check := createWorkflowCheck(t, tasks, f)
+			dbfx.Exec(t, "UPDATE agent_task_queue SET status='failed', completed_at=now()-interval '3 minutes' WHERE id=$1", check.ID)
+			params := db.ListFailedWorkflowChecksParams{WorkspaceID: parseUUID(testWorkspaceID), CandidateLimit: 100,
+				CompletedAfter:  pgtype.Timestamptz{Time: time.Now().Add(-24 * time.Hour), Valid: true},
+				CompletedBefore: pgtype.Timestamptz{Time: time.Now().Add(-90 * time.Second), Valid: true}}
+			switch state {
+			case "expired":
+				dbfx.Exec(t, "UPDATE agent_task_queue SET completed_at=now()-interval '25 hours' WHERE id=$1", f.task)
+			case "done", "cancelled":
+				dbfx.Exec(t, "UPDATE issue SET status=$2 WHERE id=$1", f.issue, state)
+			case "user_stopped":
+				stopped := dbfx.Task(t, f.agent, testutil.Cols{"issue_id": f.issue, "runtime_id": f.runtime})
+				if _, err := tasks.CancelTaskByUser(ctx, parseUUID(stopped), service.TaskCancellationActor{Type: "member", ID: parseUUID(testUserID)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rows, err := testHandler.Queries.ListFailedWorkflowChecks(ctx, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, row := range rows {
+				if row.TaskID == check.ID {
+					found = true
+				}
+			}
+			if found != (state == "current") {
+				t.Fatalf("failure alert found=%v state=%s", found, state)
+			}
+		})
+	}
+}
+
+func TestWorkflowCheckEnqueuesSourceCompletedBeforeServiceStart(t *testing.T) {
+	ctx := context.Background()
+	f := newSilentExitFixture(t)
+	candidate := scanSilentExit(t, f.issue)[0]
+	dbfx.Exec(t, "UPDATE agent_task_queue SET created_at=now()-interval '24 hours', completed_at=now()-interval '23 hours' WHERE id=$1", f.task)
+	tasks := workflowCheckTestService()
+	dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", f.issue)
+	if err := tasks.EnqueueWorkflowCheck(ctx, candidate); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	dbfx.QueryRow(t, "SELECT count(*) FROM agent_task_queue WHERE trigger_evidence_kind='workflow_check' AND trigger_evidence_ref_id=$1", f.task).Scan(&count)
+	if count != 1 {
+		t.Fatalf("checks=%d, want one for the recent source run", count)
+	}
 }

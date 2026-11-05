@@ -68,12 +68,16 @@ func TestSilentExitQueryNoActionAndCancelledIssue(t *testing.T) {
 		"action": "squad_leader_evaluated", "details": fmt.Sprintf(`{"task_id":%q,"outcome":"no_action"}`, f.task)})
 	expectSilentExit(t, f.issue, 0)
 	dbfx.Exec(t, "DELETE FROM activity_log WHERE id=$1", activity)
-	for _, status := range []string{"cancelled"} {
+	for _, status := range []string{"done", "cancelled"} {
 		dbfx.Exec(t, "UPDATE issue SET status=$2 WHERE id=$1", f.issue, status)
 		expectSilentExit(t, f.issue, 0)
 	}
-	dbfx.Exec(t, "UPDATE issue SET status='done' WHERE id=$1", f.issue)
-	expectSilentExit(t, f.issue, 1)
+	for _, category := range []string{"done", "closed"} {
+		key := "silent_exit_" + category
+		createTestCustomStatus(t, key, category)
+		dbfx.Exec(t, "UPDATE issue SET status=$2 WHERE id=$1", f.issue, key)
+		expectSilentExit(t, f.issue, 0)
+	}
 }
 
 func TestSilentExitQueryHandoffReceipts(t *testing.T) {

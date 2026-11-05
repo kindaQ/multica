@@ -789,7 +789,7 @@
     "claude_compaction_toast_failed": "Échec de l'enregistrement du seuil de compactage",
     "monitor_section": "Surveillance",
     "monitor_enabled_label": "Activer la surveillance planifiée",
-    "monitor_enabled_description": "Exécute automatiquement les requêtes de surveillance à intervalles fixes, sans intervention manuelle",
+    "monitor_enabled_description": "Vérifie les exécutions terminées dans les dernières 24 heures. L’agent initial évalue et reprend le travail interrompu ; les échecs sont signalés via Feishu. Les tâches terminées, annulées ou arrêtées par l’utilisateur sont exclues.",
     "monitor_start_label": "Début de la plage horaire",
     "monitor_time_description": "Heure locale à laquelle la surveillance démarre",
     "monitor_end_label": "Fin de la plage horaire",

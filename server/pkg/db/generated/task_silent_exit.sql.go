@@ -11,6 +11,154 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const cancelWorkflowChecksForIssue = `-- name: CancelWorkflowChecksForIssue :many
+UPDATE agent_task_queue
+SET status = 'cancelled', completed_at = now(), prepare_lease_expires_at = NULL,
+    cancelled_by_type = 'system', cancelled_by_id = NULL, cancelled_by_name = NULL
+WHERE issue_id = $1 AND trigger_evidence_kind = 'workflow_check'
+  AND status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
+RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, trigger_summary, force_fresh_session, is_leader_task, wait_reason, initiator_user_id, handoff_note, prepare_lease_expires_at, squad_id, runtime_mcp_overlay, escalation_for_task_id, fire_at, originator_user_id, runtime_connected_apps, coalesced_comment_ids, delivered_comment_ids, chat_input_task_id, chat_finalize_deferred_at, originator_source, delegated_from_task_id, retry_of_task_id, rerun_of_task_id, rule_version_id, trigger_evidence_kind, trigger_evidence_ref_id, accountable_user_id, session_rollout_missing, retired_session_id, quick_actions_disabled, regenerate_quick_actions_for, branch_name, durable_work_dir, channel_context_revision, comment_thread_id, cancelled_by_type, cancelled_by_id, cancelled_by_name, issue_snapshot
+`
+
+func (q *Queries) CancelWorkflowChecksForIssue(ctx context.Context, issueID pgtype.UUID) ([]AgentTaskQueue, error) {
+	rows, err := q.db.Query(ctx, cancelWorkflowChecksForIssue, issueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentTaskQueue{}
+	for rows.Next() {
+		var i AgentTaskQueue
+		if err := rows.Scan(
+			&i.ID,
+			&i.AgentID,
+			&i.IssueID,
+			&i.Status,
+			&i.Priority,
+			&i.DispatchedAt,
+			&i.StartedAt,
+			&i.CompletedAt,
+			&i.Result,
+			&i.Error,
+			&i.CreatedAt,
+			&i.Context,
+			&i.RuntimeID,
+			&i.SessionID,
+			&i.WorkDir,
+			&i.TriggerCommentID,
+			&i.ChatSessionID,
+			&i.AutopilotRunID,
+			&i.Attempt,
+			&i.MaxAttempts,
+			&i.ParentTaskID,
+			&i.FailureReason,
+			&i.TriggerSummary,
+			&i.ForceFreshSession,
+			&i.IsLeaderTask,
+			&i.WaitReason,
+			&i.InitiatorUserID,
+			&i.HandoffNote,
+			&i.PrepareLeaseExpiresAt,
+			&i.SquadID,
+			&i.RuntimeMcpOverlay,
+			&i.EscalationForTaskID,
+			&i.FireAt,
+			&i.OriginatorUserID,
+			&i.RuntimeConnectedApps,
+			&i.CoalescedCommentIds,
+			&i.DeliveredCommentIds,
+			&i.ChatInputTaskID,
+			&i.ChatFinalizeDeferredAt,
+			&i.OriginatorSource,
+			&i.DelegatedFromTaskID,
+			&i.RetryOfTaskID,
+			&i.RerunOfTaskID,
+			&i.RuleVersionID,
+			&i.TriggerEvidenceKind,
+			&i.TriggerEvidenceRefID,
+			&i.AccountableUserID,
+			&i.SessionRolloutMissing,
+			&i.RetiredSessionID,
+			&i.QuickActionsDisabled,
+			&i.RegenerateQuickActionsFor,
+			&i.BranchName,
+			&i.DurableWorkDir,
+			&i.ChannelContextRevision,
+			&i.CommentThreadID,
+			&i.CancelledByType,
+			&i.CancelledByID,
+			&i.CancelledByName,
+			&i.IssueSnapshot,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const isWorkflowCheckAllowed = `-- name: IsWorkflowCheckAllowed :one
+SELECT EXISTS (
+    SELECT 1 FROM issue i
+    JOIN agent a ON a.workspace_id = i.workspace_id AND a.id = $1
+    JOIN agent_task_queue source ON source.issue_id = i.id AND source.agent_id = a.id
+    WHERE i.id = $2 AND source.id = $3
+      AND source.status = 'completed' AND source.completed_at >= $4
+      AND source.trigger_evidence_kind IS DISTINCT FROM 'workflow_check'
+      AND issue_effective_status(i.workspace_id, i.status) NOT IN ('done', 'cancelled')
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_task_queue active
+          WHERE active.issue_id = i.id
+            AND active.id IS DISTINCT FROM $5::uuid
+            AND active.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_task_queue newer
+          WHERE newer.issue_id = i.id AND newer.status = 'completed'
+            AND newer.trigger_evidence_kind IS DISTINCT FROM 'workflow_check'
+            AND newer.completed_at > source.completed_at
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_task_queue stopped
+          WHERE stopped.issue_id = i.id AND stopped.status = 'cancelled'
+            AND stopped.cancelled_by_type = 'member'
+            AND NOT EXISTS (
+                SELECT 1 FROM agent_task_queue resumed
+                WHERE resumed.issue_id = i.id AND resumed.created_at > stopped.completed_at
+                  AND resumed.originator_source = 'direct_human'
+                  AND resumed.trigger_evidence_kind IN ('comment', 'issue_assignment', 'rerun')
+                  AND resumed.retry_of_task_id IS NULL
+            )
+      )
+) AS allowed
+`
+
+type IsWorkflowCheckAllowedParams struct {
+	AgentID        pgtype.UUID        `json:"agent_id"`
+	IssueID        pgtype.UUID        `json:"issue_id"`
+	SourceTaskID   pgtype.UUID        `json:"source_task_id"`
+	CompletedAfter pgtype.Timestamptz `json:"completed_after"`
+	CheckTaskID    pgtype.UUID        `json:"check_task_id"`
+}
+
+// User cancellation is a durable stop. Only a later direct human invocation
+// resumes recovery; autonomous handoffs and retries cannot clear that boundary.
+func (q *Queries) IsWorkflowCheckAllowed(ctx context.Context, arg IsWorkflowCheckAllowedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isWorkflowCheckAllowed,
+		arg.AgentID,
+		arg.IssueID,
+		arg.SourceTaskID,
+		arg.CompletedAfter,
+		arg.CheckTaskID,
+	)
+	var allowed bool
+	err := row.Scan(&allowed)
+	return allowed, err
+}
+
 const listFailedWorkflowChecks = `-- name: ListFailedWorkflowChecks :many
 SELECT t.id AS task_id, w.id AS workspace_id, t.issue_id, t.agent_id,
        t.completed_at, i.status AS issue_status, i.title AS issue_title,
@@ -20,9 +168,23 @@ FROM agent_task_queue t
 JOIN issue i ON i.id = t.issue_id
 JOIN workspace w ON w.id = i.workspace_id
 JOIN agent a ON a.id = t.agent_id
+JOIN agent_task_queue source ON source.id = t.trigger_evidence_ref_id
 WHERE w.id = $1 AND t.trigger_evidence_kind = 'workflow_check'
   AND t.status = 'failed' AND t.completed_at >= $2 AND t.completed_at <= $3
-  AND issue_effective_status(w.id, i.status) <> 'cancelled'
+  AND source.completed_at >= $2
+  AND issue_effective_status(w.id, i.status) NOT IN ('done', 'cancelled')
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_task_queue stopped
+      WHERE stopped.issue_id = t.issue_id AND stopped.status = 'cancelled'
+        AND stopped.cancelled_by_type = 'member'
+        AND NOT EXISTS (
+            SELECT 1 FROM agent_task_queue resumed
+            WHERE resumed.issue_id = t.issue_id AND resumed.created_at > stopped.completed_at
+              AND resumed.originator_source = 'direct_human'
+              AND resumed.trigger_evidence_kind IN ('comment', 'issue_assignment', 'rerun')
+              AND resumed.retry_of_task_id IS NULL
+        )
+  )
   AND NOT EXISTS (SELECT 1 FROM agent_task_queue retry WHERE retry.retry_of_task_id = t.id)
   AND NOT EXISTS (SELECT 1 FROM agent_task_queue active WHERE active.issue_id = t.issue_id
       AND active.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred'))
@@ -190,7 +352,19 @@ LEFT JOIN LATERAL (
 ) handoffs ON TRUE
 WHERE w.id = $2
   AND ($3::uuid IS NULL OR t.issue_id = $3::uuid)
-  AND issue_effective_status(w.id, i.status) <> 'cancelled'
+  AND issue_effective_status(w.id, i.status) NOT IN ('done', 'cancelled')
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_task_queue stopped
+      WHERE stopped.issue_id = t.issue_id AND stopped.status = 'cancelled'
+        AND stopped.cancelled_by_type = 'member'
+        AND NOT EXISTS (
+            SELECT 1 FROM agent_task_queue resumed
+            WHERE resumed.issue_id = t.issue_id AND resumed.created_at > stopped.completed_at
+              AND resumed.originator_source = 'direct_human'
+              AND resumed.trigger_evidence_kind IN ('comment', 'issue_assignment', 'rerun')
+              AND resumed.retry_of_task_id IS NULL
+        )
+  )
   AND t.autopilot_run_id IS NULL
   AND t.trigger_evidence_kind IS DISTINCT FROM 'workflow_check'
   AND NOT EXISTS (

@@ -762,7 +762,7 @@
     "feishu_issue_topic_toast_failed": "Feishu 토픽 설정을 저장하지 못했습니다",
     "monitor_section": "작업 모니터링",
     "monitor_enabled_label": "무응답 종료 감지",
-    "monitor_enabled_description": "Issue Task가 후속 Task, 사용자 대기 알림 또는 최종 완료 알림 없이 끝나면 Feishu Bot 소유자에게 알립니다.",
+    "monitor_enabled_description": "최근 24시간 내 종료된 실행을 확인하고 원래 에이전트가 중단된 작업의 재개 여부를 판단합니다. 확인 실패는 Feishu로 알립니다. 완료, 취소 또는 사용자가 중지한 작업은 제외합니다.",
     "monitor_start_label": "매일 시작 시간",
     "monitor_time_description": "시간은 {{timezone}} 시간대를 사용하며 분 단위로 설정합니다.",
     "monitor_end_label": "매일 종료 시간",

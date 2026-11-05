@@ -9,7 +9,8 @@ allowed-tools: Bash(multica *), Bash(git *), Bash(gh *)
 
 Use the configured agent workflow for result comments, progress notifications,
 role handoffs, and completion status. Your runtime brief supplies task context
-and commands. This skill owns the platform contracts behind them — what a command actually does, what the server validates, and which writes
+and commands. Workflow checks assess possible gaps and respect current user
+decisions. This skill owns the platform contracts behind them — what a command actually does, what the server validates, and which writes
 have consequences you cannot take back.
 
 Read the invariants below, then open the reference(s) your task actually needs

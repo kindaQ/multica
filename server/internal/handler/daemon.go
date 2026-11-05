@@ -2398,6 +2398,12 @@ func parseWorkspaceClaudeContextCompactionThreshold(settings []byte) (*int64, er
 func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQueue, runtime db.AgentRuntime, runtimeID, runtimeWorkspaceID string) (resp AgentTaskResponse, deliveredCommentIDs []pgtype.UUID, issueSnapshot []byte, agentSkillCount, builtinSkillCount int, failure *claimBuildFailure) {
 	// Build response with fresh agent data (name + skills + custom_env + custom_args).
 	resp = taskToResponse(*task, runtimeWorkspaceID)
+	if err := h.TaskService.CheckWorkflowCheck(r.Context(), *task); err != nil {
+		if errors.Is(err, service.ErrWorkflowCheckObsolete) {
+			return resp, nil, nil, 0, 0, &claimBuildFailure{outcome: "workflow_check_obsolete", settled: true}
+		}
+		return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, err, "workflow check", uuidToString(task.ID))
+	}
 	if err := (&service.IssueWakeupService{Tasks: h.TaskService}).CheckClaim(r.Context(), *task); err != nil {
 		if !errors.Is(err, service.ErrWakeupForbidden) {
 			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, err, "wakeup", resp.WakeupID)
