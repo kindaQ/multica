@@ -30,7 +30,7 @@ import (
 //     Sub-issue, ...).
 //  2. Per-section prose compression — Available Commands, Issue
 //     Body Formatting, Mentions, Sub-issue Creation,
-//     Comment Formatting, Always Use CLI, Background Task Safety,
+//     Comment Formatting, Background Task Safety,
 //     Repositories, Output are all tightened. Test-asserted phrases either
 //     survive verbatim or are renegotiated to new semantic anchors in the
 //     same PR (MUL-5442 established that discipline); no assertion is
@@ -42,7 +42,7 @@ import (
 // writeHeader emits the brief's leading title and one-line elevator pitch.
 func writeHeader(b *strings.Builder) {
 	b.WriteString("# Multica Agent Runtime\n\n")
-	b.WriteString("You are a coding agent in the Multica platform. Use the `multica` CLI to interact with the platform.\n\n")
+	b.WriteString("You are a coding agent in the Multica platform.\n\n")
 }
 
 // writeBackgroundTaskSafetySlim emits the Background Task Safety section
@@ -921,13 +921,6 @@ func writeAttachments(b *strings.Builder) {
 	b.WriteString("An attachment you download lands in your own workdir: that local path is a private working copy, not something the reader can open — the link rules in `## Output` apply to it too.\n\n")
 }
 
-// writeAlwaysUseCLI emits the "must go through the multica CLI" guardrail
-// (compressed).
-func writeAlwaysUseCLI(b *strings.Builder) {
-	b.WriteString("## Important: Always Use the `multica` CLI\n\n")
-	b.WriteString("Access Multica platform resources only through the `multica` CLI — never `curl` / `wget`. For anything the CLI doesn't cover, post a comment mentioning the workspace owner rather than working around it.\n\n")
-}
-
 // writeDeliveryInvariant emits the always-on delivery contract, shared by every
 // task kind.
 //
@@ -1033,7 +1026,7 @@ func writeOutput(b *strings.Builder, kind taskKind, ctx TaskContextForEnv) {
 //
 // Always-on rows — Header, Background Task Safety, Agent Identity,
 // Requesting User, Workspace Context, Connected Apps,
-// Workflow, Always Use CLI, Output — are shared by every kind and emitted
+// Workflow, Output — are shared by every kind and emitted
 // unconditionally (or gated by their own data preconditions).
 func buildMetaSkillContentSlim(provider string, ctx TaskContextForEnv) string {
 	var b strings.Builder
@@ -1098,7 +1091,6 @@ func buildMetaSkillContentSlim(provider string, ctx TaskContextForEnv) string {
 		writeAttachments(&b)
 	}
 
-	writeAlwaysUseCLI(&b)
 	writeOutput(&b, kind, ctx)
 
 	return b.String()

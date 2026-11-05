@@ -672,6 +672,8 @@ func TestIssueWorkflowDoesNotForceDeliveryPolicy(t *testing.T) {
 	} {
 		out := buildMetaSkillContent("claude", ctx)
 		for _, banned := range []string{
+			"Access Multica platform resources only through",
+			"For anything the CLI doesn't cover, post a comment",
 			"Post exactly ONE comment per run",
 			"Do NOT post progress updates",
 			"Final results MUST be delivered via",
