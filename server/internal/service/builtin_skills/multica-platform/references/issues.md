@@ -22,17 +22,23 @@ comment IDs as investigation clues. It considers tasks completed within the last
 24 hours; done/cancelled issues are excluded. User cancellation pauses checks until a later direct human instruction
 or manual run. Pending checks are revalidated before delivery and execution.
 
-Read current comments, status, notification receipts and receiver runs before
-deciding whether work stopped silently. An unsent comment alone does not imply a
-required notification. Repair only verified gaps in notifications, handoffs or
-status, preserving user approvals. Already finished, handed-off or user-waiting
-work needs no reply. Use `/note` only when an internal record is useful; use the
-configured workflow handoff tool after confirming no receiver already took over.
+Check current progress, user instructions and the workflow, reading comments,
+status, notification receipts and receiver runs as needed. Continue work belonging
+to the current role when it can proceed. Use the workflow handoff tool when another
+role should take over and verify that a receiver task exists. Avoid duplicate work
+and preserve user stop instructions and approval requirements.
+When work must stop, await the user or cannot proceed, check whether the user has
+received the current situation in Feishu. Send a concise notification when missing
+or materially changed: where work stopped, why, and what action or decision is
+needed. Omit internal workflow details and investigation history. Do not repeat a
+successfully delivered notification about the same situation. Use `/note` only
+when an internal record is useful; use `--no-start` for status updates.
 For an existing comment, `POST /api/workspaces/{id}/lark/deliveries` with
 `issue_id`, `comment_id` and `event` sends its saved content without creating a
-comment; successful prior delivery is reused. Reuse this supplement for existing
-content instead of rewriting it with a new notification key. Create a new
-notification only when needed and no existing comment can be used. Each original
+comment; successful prior delivery is reused. Reuse this supplement when the
+saved content is accurate and concise; otherwise send a concise current explanation
+through the workflow notification entry point. Verify the delivery receipt.
+End without a comment when no work or notification is needed. Each original
 task receives at most one check; checks do not trigger further checks.
 
 ## Feishu issue topics
