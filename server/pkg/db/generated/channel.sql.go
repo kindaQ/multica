@@ -1716,6 +1716,23 @@ func (q *Queries) DeleteIssueChatThread(ctx context.Context, arg DeleteIssueChat
 	return err
 }
 
+const deleteOtherChannelUserBindingsForMulticaUser = `-- name: DeleteOtherChannelUserBindingsForMulticaUser :exec
+DELETE FROM channel_user_binding
+WHERE installation_id = $1 AND multica_user_id = $2 AND channel_user_id <> $3
+`
+
+type DeleteOtherChannelUserBindingsForMulticaUserParams struct {
+	InstallationID pgtype.UUID `json:"installation_id"`
+	MulticaUserID  pgtype.UUID `json:"multica_user_id"`
+	ChannelUserID  string      `json:"channel_user_id"`
+}
+
+// Called after a verified installer binding succeeds, inside its transaction.
+func (q *Queries) DeleteOtherChannelUserBindingsForMulticaUser(ctx context.Context, arg DeleteOtherChannelUserBindingsForMulticaUserParams) error {
+	_, err := q.db.Exec(ctx, deleteOtherChannelUserBindingsForMulticaUser, arg.InstallationID, arg.MulticaUserID, arg.ChannelUserID)
+	return err
+}
+
 const findChannelBindingForMember = `-- name: FindChannelBindingForMember :one
 SELECT b.id, b.workspace_id, b.multica_user_id, b.installation_id, b.channel_type, b.channel_user_id, b.config, b.bound_at FROM channel_user_binding b
 JOIN channel_installation ci ON ci.id = b.installation_id
@@ -2526,6 +2543,8 @@ func (q *Queries) GetChannelUserBindingByUserID(ctx context.Context, arg GetChan
 const getChannelUserBindingForMulticaUser = `-- name: GetChannelUserBindingForMulticaUser :one
 SELECT id, workspace_id, multica_user_id, installation_id, channel_type, channel_user_id, config, bound_at FROM channel_user_binding
 WHERE installation_id = $1 AND multica_user_id = $2
+ORDER BY bound_at DESC, id DESC
+LIMIT 1
 `
 
 type GetChannelUserBindingForMulticaUserParams struct {
@@ -2533,6 +2552,8 @@ type GetChannelUserBindingForMulticaUserParams struct {
 	MulticaUserID  pgtype.UUID `json:"multica_user_id"`
 }
 
+// Re-registration can leave historical identities on the same installation.
+// Use the latest verified binding for proactive delivery.
 func (q *Queries) GetChannelUserBindingForMulticaUser(ctx context.Context, arg GetChannelUserBindingForMulticaUserParams) (ChannelUserBinding, error) {
 	row := q.db.QueryRow(ctx, getChannelUserBindingForMulticaUser, arg.InstallationID, arg.MulticaUserID)
 	var i ChannelUserBinding

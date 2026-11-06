@@ -261,6 +261,15 @@ func (s *BindingTokenService) BindInstallerTx(ctx context.Context, qtx *ChannelS
 		}
 		return fmt.Errorf("bind installer: %w", err)
 	}
+	// Registration holds the installation row lock and commits this cleanup
+	// together with the verified identity. Other users' bindings stay intact.
+	if err := q.Queries.DeleteOtherChannelUserBindingsForMulticaUser(ctx, db.DeleteOtherChannelUserBindingsForMulticaUserParams{
+		InstallationID: p.InstallationID,
+		MulticaUserID:  p.MulticaUserID,
+		ChannelUserID:  string(p.LarkOpenID),
+	}); err != nil {
+		return fmt.Errorf("remove obsolete installer bindings: %w", err)
+	}
 	return nil
 }
 

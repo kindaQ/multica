@@ -1991,8 +1991,17 @@ WHERE ci.workspace_id = sqlc.arg('workspace_id')
 ORDER BY ci.created_at ASC;
 
 -- name: GetChannelUserBindingForMulticaUser :one
+-- Re-registration can leave historical identities on the same installation.
+-- Use the latest verified binding for proactive delivery.
 SELECT * FROM channel_user_binding
-WHERE installation_id = $1 AND multica_user_id = $2;
+WHERE installation_id = $1 AND multica_user_id = $2
+ORDER BY bound_at DESC, id DESC
+LIMIT 1;
+
+-- name: DeleteOtherChannelUserBindingsForMulticaUser :exec
+-- Called after a verified installer binding succeeds, inside its transaction.
+DELETE FROM channel_user_binding
+WHERE installation_id = $1 AND multica_user_id = $2 AND channel_user_id <> $3;
 
 -- name: GetLatestIssueDirectChatForUser :one
 -- User replies to an issue establish its recipient's conversation even when
