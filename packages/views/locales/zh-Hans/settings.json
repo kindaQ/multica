@@ -803,7 +803,10 @@
     "memory": {
       "section": "记忆",
       "enabled": "自动抽取记忆",
-      "description": "关闭后停止自动整理经验，已有记忆和手动整理仍可使用。",
+      "state_on": "已开启",
+      "state_off": "已关闭",
+      "active_description": "适用于当前工作区的所有项目和聊天，每次运行结束后自动整理经验。",
+      "description": "关闭后停止自动整理经验，已有记忆和手动添加仍可使用。",
       "clear": "清理全部记忆",
       "confirm_title": "清理全部记忆？",
       "confirm_description": "将清理 \"{{name}}\" 工作区的共享记忆及所有项目记忆。",

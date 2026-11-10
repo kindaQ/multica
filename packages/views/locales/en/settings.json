@@ -807,7 +807,10 @@
     "memory": {
       "section": "Memory",
       "enabled": "Automatically extract memories",
-      "description": "Review project experience after runs finish. Existing memories and manual updates remain available when disabled.",
+      "state_on": "On",
+      "state_off": "Off",
+      "active_description": "Automatically review experience after each run across all projects and chats in this workspace.",
+      "description": "Automatic extraction is off. Existing memories and manual additions remain available.",
       "clear": "Clear all memories",
       "confirm_title": "Clear all memories?",
       "confirm_description": "This clears shared memories and all project memories in {{name}}.",

@@ -73,8 +73,8 @@ function MemoryPageContent({ projectId, globalOnly = false }: { projectId?: stri
     </AppLink>;
   };
   return <div className="flex h-full min-h-0 flex-col">
-    <PageHeader className="h-auto min-h-12 flex-wrap py-2">
-      <h1 className="flex flex-1 items-center gap-2 text-body font-medium"><BookOpenText className="size-4" />{t(($) => $.memory.page_title)}</h1>
+    <PageHeader>
+      <h1 className="mr-2 flex shrink-0 items-center gap-2 text-body font-medium"><BookOpenText className="size-4" />{t(($) => $.memory.page_title)}</h1>
       {workspace && <MemoryAutoExtractionSwitch workspace={workspace} canManage={canManage} />}
     </PageHeader>
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
@@ -97,7 +97,6 @@ function MemoryPageContent({ projectId, globalOnly = false }: { projectId?: stri
             <Button onClick={() => setAdding(true)} disabled={blocked || adding} aria-expanded={adding} aria-controls="memory-request-form"><Plus />{t(($) => $.memory.add)}</Button>
           </div>
           <p className="text-label text-muted-foreground">{projectId ? t(($) => $.memory.project_effect) : t(($) => $.memory.global_effect)}</p>
-          {workspace?.settings.project_memory_enabled === false && <p className="text-label text-muted-foreground">{t(($) => $.memory.auto_disabled)}</p>}
           {adding && <MemoryRequestForm projectId={project.data?.id} projects={projects.data ?? []} onCancel={() => setAdding(false)} />}
           <div className="relative"><Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" aria-label={t(($) => $.memory.search)} placeholder={t(($) => $.memory.search)} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
           {blocked && (project.isError ? <div role="alert" className="space-y-3"><p>{project.error.message}</p><Button variant="outline" onClick={() => void project.refetch()}>{t(($) => $.memory.retry)}</Button></div> : <p role="status">{t(($) => $.memory.loading)}</p>)}

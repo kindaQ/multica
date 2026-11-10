@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@multica/ui/components/ui/button";
 import { Switch } from "@multica/ui/components/ui/switch";
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from "@multica/ui/components/ui/alert-dialog";
 import { useWorkspaceMemoryMutations } from "@multica/core/workspace/memory-mutations";
 import type { Workspace } from "@multica/core/types";
-import { Trash2 } from "lucide-react";
+import { Sparkles, Trash2 } from "lucide-react";
+import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
 import { useT } from "../../i18n";
 
@@ -15,13 +16,16 @@ type ControlProps = { workspace: Workspace; canManage: boolean };
 export function MemoryAutoExtractionSwitch({ workspace, canManage }: ControlProps) {
   const { t } = useT("settings");
   const { toggle } = useWorkspaceMemoryMutations(workspace);
-  return <div className="flex flex-col items-end gap-1">
-    <div className="flex items-center gap-3 text-label">
-      <span>{t(($) => $.workspace.memory.enabled)}</span>
-      <Switch checked={workspace.settings.project_memory_enabled !== false} disabled={!canManage || toggle.isPending}
-        aria-label={t(($) => $.workspace.memory.enabled)} onCheckedChange={(enabled) => toggle.mutate(enabled)} />
-    </div>
-    {toggle.isError && <p role="alert" className="text-caption text-destructive">{t(($) => $.workspace.memory.save_failed)}</p>}
+  const id = useId();
+  const enabled = workspace.settings.project_memory_enabled !== false;
+  return <div className={cn("flex h-9 min-w-0 items-center gap-3 rounded-md border px-3", enabled ? "border-brand/25 bg-brand/10" : "border-border bg-muted/50")}
+    title={enabled ? t(($) => $.workspace.memory.active_description) : t(($) => $.workspace.memory.description)}>
+    <Sparkles className={cn("hidden size-4 shrink-0 sm:block", enabled ? "text-brand" : "text-muted-foreground")} aria-hidden="true" />
+    <label htmlFor={id} className="min-w-0 truncate text-label font-semibold">{t(($) => $.workspace.memory.enabled)}</label>
+    <span aria-live="polite" className={cn("shrink-0 text-label font-medium", enabled ? "text-brand" : "text-muted-foreground")}>{enabled ? t(($) => $.workspace.memory.state_on) : t(($) => $.workspace.memory.state_off)}</span>
+    <Switch id={id} className="ml-2 origin-right scale-125 data-checked:bg-brand" checked={enabled} disabled={!canManage || toggle.isPending}
+      aria-busy={toggle.isPending} aria-label={t(($) => $.workspace.memory.enabled)}
+      onCheckedChange={(enabled) => toggle.mutate(enabled, { onError: () => toast.error(t(($) => $.workspace.memory.save_failed)) })} />
   </div>;
 }
 
