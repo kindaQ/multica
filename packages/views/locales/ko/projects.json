@@ -223,6 +223,8 @@
       "failed": "실패"
     },
     "inherited": "실행 설정은 Brain에서 상속됩니다",
-    "version": "v{{revision}}"
+    "version": "v{{revision}}",
+    "count_other": "기억 {{count}}개",
+    "count_failed": "기억 수를 불러올 수 없습니다"
   }
 }

@@ -10,17 +10,33 @@ import { ProjectMemorySection } from "./project-memory-section";
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/paths", () => ({ useWorkspacePaths: () => ({ agentDetail: (id: string) => `/ws/agents/${id}` }) }));
 vi.mock("../../navigation", () => ({ AppLink: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
-vi.mock("@multica/core/api", () => ({ api: { listProjectMemories: vi.fn(), saveProjectMemory: vi.fn(), deleteProjectMemory: vi.fn(), requestProjectMemory: vi.fn() } }));
+vi.mock("@multica/core/api", () => ({ api: { countProjectMemories: vi.fn(), listProjectMemories: vi.fn(), saveProjectMemory: vi.fn(), deleteProjectMemory: vi.fn(), requestProjectMemory: vi.fn() } }));
 const entry = { id: "m", key: "browser", title: "Browser testing", summary: "Use authenticated browser", content: "Use MCP", revision: 3, state: "active", applicability: "testing", keywords: "browser", curated: true, sources: [], updated_at: "" };
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api.countProjectMemories).mockResolvedValue({ count: 1 });
   vi.mocked(api.listProjectMemories).mockResolvedValue({ entries: [entry as Awaited<ReturnType<typeof api.listProjectMemories>>["entries"][number]], revision: 3, jobs: [], manager_id: "manager", has_more: false });
 });
-function mount() {
+function mount(open = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(<QueryClientProvider client={client}><I18nProvider locale="en" resources={{ en: { projects: enProjects, common: enCommon } }}><ProjectMemorySection projectId="project" /></I18nProvider></QueryClientProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "Project memories" }));
+  if (open) fireEvent.click(screen.getByRole("button", { name: /^Project memories/ }));
 }
+it.each([0, 177])("shows the total %i before opening the dialog without loading memory bodies", async (count) => {
+  vi.mocked(api.countProjectMemories).mockResolvedValue({ count });
+  mount(false);
+  expect(await screen.findByText(`${count} memories`)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Project memories/ })).toHaveTextContent(`${count} memories`);
+  expect(api.countProjectMemories).toHaveBeenCalledWith("project");
+  expect(api.listProjectMemories).not.toHaveBeenCalled();
+});
+it("keeps the memory dialog available when the count cannot load", async () => {
+  vi.mocked(api.countProjectMemories).mockRejectedValue(new Error("Unavailable"));
+  mount(false);
+  expect(await screen.findByText("Unable to load memory count")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^Project memories/ }));
+  expect(await screen.findByRole("button", { name: /Browser testing/ })).toBeInTheDocument();
+});
 it("edits with the loaded revision and preserves the draft on conflict", async () => {
   vi.mocked(api.saveProjectMemory).mockRejectedValue(new Error("Memory changed; reload"));
   mount();

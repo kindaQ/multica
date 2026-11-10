@@ -223,6 +223,8 @@
       "failed": "失敗"
     },
     "inherited": "実行設定は Brain から継承されます",
-    "version": "v{{revision}}"
+    "version": "v{{revision}}",
+    "count_other": "{{count}} 件のメモリ",
+    "count_failed": "メモリ件数を読み込めません"
   }
 }

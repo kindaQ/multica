@@ -14,3 +14,10 @@
 Messages may be incomplete or truncated; never describe missing evidence as
 verified. Source IDs must identify material actually read. Use project-specific
 scope and prerequisites so future tasks can decide whether a lesson applies.
+
+Before a write, compare the proposed knowledge with the current entry returned
+by `multica memory get`. Reusing an existing memory without a semantic change
+requires only the completion receipt. Keep historical task and issue references
+in structured sources; the recalled content contains the reusable rule or method.
+For new knowledge about a covered topic, update the existing entry by ID and
+revision. Only an independent new topic gets a new entry.

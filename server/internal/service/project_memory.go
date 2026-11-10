@@ -166,7 +166,7 @@ func (s *TaskService) ProjectMemorySnapshot(ctx context.Context, ws, pid pgtype.
 	if err != nil {
 		return projectmemory.Snapshot{}, err
 	}
-	snap := projectmemory.Snapshot{ProjectID: util.UUIDToString(pid), Revision: p.MemoryRevision, Entries: []projectmemory.Entry{}}
+	snap := projectmemory.Snapshot{ProjectID: util.UUIDToString(pid), Revision: p.MemoryRevision, Entries: []projectmemory.RecallEntry{}}
 	var summary strings.Builder
 	remaining := 10000
 	terms := strings.Fields(strings.ToLower(query))
@@ -185,7 +185,7 @@ func (s *TaskService) ProjectMemorySnapshot(ctx context.Context, ws, pid pgtype.
 				relevant = true
 			}
 		}
-		e := MemoryEntry(row)
+		e := projectmemory.RecallEntry{ID: util.UUIDToString(row.ID), Title: row.Title, Content: row.Content, Applicability: row.Applicability}
 		data, _ := json.Marshal(e)
 		if relevant && len(data) <= remaining && len(snap.Entries) < 8 {
 			snap.Entries = append(snap.Entries, e)

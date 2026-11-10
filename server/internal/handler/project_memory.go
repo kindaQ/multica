@@ -18,6 +18,19 @@ import (
 	"github.com/multica-ai/multica/server/pkg/redact"
 )
 
+func (h *Handler) CountProjectMemories(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	count, err := h.Queries.CountProjectMemories(r.Context(), db.CountProjectMemoriesParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to count memories")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"count": count})
+}
+
 func (h *Handler) ListProjectMemories(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
 	if !ok {

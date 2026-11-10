@@ -131,6 +131,10 @@ func TestProjectMemoryLifecycle(t *testing.T) {
 	if err != nil || snap.Revision != 2 || len(snap.Entries) != 1 {
 		t.Fatalf("snapshot: %v %+v", err, snap)
 	}
+	recalled, err := json.Marshal(snap)
+	if err != nil || strings.Contains(string(recalled), issueID) || strings.Contains(string(recalled), source) || strings.Contains(string(recalled), messageID) || strings.Contains(string(recalled), `"sources"`) {
+		t.Fatalf("historical execution references leaked into recall: %v %s", err, recalled)
+	}
 	// Submit and complete without creating issue output or another review event.
 	finish := param(request("POST", base+"/jobs/"+uuidToString(manual.ID)+"/finish", nil), "jobId", uuidToString(manual.ID))
 	finish.Header.Set("X-Actor-Source", "task_token")
@@ -229,4 +233,32 @@ func TestProjectMemoryLifecycle(t *testing.T) {
 	foreignRequest.Header.Set("X-Workspace-ID", ws)
 	testutil.Call(t, testHandler.SaveProjectMemory, withURLParam(foreignRequest, "id", foreignProject)).Want(403)
 
+}
+
+func TestProjectMemoryCount(t *testing.T) {
+	ws := dbfx.Workspace(t, "Memory counts", "memory-count-"+time.Now().Format("150405.000000000"))
+	fx := testutil.New(dbfx.Pool, ws, testUserID)
+	fx.Member(t, ws, testUserID, "owner")
+	pid := fx.Project(t, "Counted project")
+	other := fx.Project(t, "Other project")
+	request := func() *http.Request {
+		r := newRequest("GET", "/api/projects/"+pid+"/memories/count", nil)
+		r.Header.Set("X-Workspace-ID", ws)
+		return withURLParam(r, "id", pid)
+	}
+	var out struct {
+		Count int64 `json:"count"`
+	}
+	testutil.Call(t, testHandler.CountProjectMemories, request()).Want(200).JSON(&out)
+	if out.Count != 0 {
+		t.Fatalf("empty project count: %d", out.Count)
+	}
+	for _, state := range []string{"active", "candidate", "deleted"} {
+		fx.Insert(t, "project_memory", testutil.Cols{"workspace_id": ws, "project_id": pid, "key": state, "title": state, "summary": "", "content": "test", "state": state, "updated_by": testUserID})
+	}
+	fx.Insert(t, "project_memory", testutil.Cols{"workspace_id": ws, "project_id": other, "key": "other", "title": "Other", "summary": "", "content": "test", "updated_by": testUserID})
+	testutil.Call(t, testHandler.CountProjectMemories, request()).Want(200).JSON(&out)
+	if out.Count != 2 {
+		t.Fatalf("count must include active and candidate memories only in this project: %d", out.Count)
+	}
 }

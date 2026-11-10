@@ -1,9 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { parseWithFallback } from "./schema";
-import { EMPTY_PROJECT_MEMORIES, ProjectMemoriesSchema, ProjectMemorySchema } from "./memory-schemas";
+import { EMPTY_PROJECT_MEMORIES, ProjectMemoryCountSchema, ProjectMemoriesSchema, ProjectMemorySchema } from "./memory-schemas";
 
 describe("project memory API boundary", () => {
+  it("accepts zero counts and rejects missing or malformed counts", () => {
+    expect(ProjectMemoryCountSchema.parse({ count: 0 }).count).toBe(0);
+    for (const raw of [{}, { count: null }, { count: -1 }, { count: 1.5 }, { count: "2" }]) {
+      expect(parseWithFallback(raw, ProjectMemoryCountSchema.nullable(), null, { endpoint: "memories/count" })).toBeNull();
+    }
+  });
   it("accepts older optional fields and preserves unknown states as candidates", () => {
     const entry = ProjectMemorySchema.parse({ id: "m", key: "browser", title: "Browser", content: "Use MCP", revision: 2, state: "future-state" });
     expect(entry.state).toBe("candidate");

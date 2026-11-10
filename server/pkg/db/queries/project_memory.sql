@@ -7,6 +7,10 @@ ORDER BY curated DESC, updated_at DESC, id LIMIT @page_limit OFFSET @page_offset
 -- name: GetProjectMemory :one
 SELECT * FROM project_memory WHERE workspace_id = @workspace_id AND project_id = @project_id AND id = @id;
 
+-- name: CountProjectMemories :one
+SELECT count(*) FROM project_memory
+WHERE workspace_id = @workspace_id AND project_id = @project_id AND state <> 'deleted';
+
 -- name: LockMemoryProject :one
 SELECT * FROM project WHERE workspace_id = @workspace_id AND id = @project_id FOR UPDATE;
 

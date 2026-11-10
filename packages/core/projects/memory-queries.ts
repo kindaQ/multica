@@ -4,6 +4,13 @@ import type { ProjectMemoryWrite } from "../api/memory-schemas";
 import { projectKeys } from "./queries";
 
 const memoryKey = (wsId: string, projectId: string) => [...projectKeys.detail(wsId, projectId), "memories"] as const;
+export function projectMemoryCountOptions(wsId: string, projectId: string) {
+  return queryOptions({
+    queryKey: [...memoryKey(wsId, projectId), "count"],
+    queryFn: () => api.countProjectMemories(projectId),
+    refetchInterval: 15_000,
+  });
+}
 export function projectMemoriesOptions(wsId: string, projectId: string, search = "", offset = 0) {
   return queryOptions({
     queryKey: [...memoryKey(wsId, projectId), search, offset],

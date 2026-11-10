@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+export const ProjectMemoryCountSchema = z.object({
+  count: z.number().int().nonnegative(),
+});
+
 export const ProjectMemorySchema = z.object({
   id: z.string(), key: z.string(), title: z.string(),
   summary: z.string().default(""), content: z.string(),

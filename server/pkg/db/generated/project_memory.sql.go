@@ -39,6 +39,23 @@ func (q *Queries) BumpProjectMemoryRevision(ctx context.Context, arg BumpProject
 	return err
 }
 
+const countProjectMemories = `-- name: CountProjectMemories :one
+SELECT count(*) FROM project_memory
+WHERE workspace_id = $1 AND project_id = $2 AND state <> 'deleted'
+`
+
+type CountProjectMemoriesParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+}
+
+func (q *Queries) CountProjectMemories(ctx context.Context, arg CountProjectMemoriesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countProjectMemories, arg.WorkspaceID, arg.ProjectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createManualMemoryJob = `-- name: CreateManualMemoryJob :one
 INSERT INTO project_memory_job (workspace_id, project_id, requested_by, request)
 VALUES ($1, $2, $3, $4) RETURNING id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error

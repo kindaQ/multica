@@ -225,6 +225,9 @@
       "failed": "Failed"
     },
     "inherited": "Execution settings are inherited from Brain",
-    "version": "v{{revision}}"
+    "version": "v{{revision}}",
+    "count_one": "{{count}} memory",
+    "count_other": "{{count}} memories",
+    "count_failed": "Unable to load memory count"
   }
 }

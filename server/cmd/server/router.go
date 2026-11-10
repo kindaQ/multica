@@ -2169,6 +2169,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Put("/", h.UpdateProject)
 					r.Delete("/", h.DeleteProject)
 					r.Get("/memories", h.ListProjectMemories)
+					r.Get("/memories/count", h.CountProjectMemories)
 					r.Post("/memories", h.SaveProjectMemory)
 					r.Get("/memories/{memoryId}", h.GetProjectMemory)
 					r.Put("/memories/{memoryId}", h.SaveProjectMemory)

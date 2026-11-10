@@ -1,4 +1,4 @@
-import { ProjectMemoriesSchema, ProjectMemorySchema, MemoryJobSchema, EMPTY_PROJECT_MEMORIES, type ProjectMemoryWrite, type ProjectMemory, type MemoryJob } from "./memory-schemas";
+import { ProjectMemoryCountSchema, ProjectMemoriesSchema, ProjectMemorySchema, MemoryJobSchema, EMPTY_PROJECT_MEMORIES, type ProjectMemoryWrite, type ProjectMemory, type MemoryJob } from "./memory-schemas";
 import type { ZodType } from "zod";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
@@ -4184,6 +4184,12 @@ export class ApiClient {
     await this.fetch(`/api/projects/${id}`, { method: "DELETE" });
   }
 
+  async countProjectMemories(projectId: string) {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/memories/count`);
+    const result = parseWithFallback<{ count: number } | null>(raw, ProjectMemoryCountSchema.nullable(), null, { endpoint: "GET /api/projects/{id}/memories/count" });
+    if (!result) throw new Error("Invalid memory count response");
+    return result;
+  }
   async listProjectMemories(projectId: string, search = "", offset = 0) {
     const raw = await this.fetch<unknown>(`/api/projects/${projectId}/memories?search=${encodeURIComponent(search)}&offset=${offset}`);
     return parseWithFallback(raw, ProjectMemoriesSchema, EMPTY_PROJECT_MEMORIES, { endpoint: "GET /api/projects/{id}/memories" });

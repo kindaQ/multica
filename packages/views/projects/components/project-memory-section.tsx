@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
-import { projectMemoriesOptions, useProjectMemoryMutations, type ProjectMemory } from "@multica/core/projects";
+import { projectMemoryCountOptions, projectMemoriesOptions, useProjectMemoryMutations, type ProjectMemory } from "@multica/core/projects";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
@@ -21,13 +21,21 @@ export function ProjectMemorySection({ projectId }: { projectId: string }) {
   const [offset, setOffset] = useState(0);
   const [request, setRequest] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const memoryCount = useQuery(projectMemoryCountOptions(wsId, projectId));
   const memories = useQuery({ ...projectMemoriesOptions(wsId, projectId, search, offset), enabled: open });
   const mutations = useProjectMemoryMutations(wsId, projectId);
   const job = memories.data?.jobs[0];
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="ghost" size="sm" className="justify-start" />}>
-        {t(($) => $.memory.title)}
+      <DialogTrigger render={<Button variant="ghost" size="sm" className="h-auto w-full flex-col items-start gap-2 py-2 text-left" />}>
+        <span>{t(($) => $.memory.title)}</span>
+        <span className="text-caption font-normal text-muted-foreground" aria-live="polite">
+          {memoryCount.data
+            ? t(($) => $.memory.count, { count: memoryCount.data.count })
+            : memoryCount.isError
+              ? t(($) => $.memory.count_failed)
+              : t(($) => $.memory.loading)}
+        </span>
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl max-h-[85dvh] flex flex-col overflow-hidden">
         <DialogHeader><DialogTitle>{t(($) => $.memory.title)}</DialogTitle></DialogHeader>

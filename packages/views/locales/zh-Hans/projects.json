@@ -223,6 +223,8 @@
       "failed": "整理失败"
     },
     "inherited": "运行配置继承自 Brain",
-    "version": "v{{revision}}"
+    "version": "v{{revision}}",
+    "count_other": "{{count}} 条记忆",
+    "count_failed": "无法加载记忆数量"
   }
 }

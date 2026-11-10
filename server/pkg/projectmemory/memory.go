@@ -45,12 +45,20 @@ type Entry struct {
 	Sources       []Source `json:"sources"`
 	UpdatedAt     string   `json:"updated_at"`
 }
+
+// RecallEntry contains reusable knowledge without historical execution references.
+type RecallEntry struct {
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Content       string `json:"content"`
+	Applicability string `json:"applicability"`
+}
 type Snapshot struct {
-	TaskID    string  `json:"task_id,omitempty"`
-	ProjectID string  `json:"project_id"`
-	Revision  int64   `json:"revision"`
-	Summary   string  `json:"summary"`
-	Entries   []Entry `json:"entries"`
+	TaskID    string        `json:"task_id,omitempty"`
+	ProjectID string        `json:"project_id"`
+	Revision  int64         `json:"revision"`
+	Summary   string        `json:"summary"`
+	Entries   []RecallEntry `json:"entries"`
 }
 type Write struct {
 	Key              string   `json:"key"`

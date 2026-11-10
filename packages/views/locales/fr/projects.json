@@ -225,6 +225,9 @@
       "failed": "Échec"
     },
     "inherited": "Les paramètres d’exécution proviennent de Brain",
-    "version": "v{{revision}}"
+    "version": "v{{revision}}",
+    "count_one": "{{count}} mémoire",
+    "count_other": "{{count}} mémoires",
+    "count_failed": "Impossible de charger le nombre de mémoires"
   }
 }
