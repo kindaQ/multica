@@ -1,108 +1,140 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { BookOpenText, Plus, Search } from "lucide-react";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { useWorkspacePaths } from "@multica/core/paths";
-import { projectDetailOptions, projectMemoriesOptions, useProjectMemoryMutations } from "@multica/core/projects";
+import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
+import { useCurrentMember } from "@multica/core/permissions";
+import { projectDetailOptions, projectListOptions, projectMemoryCountOptions, projectMemoriesOptions } from "@multica/core/projects";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
-import { Textarea } from "@multica/ui/components/ui/textarea";
-import { AppLink } from "../../navigation";
-import { BreadcrumbHeader } from "../../layout/breadcrumb-header";
-import { PAGE_GUTTER, PAGE_RAIL } from "../../layout/page-header";
+import { cn } from "@multica/ui/lib/utils";
+import { AppLink, useNavigation } from "../../navigation";
+import { PageHeader } from "../../layout/page-header";
 import { useT } from "../../i18n";
 import { MemoryCard } from "./project-memory-card";
+import { MemoryRequestForm } from "./memory-request-form";
+import { ClearWorkspaceMemoriesButton, MemoryAutoExtractionSwitch } from "./memory-settings-controls";
 
 export function ProjectMemoryPage({ projectId }: { projectId: string }) {
-  return <MemoryPageContent key={projectId} projectId={projectId} />;
+  const wsId = useWorkspaceId();
+  return <MemoryPageContent key={`${wsId}:${projectId}`} projectId={projectId} />;
 }
 
 export function SharedMemoryPage() {
   const wsId = useWorkspaceId();
-  return <MemoryPageContent key={wsId} />;
+  const { searchParams } = useNavigation();
+  const globalOnly = searchParams.get("scope") === "global";
+  return <MemoryPageContent key={`${wsId}:${globalOnly}`} globalOnly={globalOnly} />;
 }
 
-function MemoryPageContent({ projectId }: { projectId?: string }) {
+type Scope = { id: string; label: string; projectId?: string };
+
+function MemoryPageContent({ projectId, globalOnly = false }: { projectId?: string; globalOnly?: boolean }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
+  const workspace = useCurrentWorkspace();
+  const { role } = useCurrentMember(wsId);
+  const canManage = role === "owner" || role === "admin";
   const paths = useWorkspacePaths();
   const [search, setSearch] = useState("");
-  const [offset, setOffset] = useState(0);
-  const [request, setRequest] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const projects = useQuery(projectListOptions(wsId));
   const project = useQuery({ ...projectDetailOptions(wsId, projectId ?? ""), enabled: !!projectId });
-  const memories = useQuery({ ...projectMemoriesOptions(wsId, projectId, search, offset), enabled: !projectId || !!project.data });
-  const mutations = useProjectMemoryMutations(wsId, projectId);
-  const job = memories.data?.jobs[0];
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <BreadcrumbHeader
-        segments={[
-          { href: paths.projects(), label: t(($) => $.page.title) },
-          ...(project.data && projectId ? [{ href: paths.projectDetail(projectId), label: project.data.title, className: "min-w-0 truncate" }] : []),
-        ]}
-        leaf={<h1 className="shrink-0 font-medium">{projectId ? t(($) => $.memory.title) : t(($) => $.memory.shared_title)}</h1>}
-      />
-      {projectId && project.isPending ? <p className={`${PAGE_GUTTER} py-6`} role="status">{t(($) => $.memory.loading)}</p> : projectId && project.isError ? (
-        <div className={`${PAGE_GUTTER} space-y-3 py-6`} role="alert">
-          <p>{project.error.message}</p>
-          <Button variant="outline" onClick={() => void project.refetch()}>{t(($) => $.memory.retry)}</Button>
+  const scopes: Scope[] = [
+    { id: "global", label: t(($) => $.memory.global_title) },
+    ...(projects.data ?? []).map((p) => ({ id: p.id, label: p.title, projectId: p.id })),
+  ];
+  const counts = useQueries({ queries: scopes.map((scope) => projectMemoryCountOptions(wsId, scope.projectId)) });
+  const selected = projectId ? project.data?.id ?? projectId : globalOnly ? "global" : "all";
+  const all = selected === "all";
+  const countFailed = counts.some((query) => query.isError);
+  const total = projects.isSuccess && counts.every((query) => query.isSuccess)
+    ? counts.reduce((sum, query) => sum + (query.data?.count ?? 0), 0) : undefined;
+  const title = projectId ? project.data?.title ?? t(($) => $.memory.title) : globalOnly ? t(($) => $.memory.global_title) : t(($) => $.memory.all);
+  const selectedScopes = all ? scopes.filter((_, index) => counts[index]?.data?.count !== 0)
+    : scopes.filter((scope) => scope.id === selected);
+  // A direct project visit remains usable while the project directory loads.
+  if (project.data && !selectedScopes.some((scope) => scope.id === project.data.id)) {
+    selectedScopes.push({ id: project.data.id, projectId: project.data.id, label: project.data.title });
+  }
+  const blocked = !!projectId && !project.data;
+  const scopeLink = (scope: Scope | undefined, count: number | undefined) => {
+    const id = scope?.id ?? "all";
+    return <AppLink
+      key={id}
+      href={scope?.projectId ? paths.projectMemories(scope.projectId) : `${paths.memories()}${scope ? "?scope=global" : ""}`}
+      aria-current={selected === id ? "page" : undefined}
+      className={cn("flex min-w-0 items-center justify-between gap-3 rounded-md px-3 py-2 text-label text-muted-foreground hover:bg-accent hover:text-accent-foreground", selected === id && "bg-accent font-medium text-accent-foreground")}
+    >
+      <span className="min-w-0 break-words">{scope?.label ?? t(($) => $.memory.all)}</span>
+      <span className="shrink-0 text-caption tabular-nums">{count ?? "—"}</span>
+    </AppLink>;
+  };
+  return <div className="flex h-full min-h-0 flex-col">
+    <PageHeader className="h-auto min-h-12 flex-wrap py-2">
+      <h1 className="flex flex-1 items-center gap-2 text-body font-medium"><BookOpenText className="size-4" />{t(($) => $.memory.page_title)}</h1>
+      {workspace && <MemoryAutoExtractionSwitch workspace={workspace} canManage={canManage} />}
+    </PageHeader>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+      <nav aria-label={t(($) => $.memory.scope_navigation)} className="flex shrink-0 flex-col border-b p-3 md:w-56 md:border-r md:border-b-0">
+        <div className="space-y-1 md:min-h-0 md:flex-1 md:overflow-y-auto">
+          {scopeLink(undefined, total)}
+          {scopeLink(scopes[0], counts[0]?.data?.count)}
+          <h2 className="px-3 pt-5 pb-2 text-caption font-medium text-muted-foreground">{t(($) => $.memory.title)}</h2>
+          {projects.isPending && <p className="px-3 text-label" role="status">{t(($) => $.memory.loading)}</p>}
+          {projects.isError && <div className="space-y-2 px-3" role="alert"><p className="text-label">{projects.error.message}</p><Button variant="outline" size="sm" onClick={() => void projects.refetch()}>{t(($) => $.memory.retry)}</Button></div>}
+          {scopes.slice(1).map((scope, index) => scopeLink(scope, counts[index + 1]?.data?.count))}
+          {countFailed && <div className="space-y-2 px-3 pt-3" role="alert"><p className="text-label">{t(($) => $.memory.count_failed)}</p><Button variant="outline" size="sm" onClick={() => counts.filter((query) => query.isError).forEach((query) => void query.refetch())}>{t(($) => $.memory.retry)}</Button></div>}
         </div>
-      ) : (
-        <div className={`${PAGE_RAIL} ${PAGE_GUTTER} min-h-0 flex-1 overflow-y-auto py-6 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6 lg:overflow-hidden`}>
-          <section className="min-w-0 space-y-4 lg:flex lg:min-h-0 lg:flex-col lg:space-y-0 lg:gap-4">
-            <Input className="shrink-0" aria-label={t(($) => $.memory.search)} placeholder={t(($) => $.memory.search)} value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} />
-            <div className="space-y-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-2">
-              {projectId && <h2 className="text-body font-medium">{t(($) => $.memory.title)}</h2>}
-              {memories.isPending && <p role="status">{t(($) => $.memory.loading)}</p>}
-              {memories.isError && <p role="alert">{t(($) => $.memory.load_failed)} <Button variant="outline" size="sm" onClick={() => void memories.refetch()}>{t(($) => $.memory.retry)}</Button></p>}
-              {memories.isSuccess && memories.data.entries.length === 0 && <p className="py-8 text-body text-muted-foreground">{t(($) => $.memory.empty)}</p>}
-              <ul className="space-y-4">
-                {memories.data?.entries.map((entry) => <li key={entry.id}><MemoryCard projectId={projectId} memory={entry} /></li>)}
-              </ul>
-              {(offset > 0 || memories.data?.has_more) && <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>{t(($) => $.memory.previous)}</Button>
-                <Button variant="outline" size="sm" disabled={!memories.data?.has_more} onClick={() => setOffset(offset + 100)}>{t(($) => $.memory.next)}</Button>
-              </div>}
-              {projectId && <SharedMemories key={search} search={search} />}
-            </div>
-          </section>
-          <aside className="mt-6 min-w-0 space-y-4 rounded-lg bg-muted/40 p-4 lg:mt-0 lg:overflow-y-auto">
-            <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); setSubmitted(false); try { await mutations.request.mutateAsync(request); setRequest(""); setSubmitted(true); } catch { /* Mutation error is rendered below. */ } }}>
-              <label className="flex flex-col gap-3 text-body font-medium">{t(($) => $.memory.request_label)}<Textarea className="min-h-64 resize-y bg-background font-normal leading-relaxed" rows={12} value={request} maxLength={8000} onChange={(e) => { setRequest(e.target.value); setSubmitted(false); }} /></label>
-              <Button className="w-full" type="submit" disabled={!request.trim() || mutations.request.isPending} aria-busy={mutations.request.isPending}>{t(($) => $.memory.request)}</Button>
-              {submitted && <p role="status" className="text-body-sm">{t(($) => $.memory.queued)}</p>}
-              {mutations.request.isError && <p role="alert" className="text-body-sm text-destructive">{mutations.request.error.message}</p>}
-            </form>
-            {job && <p className="text-body-sm text-muted-foreground" role="status">{t(($) => $.memory.latest_job)}: {t(($) => $.memory.jobs[job.state])}{job.error && <span className="block text-destructive">{job.error}</span>}</p>}
-            {memories.data?.manager_id ? <AppLink className="inline-block text-body-sm text-muted-foreground underline" href={paths.agentDetail(memories.data.manager_id)}>{t(($) => $.memory.manager)}</AppLink> : <p className="text-body-sm text-muted-foreground">{t(($) => $.memory.manager_pending)}</p>}
-          </aside>
-
+        {workspace && <div className="pt-6"><ClearWorkspaceMemoriesButton workspace={workspace} canManage={canManage} /></div>}
+      </nav>
+      <main className="min-w-0 flex-1 p-4 md:overflow-y-auto md:p-6">
+        <div className="mx-auto max-w-5xl space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="min-w-0 break-words text-title font-medium">{title}</h2>
+            <Button onClick={() => setAdding(true)} disabled={blocked || adding} aria-expanded={adding} aria-controls="memory-request-form"><Plus />{t(($) => $.memory.add)}</Button>
+          </div>
+          <p className="text-label text-muted-foreground">{projectId ? t(($) => $.memory.project_effect) : t(($) => $.memory.global_effect)}</p>
+          {workspace?.settings.project_memory_enabled === false && <p className="text-label text-muted-foreground">{t(($) => $.memory.auto_disabled)}</p>}
+          {adding && <MemoryRequestForm projectId={project.data?.id} projects={projects.data ?? []} onCancel={() => setAdding(false)} />}
+          <div className="relative"><Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" aria-label={t(($) => $.memory.search)} placeholder={t(($) => $.memory.search)} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
+          {blocked && (project.isError ? <div role="alert" className="space-y-3"><p>{project.error.message}</p><Button variant="outline" onClick={() => void project.refetch()}>{t(($) => $.memory.retry)}</Button></div> : <p role="status">{t(($) => $.memory.loading)}</p>)}
+          {!blocked && <MemoryScopeResults key={`${selected}:${search}`} scopes={selectedScopes} search={search} all={all} directoryReady={!all || projects.isSuccess} />}
         </div>
-      )}
+      </main>
     </div>
-  );
+  </div>;
 }
 
-function SharedMemories({ search }: { search: string }) {
+function MemoryScopeResults({ scopes, search, all, directoryReady }: { scopes: Scope[]; search: string; all: boolean; directoryReady: boolean }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
-  const [offset, setOffset] = useState(0);
-  const memories = useQuery(projectMemoriesOptions(wsId, undefined, search, offset));
-  return <section className="space-y-4" aria-label={t(($) => $.memory.shared_title)}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-body font-medium">{t(($) => $.memory.shared_title)}</h2>
-      <AppLink className="text-body-sm underline" href={paths.sharedMemories()}>{t(($) => $.memory.manage_shared)}</AppLink>
-    </div>
-    {memories.isPending && <p role="status">{t(($) => $.memory.loading)}</p>}
-    {memories.isError && <p role="alert">{t(($) => $.memory.load_failed)} <Button variant="outline" size="sm" onClick={() => void memories.refetch()}>{t(($) => $.memory.retry)}</Button></p>}
-    {memories.isSuccess && memories.data.entries.length === 0 && <p className="text-body-sm text-muted-foreground">{t(($) => $.memory.empty)}</p>}
-    <ul className="space-y-4">{memories.data?.entries.map((entry) => <li key={entry.id}><MemoryCard memory={entry} /></li>)}</ul>
-    {(offset > 0 || memories.data?.has_more) && <div className="flex gap-2">
-      <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>{t(($) => $.memory.previous)}</Button>
-      <Button variant="outline" size="sm" disabled={!memories.data?.has_more} onClick={() => setOffset(offset + 100)}>{t(($) => $.memory.next)}</Button>
-    </div>}
-  </section>;
+  const [offsets, setOffsets] = useState<Record<string, number>>({});
+  const queries = useQueries({ queries: scopes.map((scope) => projectMemoriesOptions(wsId, scope.projectId, search, offsets[scope.id] ?? 0)) });
+  const empty = directoryReady && queries.every((query) => query.isSuccess && query.data.entries.length === 0);
+  return <div className="space-y-6">
+    {empty && <p className="py-8 text-body text-muted-foreground">{t(($) => $.memory.empty)}</p>}
+    {scopes.map((scope, index) => {
+      const query = queries[index]!;
+      const offset = offsets[scope.id] ?? 0;
+      const job = query.data?.jobs[0];
+      return <section key={scope.id} aria-label={scope.label} className="space-y-4">
+        {query.isPending && <p role="status">{scope.label} · {t(($) => $.memory.loading)}</p>}
+        {query.isError && <div role="alert" className="space-y-2"><p>{scope.label} · {t(($) => $.memory.load_failed)}</p><Button variant="outline" size="sm" onClick={() => void query.refetch()}>{t(($) => $.memory.retry)}</Button></div>}
+        <ul className="space-y-4">{query.data?.entries.map((entry) => <li key={entry.id}><MemoryCard projectId={scope.projectId} memory={entry} scopeLabel={scope.label} /></li>)}</ul>
+        {(offset > 0 || query.data?.has_more) && <div className="flex flex-wrap items-center gap-2" aria-label={scope.label}>
+          {all && <span className="text-label text-muted-foreground">{scope.label}</span>}
+          <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffsets({ ...offsets, [scope.id]: Math.max(0, offset - 100) })}>{t(($) => $.memory.previous)}</Button>
+          <Button variant="outline" size="sm" disabled={!query.data?.has_more} onClick={() => setOffsets({ ...offsets, [scope.id]: offset + 100 })}>{t(($) => $.memory.next)}</Button>
+        </div>}
+        {!all && <div className="flex flex-wrap items-center gap-3 text-label text-muted-foreground">
+          {job && <p role="status">{t(($) => $.memory.latest_job)}: {t(($) => $.memory.jobs[job.state])}{job.error && <span className="block text-destructive">{job.error}</span>}</p>}
+          {query.data?.manager_id && <AppLink className="underline" href={paths.agentDetail(query.data.manager_id)}>{t(($) => $.memory.manager)}</AppLink>}
+        </div>}
+      </section>;
+    })}
+  </div>;
 }

@@ -232,6 +232,18 @@
     "details": "补充信息",
     "shared_title": "工作区共享记忆",
     "manage_shared": "管理共享记忆",
-    "shared_effect": "修改会应用到当前工作区的所有项目。"
+    "shared_effect": "修改会应用到当前工作区的所有项目。",
+    "page_title": "记忆",
+    "all": "全部记忆",
+    "global_title": "全局记忆",
+    "scope_navigation": "记忆范围",
+    "add": "增加记忆",
+    "save_scope": "保存范围",
+    "submit": "提交给记忆管理员",
+    "add_placeholder": "输入需要长期记住的约定、经验，或者需要修改的已有记忆...",
+    "global_effect": "全局记忆适用于当前工作区的所有项目。",
+    "project_effect": "这些记忆用于当前项目；全局记忆也会参与后续任务。",
+    "save_project_effect": "记忆将保存到所选项目。",
+    "auto_disabled": "自动抽取已关闭。已有记忆仍可使用，也可手动增加记忆。"
   }
 }

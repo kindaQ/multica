@@ -235,6 +235,18 @@
     "details": "Additional details",
     "shared_title": "Workspace shared memories",
     "manage_shared": "Manage shared memories",
-    "shared_effect": "Changes apply to all projects in this workspace."
+    "shared_effect": "Changes apply to all projects in this workspace.",
+    "page_title": "Memories",
+    "all": "All memories",
+    "global_title": "Global memories",
+    "scope_navigation": "Memory scopes",
+    "add": "Add memory",
+    "save_scope": "Save to",
+    "submit": "Submit to Memory Manager",
+    "add_placeholder": "Enter conventions or experience to remember, or describe an update to an existing memory...",
+    "global_effect": "Global memories apply to every project in this workspace.",
+    "project_effect": "These memories apply to this project. Global memories also apply to future tasks.",
+    "save_project_effect": "The memory will be saved to the selected project.",
+    "auto_disabled": "Automatic extraction is off. Existing memories remain available, and you can still add memories manually."
   }
 }

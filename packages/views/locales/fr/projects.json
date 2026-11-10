@@ -235,6 +235,18 @@
     "details": "Informations complémentaires",
     "shared_title": "Souvenirs partagés de l’espace de travail",
     "manage_shared": "Gérer les souvenirs partagés",
-    "shared_effect": "Les modifications s’appliquent à tous les projets de cet espace de travail."
+    "shared_effect": "Les modifications s’appliquent à tous les projets de cet espace de travail.",
+    "page_title": "Mémoires",
+    "all": "Toutes les mémoires",
+    "global_title": "Mémoires globales",
+    "scope_navigation": "Périmètre des mémoires",
+    "add": "Ajouter une mémoire",
+    "save_scope": "Enregistrer dans",
+    "submit": "Envoyer au gestionnaire de mémoire",
+    "add_placeholder": "Saisissez les conventions ou expériences à retenir, ou les modifications à apporter...",
+    "global_effect": "Les mémoires globales s’appliquent à tous les projets de cet espace de travail.",
+    "project_effect": "Ces mémoires s’appliquent à ce projet. Les mémoires globales s’appliquent aussi aux prochaines tâches.",
+    "save_project_effect": "La mémoire sera enregistrée dans le projet sélectionné.",
+    "auto_disabled": "L’extraction automatique est désactivée. Les mémoires existantes restent disponibles et l’ajout manuel reste possible."
   }
 }

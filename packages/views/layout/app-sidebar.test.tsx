@@ -141,6 +141,7 @@ vi.mock("@multica/core/paths", async (importOriginal) => ({
     myIssues: () => "/acme/my-issues",
     issues: () => "/acme/issues",
     projects: () => "/acme/projects",
+    memories: () => "/acme/memories",
     autopilots: () => "/acme/autopilots",
     agents: () => "/acme/agents",
     squads: () => "/acme/squads",
@@ -536,5 +537,17 @@ describe("Pending invitation self-heal", () => {
     }
     expect(invitationApi.accept).toHaveBeenCalledTimes(1);
     expect(invitationApi.decline).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe("memory navigation", () => {
+  it.each(["/acme/memories", "/acme/projects/project-1/memories"])("selects Memories for %s", (pathname) => {
+    navigation.current.pathname = pathname;
+    const { container } = render(<AppSidebar />);
+    const memory = container.querySelector('button[data-href="/acme/memories"]');
+    expect(memory).toHaveTextContent("Memories");
+    expect(memory).toHaveAttribute("data-active", "true");
+    expect(container.querySelector('button[data-href="/acme/projects"]')).not.toHaveAttribute("data-active", "true");
   });
 });

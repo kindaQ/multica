@@ -46,7 +46,6 @@ import { setCurrentWorkspace } from "@multica/core/platform";
 import type { Workspace } from "@multica/core/types";
 import { AvatarUploadControl } from "../../common/avatar-upload-control";
 import { useNavigation } from "../../navigation";
-import { WorkspaceMemorySettings } from "./workspace-memory-settings";
 import { DeleteWorkspaceDialog } from "./delete-workspace-dialog";
 import { useT } from "../../i18n";
 import {
@@ -867,7 +866,6 @@ export function WorkspaceTab() {
         </SettingsCard>
       </SettingsSection>
 
-      <WorkspaceMemorySettings key={workspace.id} workspace={workspace} canManage={canManageWorkspace} />
 
       <SettingsSection title={t(($) => $.workspace.feishu_topic_section)}>
         <SettingsCard>

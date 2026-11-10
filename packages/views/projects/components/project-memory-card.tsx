@@ -9,7 +9,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { Markdown } from "@multica/ui/markdown";
 import { useT } from "../../i18n";
 
-export function MemoryCard({ projectId, memory }: { projectId?: string; memory: ProjectMemory }) {
+export function MemoryCard({ projectId, memory, scopeLabel }: { projectId?: string; memory: ProjectMemory; scopeLabel?: string }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
   const mutations = useProjectMemoryMutations(wsId, projectId);
@@ -26,11 +26,11 @@ export function MemoryCard({ projectId, memory }: { projectId?: string; memory: 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h3 id={headingId} className="break-words text-body font-semibold">{memory.title}</h3>
-          <p className="text-caption text-muted-foreground">{t(($) => $.memory.version, { revision: memory.revision })} · {memory.state === "active" ? t(($) => $.memory.active) : t(($) => $.memory.candidate)}{memory.curated && ` · ${t(($) => $.memory.curated)}`}</p>
+          <p className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">{scopeLabel && <span className="rounded bg-muted px-2 py-0.5">{scopeLabel}</span>}<span>{t(($) => $.memory.version, { revision: memory.revision })} · {memory.state === "active" ? t(($) => $.memory.active) : t(($) => $.memory.candidate)}{memory.curated && ` · ${t(($) => $.memory.curated)}`}</span></p>
         </div>
         {!editing && <Button variant="outline" size="sm" onClick={() => { reset(); setEditing(true); }}>{t(($) => $.memory.edit)}</Button>}
       </div>
-      {!projectId && <p className="text-body-sm text-muted-foreground">{t(($) => $.memory.shared_effect)}</p>}
+      {!projectId && editing && <p className="text-body-sm text-muted-foreground">{t(($) => $.memory.shared_effect)}</p>}
       {editing ? (
         <form className="space-y-4" onSubmit={async (e) => {
           e.preventDefault();

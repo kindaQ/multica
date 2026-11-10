@@ -9,6 +9,7 @@ describe("paths.workspace(slug)", () => {
     expect(ws.issues()).toBe("/acme/issues");
     expect(ws.issueDetail("abc-123")).toBe("/acme/issues/abc-123");
     expect(ws.projects()).toBe("/acme/projects");
+    expect(ws.memories()).toBe("/acme/memories");
     expect(ws.projectDetail("p1")).toBe("/acme/projects/p1");
     expect(ws.projectMemories("p/1")).toBe("/acme/projects/p%2F1/memories");
     expect(ws.autopilots()).toBe("/acme/autopilots");

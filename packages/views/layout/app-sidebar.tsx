@@ -118,6 +118,7 @@ type NavKey =
   | "myIssues"
   | "issues"
   | "projects"
+  | "memories"
   | "autopilots"
   | "agents"
   | "squads"
@@ -134,6 +135,7 @@ type NavLabelKey =
   | "my_issues"
   | "issues"
   | "projects"
+  | "memories"
   | "autopilots"
   | "agents"
   | "squads"
@@ -154,6 +156,7 @@ const personalNav: { key: NavKey; labelKey: NavLabelKey }[] = [
 const workNav: { key: NavKey; labelKey: NavLabelKey }[] = [
   { key: "issues", labelKey: "issues" },
   { key: "projects", labelKey: "projects" },
+  { key: "memories", labelKey: "memories" },
   { key: "autopilots", labelKey: "autopilots" },
 ];
 
@@ -871,7 +874,10 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
                 {workNav.map((item) => {
                   const href = p[item.key]();
                   const Icon = routeIconForPath(href);
-                  const isActive = !isActivePinnedRoute && isNavActive(pathname, href);
+                  const isMemoryRoute = pathname.endsWith("/memories");
+                  const isActive = !isActivePinnedRoute && (item.key === "memories"
+                    ? isMemoryRoute
+                    : isNavActive(pathname, href) && !(item.key === "projects" && isMemoryRoute));
                   return (
                     <SidebarMenuItem key={item.key}>
                       <SidebarMenuButton

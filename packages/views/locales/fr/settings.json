@@ -803,7 +803,7 @@
       "section": "Mémoire",
       "enabled": "Extraire automatiquement les souvenirs",
       "description": "Analyser les expériences après les exécutions. Les souvenirs existants et les mises à jour manuelles restent disponibles après désactivation.",
-      "clear": "Effacer les souvenirs",
+      "clear": "Effacer toutes les mémoires",
       "confirm_title": "Effacer tous les souvenirs ?",
       "confirm_description": "Les souvenirs partagés et ceux de tous les projets de l’espace « {{name}} » seront effacés.",
       "cancel": "Annuler",

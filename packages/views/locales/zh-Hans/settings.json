@@ -804,7 +804,7 @@
       "section": "记忆",
       "enabled": "自动抽取记忆",
       "description": "关闭后停止自动整理经验，已有记忆和手动整理仍可使用。",
-      "clear": "清理记忆",
+      "clear": "清理全部记忆",
       "confirm_title": "清理全部记忆？",
       "confirm_description": "将清理 \"{{name}}\" 工作区的共享记忆及所有项目记忆。",
       "cancel": "取消",

@@ -4,10 +4,10 @@ import type { ProjectMemoryWrite } from "../api/memory-schemas";
 import { projectKeys } from "./queries";
 
 const memoryKey = (wsId: string, projectId?: string) => projectId ? [...projectKeys.detail(wsId, projectId), "memories"] as const : [...projectKeys.all(wsId), "shared-memories"] as const;
-export function projectMemoryCountOptions(wsId: string, projectId: string) {
+export function projectMemoryCountOptions(wsId: string, projectId?: string) {
   return queryOptions({
     queryKey: [...memoryKey(wsId, projectId), "count"],
-    queryFn: () => api.countProjectMemories(projectId),
+    queryFn: () => projectId ? api.countProjectMemories(projectId) : api.countSharedMemories(wsId),
     refetchInterval: 15_000,
   });
 }

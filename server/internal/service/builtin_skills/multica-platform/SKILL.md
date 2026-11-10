@@ -86,8 +86,8 @@ Do not silently alter routing, briefing, or trigger behavior to make a complaint
 go away. Those are product contracts, and changing one without confirmation
 moves the surprise to somebody else.
 
-Workspace administrators can disable automatic memory extraction or clear all project memories in Settings → General. Automatic extraction defaults to enabled. Disabling it preserves existing recall and manual updates; clearing requires two confirmations and removes entries and revision history.
+Workspace administrators can disable automatic memory extraction or clear all project memories on the Memories page under Work. Automatic extraction defaults to enabled. Disabling it preserves existing recall and manual updates; clearing requires two confirmations and removes entries and revision history.
 
 Project lists show memory content previews. Opening project memories navigates to the project’s dedicated memories page, with full entries and inline editing. Members edit title, content and activation; applicability and provenance are under additional details. Content edits refresh the index excerpt and title keywords. Existing provenance survives deletion of its original issue.
 
-Project memory pages include workspace shared memories. Read shared entries using `multica memory list <workspace-id> --workspace`. The memory manager maintains both scopes; users manage shared memories from Settings → General. See [project memory source map](references/project-memory-source-map.md).
+The Memories page shows global and project memories with scope navigation and counts. Read shared entries using `multica memory list <workspace-id> --workspace`. The memory manager maintains both scopes; users manage shared memories from Work → Memories. See [project memory source map](references/project-memory-source-map.md).

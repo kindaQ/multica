@@ -808,7 +808,7 @@
       "section": "Memory",
       "enabled": "Automatically extract memories",
       "description": "Review project experience after runs finish. Existing memories and manual updates remain available when disabled.",
-      "clear": "Clear memories",
+      "clear": "Clear all memories",
       "confirm_title": "Clear all memories?",
       "confirm_description": "This clears shared memories and all project memories in {{name}}.",
       "cancel": "Cancel",

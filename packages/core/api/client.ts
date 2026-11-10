@@ -4220,6 +4220,12 @@ export class ApiClient {
     return result;
   }
 
+  async countSharedMemories(workspaceId: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/shared-memories/count`);
+    const result = parseWithFallback<{ count: number } | null>(raw, ProjectMemoryCountSchema.nullable(), null, { endpoint: "GET /api/workspaces/{id}/shared-memories/count" });
+    if (!result) throw new Error("Invalid memory count response");
+    return result;
+  }
   async listSharedMemories(workspaceId: string, search = "", offset = 0) {
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/shared-memories?search=${encodeURIComponent(search)}&offset=${offset}`);
     return parseWithFallback(raw, ProjectMemoriesSchema, EMPTY_PROJECT_MEMORIES, { endpoint: "GET /api/workspaces/{id}/shared-memories" });

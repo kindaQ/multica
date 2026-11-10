@@ -5,22 +5,27 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import { api } from "@multica/core/api";
 import enProjects from "../../locales/en/projects.json";
 import enCommon from "../../locales/en/common.json";
+import enSettings from "../../locales/en/settings.json";
 import { ProjectMemoryPage, SharedMemoryPage } from "./project-memory-page";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
-vi.mock("@multica/core/paths", () => ({ useWorkspacePaths: () => ({ sharedMemories: () => "/ws/memories", agentDetail: (id: string) => `/ws/agents/${id}`, projects: () => "/ws/projects", projectDetail: (id: string) => `/ws/projects/${id}` }) }));
-vi.mock("../../navigation", () => ({ AppLink: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
-vi.mock("@multica/core/api", () => ({ api: { listSharedMemories: vi.fn(), saveSharedMemory: vi.fn(), deleteSharedMemory: vi.fn(), requestSharedMemory: vi.fn(), getProject: vi.fn(), countProjectMemories: vi.fn(), listProjectMemories: vi.fn(), saveProjectMemory: vi.fn(), deleteProjectMemory: vi.fn(), requestProjectMemory: vi.fn() } }));
+vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => ({ role: "admin" }) }));
+vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => ({ id: "ws", name: "Team", settings: {} }), useWorkspacePaths: () => ({ memories: () => "/ws/memories", projectMemories: (id: string) => `/ws/projects/${id}/memories`, agentDetail: (id: string) => `/ws/agents/${id}`, projects: () => "/ws/projects", projectDetail: (id: string) => `/ws/projects/${id}` }) }));
+vi.mock("../../navigation", () => ({ useNavigation: () => ({ searchParams: new URLSearchParams() }), AppLink: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
+vi.mock("@multica/core/api", () => ({ api: { listProjects: vi.fn(), countSharedMemories: vi.fn(), updateWorkspace: vi.fn(), clearWorkspaceMemories: vi.fn(), listSharedMemories: vi.fn(), saveSharedMemory: vi.fn(), deleteSharedMemory: vi.fn(), requestSharedMemory: vi.fn(), getProject: vi.fn(), countProjectMemories: vi.fn(), listProjectMemories: vi.fn(), saveProjectMemory: vi.fn(), deleteProjectMemory: vi.fn(), requestProjectMemory: vi.fn() } }));
 const entry = { id: "m", key: "browser", title: "Browser testing", summary: "Use authenticated browser", content: "Use MCP", revision: 3, state: "active", applicability: "testing", keywords: "browser", curated: true, sources: [], updated_at: "" };
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api.listProjects).mockResolvedValue({ projects: [{ id: "project", title: "Example" }], total: 1 } as Awaited<ReturnType<typeof api.listProjects>>);
+  vi.mocked(api.countSharedMemories).mockResolvedValue({ count: 0 });
+  vi.mocked(api.countProjectMemories).mockResolvedValue({ count: 1 });
   vi.mocked(api.listSharedMemories).mockResolvedValue({ entries: [], revision: 0, jobs: [], manager_id: "manager", has_more: false });
   vi.mocked(api.getProject).mockResolvedValue({ id: "project", title: "Example" } as Awaited<ReturnType<typeof api.getProject>>);
   vi.mocked(api.listProjectMemories).mockResolvedValue({ entries: [entry as Awaited<ReturnType<typeof api.listProjectMemories>>["entries"][number]], revision: 3, jobs: [], manager_id: "manager", has_more: false });
 });
 function mount(shared = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  render(<QueryClientProvider client={client}><I18nProvider locale="en" resources={{ en: { projects: enProjects, common: enCommon } }}>{shared ? <SharedMemoryPage /> : <ProjectMemoryPage projectId="project" />}</I18nProvider></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><I18nProvider locale="en" resources={{ en: { projects: enProjects, common: enCommon, settings: enSettings } }}>{shared ? <SharedMemoryPage /> : <ProjectMemoryPage projectId="project" />}</I18nProvider></QueryClientProvider>);
 }
 it("edits with the loaded revision and preserves the draft on conflict", async () => {
   vi.mocked(api.saveProjectMemory).mockRejectedValue(new Error("Memory changed; reload"));
@@ -46,8 +51,9 @@ it("requires deletion confirmation and awaits the server", async () => {
 it("shows the manager and queues an explicit memory request", async () => {
   vi.mocked(api.requestProjectMemory).mockResolvedValue({ id: "job", state: "pending", task_id: null, created_at: "", error: "" });
   mount();expect(await screen.findByRole("link", { name: "Memory Manager" })).toHaveAttribute("href", "/ws/agents/manager");
-  fireEvent.change(screen.getByLabelText("What should the memory manager remember or update?"), { target: { value: "Remember the validated database lookup procedure" } });
-  fireEvent.click(screen.getByRole("button", { name: "Request memory update" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add memory" }));
+  fireEvent.change(screen.getByLabelText("Content"), { target: { value: "Remember the validated database lookup procedure" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit to Memory Manager" }));
   await waitFor(() => expect(api.requestProjectMemory).toHaveBeenCalledWith("project", "Remember the validated database lookup procedure"));
   expect(await screen.findByText("Request queued")).toBeInTheDocument();
 });
@@ -68,9 +74,9 @@ it("shows full memory content immediately and edits on the memory page", async (
 it("supports a direct page visit and links back to the project", async () => {
   mount();
   expect(await screen.findByText("Use MCP")).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Project memories", level: 1 })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Example" })).toHaveAttribute("href", "/ws/projects/project");
-  expect(screen.getByRole("link", { name: "Projects" })).toHaveAttribute("href", "/ws/projects");
+  expect(screen.getByRole("heading", { name: "Memories", level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Example/ })).toHaveAttribute("href", "/ws/projects/project/memories");
+  expect(screen.getByRole("link", { name: /All memories/ })).toHaveAttribute("href", "/ws/memories");
 });
 it("shows a project load error before requesting memories", async () => {
   vi.mocked(api.getProject).mockRejectedValue(new Error("Project unavailable"));
@@ -79,10 +85,11 @@ it("shows a project load error before requesting memories", async () => {
   expect(api.listProjectMemories).not.toHaveBeenCalled();
 });
 
-it("shows workspace entries on the project page and edits the shared scope", async () => {
+it("shows both scopes on the all memories page and edits the shared scope", async () => {
   vi.mocked(api.listSharedMemories).mockResolvedValue({ entries: [{ ...entry, id: "shared", title: "Shared browser", content: "Shared full procedure", state: "active" }], revision: 1, jobs: [], manager_id: null, has_more: false });
   vi.mocked(api.saveSharedMemory).mockResolvedValue({ ...entry, state: "active" });
-  mount();
+  vi.mocked(api.countSharedMemories).mockResolvedValue({ count: 1 });
+  mount(true);
   expect(await screen.findByText("Shared full procedure")).toBeInTheDocument();
   const card = screen.getByRole("article", { name: "Shared browser" });
   fireEvent.click(within(card).getByRole("button", { name: "Edit memory" }));
@@ -94,10 +101,56 @@ it("shows workspace entries on the project page and edits the shared scope", asy
 it("queues shared requests without requiring a project", async () => {
   vi.mocked(api.requestSharedMemory).mockResolvedValue({ id: "job", state: "pending", task_id: null, created_at: "", error: "" });
   mount(true);
-  expect(await screen.findByRole("heading", { name: "Workspace shared memories" })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("What should the memory manager remember or update?"), { target: { value: "All projects use MCP for testing" } });
-  fireEvent.click(screen.getByRole("button", { name: "Request memory update" }));
+  expect(await screen.findByRole("heading", { name: "All memories" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Add memory" }));
+  fireEvent.change(screen.getByLabelText("Content"), { target: { value: "All projects use MCP for testing" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit to Memory Manager" }));
   await waitFor(() => expect(api.requestSharedMemory).toHaveBeenCalledWith("ws", "All projects use MCP for testing"));
   expect(api.getProject).not.toHaveBeenCalled();
   expect(api.requestProjectMemory).not.toHaveBeenCalled();
+});
+
+it("shows scope counts and links to the global and project views", async () => {
+  vi.mocked(api.countSharedMemories).mockResolvedValue({ count: 2 });
+  mount(true);
+  expect(await screen.findByRole("link", { name: /All memories\s*3/ })).toHaveAttribute("href", "/ws/memories");
+  expect(screen.getByRole("link", { name: /Global memories\s*2/ })).toHaveAttribute("href", "/ws/memories?scope=global");
+  expect(screen.getByRole("link", { name: /Example\s*1/ })).toHaveAttribute("href", "/ws/projects/project/memories");
+});
+
+it("submits a project-scoped addition from the all memories page", async () => {
+  mount(true);
+  await screen.findByRole("link", { name: /Example\s*1/ });
+  fireEvent.click(screen.getByRole("button", { name: "Add memory" }));
+  fireEvent.change(screen.getByLabelText("Save to"), { target: { value: "project" } });
+  fireEvent.change(screen.getByLabelText("Content"), { target: { value: "Remember this project procedure" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit to Memory Manager" }));
+  await waitFor(() => expect(api.requestProjectMemory).toHaveBeenCalledWith("project", "Remember this project procedure"));
+  expect(api.requestSharedMemory).not.toHaveBeenCalled();
+});
+
+it("preserves an addition after failure and prevents submission to another scope while pending", async () => {
+  let reject!: (error: Error) => void;
+  vi.mocked(api.requestSharedMemory).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+  mount(true);
+  fireEvent.click(screen.getByRole("button", { name: "Add memory" }));
+  fireEvent.change(screen.getByLabelText("Content"), { target: { value: "Remember browser testing" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit to Memory Manager" }));
+  await waitFor(() => expect(screen.getByLabelText("Save to")).toBeDisabled());
+  reject(new Error("Manager unavailable"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Manager unavailable");
+  expect(screen.getByLabelText("Content")).toHaveValue("Remember browser testing");
+  expect(screen.getByLabelText("Save to")).not.toBeDisabled();
+});
+
+it("searches both scopes and paginates the selected project", async () => {
+  vi.mocked(api.listProjectMemories).mockImplementation(async (_id, search, offset) => ({ entries: [{ ...entry, content: offset ? "Second page procedure" : `Procedure ${search}`, state: "active" }], revision: 3, jobs: [], manager_id: null, has_more: !offset }));
+  mount();
+  await screen.findByRole("button", { name: "Next" });
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("Second page procedure")).toBeInTheDocument();
+  expect(api.listProjectMemories).toHaveBeenCalledWith("project", "", 100);
+  fireEvent.change(screen.getByLabelText("Search memories"), { target: { value: "database" } });
+  expect(await screen.findByText("Procedure database")).toBeInTheDocument();
+  expect(api.listProjectMemories).toHaveBeenCalledWith("project", "database", 0);
 });
