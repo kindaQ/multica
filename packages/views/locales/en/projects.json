@@ -232,6 +232,9 @@
     "count_failed": "Unable to load memory count",
     "none": "None",
     "open_project": "Open memories for {{project}}",
-    "details": "Additional details"
+    "details": "Additional details",
+    "shared_title": "Workspace shared memories",
+    "manage_shared": "Manage shared memories",
+    "shared_effect": "Changes apply to all projects in this workspace."
   }
 }

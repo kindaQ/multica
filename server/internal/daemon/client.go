@@ -217,6 +217,7 @@ func daemonCommonCapabilities() []string {
 		protocol.DaemonCapabilityCheckoutKeepsWorkV1,
 		protocol.DaemonCapabilityJoinedWakeupsV1,
 		protocol.DaemonCapabilityProjectMemoryV1,
+		protocol.DaemonCapabilityWorkspaceMemoryV1,
 	}
 }
 

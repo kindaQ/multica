@@ -1,40 +1,44 @@
 -- name: ListProjectMemories :many
-SELECT * FROM project_memory WHERE workspace_id = @workspace_id AND project_id = @project_id
+SELECT * FROM project_memory WHERE workspace_id = @workspace_id AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id)
 AND (state <> 'deleted' OR @include_deleted::boolean)
 AND (@search::text = '' OR title ILIKE '%' || @search || '%' OR content ILIKE '%' || @search || '%' OR keywords ILIKE '%' || @search || '%')
 ORDER BY curated DESC, updated_at DESC, id LIMIT @page_limit OFFSET @page_offset;
 
 -- name: GetProjectMemory :one
-SELECT * FROM project_memory WHERE workspace_id = @workspace_id AND project_id = @project_id AND id = @id;
+SELECT * FROM project_memory WHERE workspace_id = @workspace_id AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id) AND id = @id;
 
 -- name: CountProjectMemories :one
 SELECT count(*) FROM project_memory
-WHERE workspace_id = @workspace_id AND project_id = @project_id AND state <> 'deleted';
+WHERE workspace_id = @workspace_id AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id) AND state <> 'deleted';
 
 -- name: LockMemoryProject :one
 SELECT * FROM project WHERE workspace_id = @workspace_id AND id = @project_id FOR UPDATE;
 
 -- name: BumpProjectMemoryRevision :exec
-UPDATE project SET memory_revision = memory_revision + 1 WHERE workspace_id = @workspace_id AND id = @project_id;
+WITH shared AS (
+ UPDATE workspace SET memory_revision = memory_revision + 1
+ WHERE workspace.id = @workspace_id AND sqlc.narg(project_id)::uuid IS NULL
+)
+UPDATE project SET memory_revision = memory_revision + 1 WHERE project.workspace_id = @workspace_id AND project.id = sqlc.narg(project_id);
 
 -- name: SaveProjectMemory :one
 INSERT INTO project_memory (workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, curated, updated_by)
-SELECT @workspace_id, @project_id, @key, @title, @summary, @content, @applicability, @keywords, @state, @sources, @curated, @updated_by
+SELECT @workspace_id, sqlc.narg(project_id), @key, @title, @summary, @content, @applicability, @keywords, @state, @sources, @curated, @updated_by
 WHERE @expected_revision::bigint = 0
-ON CONFLICT (workspace_id, project_id, key) DO NOTHING RETURNING *;
+ON CONFLICT DO NOTHING RETURNING *;
 
 -- name: ReviseProjectMemory :one
 UPDATE project_memory SET title = @title, summary = @summary, content = @content,
 applicability = @applicability, keywords = @keywords, state = @state, sources = @sources,
 curated = curated OR @curated::boolean, revision = revision + 1, updated_by = @updated_by, updated_at = now()
-WHERE workspace_id = @workspace_id AND project_id = @project_id AND id = @id
+WHERE workspace_id = @workspace_id AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id) AND id = @id
 AND revision = @expected_revision AND state <> 'deleted'
 AND (NOT curated OR @allow_curated::boolean) RETURNING *;
 
 -- name: DeleteProjectMemory :one
 UPDATE project_memory SET state = 'deleted', content = '', summary = '', applicability = '', keywords = '',
 revision = revision + 1, curated = true, updated_by = @updated_by, updated_at = now()
-WHERE workspace_id = @workspace_id AND project_id = @project_id AND id = @id AND revision = @expected_revision
+WHERE workspace_id = @workspace_id AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id) AND id = @id AND revision = @expected_revision
 AND state <> 'deleted' AND (NOT curated OR @allow_curated::boolean) RETURNING *;
 
 -- name: RecordProjectMemoryRevision :exec
@@ -61,7 +65,7 @@ ON CONFLICT (source_task_id) WHERE source_task_id IS NOT NULL DO NOTHING;
 
 -- name: CreateManualMemoryJob :one
 INSERT INTO project_memory_job (workspace_id, project_id, requested_by, request)
-VALUES (@workspace_id, @project_id, @requested_by, @request) RETURNING *;
+VALUES (@workspace_id, sqlc.narg(project_id), @requested_by, @request) RETURNING *;
 
 -- name: ListPendingMemoryJobs :many
 SELECT pending.* FROM (
@@ -76,7 +80,7 @@ SELECT pending.* FROM (
 
 -- name: ListProjectMemoryJobs :many
 SELECT j.*, t.status AS task_status FROM project_memory_job j LEFT JOIN agent_task_queue t ON t.id = j.task_id
-WHERE j.workspace_id = @workspace_id AND j.project_id = @project_id ORDER BY j.created_at DESC LIMIT 30;
+WHERE j.workspace_id = @workspace_id AND j.project_id IS NOT DISTINCT FROM sqlc.narg(project_id) ORDER BY j.created_at DESC LIMIT 30;
 
 -- name: GetMemoryJob :one
 SELECT * FROM project_memory_job WHERE workspace_id = @workspace_id AND id = @id;
@@ -134,9 +138,9 @@ WHERE lock_task_owner_rows(@agent_id, NULL, @runtime_id) RETURNING *;
 SELECT * FROM task_message WHERE task_id = @task_id AND seq > @after_seq ORDER BY seq LIMIT 50;
 
 -- name: DeleteProjectMemoryData :exec
-WITH histories AS (DELETE FROM project_memory_revision WHERE memory_id IN (SELECT id FROM project_memory WHERE project_memory.project_id = @project_id AND project_memory.workspace_id = @workspace_id)),
-jobs AS (DELETE FROM project_memory_job WHERE project_memory_job.project_id = @project_id AND project_memory_job.workspace_id = @workspace_id)
-DELETE FROM project_memory WHERE project_memory.project_id = @project_id AND project_memory.workspace_id = @workspace_id;
+WITH histories AS (DELETE FROM project_memory_revision WHERE memory_id IN (SELECT id FROM project_memory WHERE project_memory.project_id IS NOT DISTINCT FROM sqlc.narg(project_id) AND project_memory.workspace_id = @workspace_id)),
+jobs AS (DELETE FROM project_memory_job WHERE project_memory_job.project_id IS NOT DISTINCT FROM sqlc.narg(project_id) AND project_memory_job.workspace_id = @workspace_id)
+DELETE FROM project_memory WHERE project_memory.project_id IS NOT DISTINCT FROM sqlc.narg(project_id) AND project_memory.workspace_id = @workspace_id;
 
 -- name: MemoryManagerBusy :one
 SELECT EXISTS(SELECT 1 FROM agent_task_queue WHERE agent_id = @agent_id AND status IN ('queued','dispatched','running','waiting_local_directory'));
@@ -180,6 +184,7 @@ UPDATE project_memory_job SET state = 'cancelled', error = '', updated_at = now(
 WHERE workspace_id = @workspace_id AND request = '' AND state IN ('pending','running','submitted');
 
 -- name: BumpWorkspaceMemoryRevisions :exec
+WITH shared AS (UPDATE workspace SET memory_revision = memory_revision + 1 WHERE id = @workspace_id)
 UPDATE project SET memory_revision = memory_revision + 1 WHERE workspace_id = @workspace_id;
 
 -- name: GetProjectMemoryPreviews :many

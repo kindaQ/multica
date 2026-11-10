@@ -21,7 +21,7 @@ type RunContext struct {
 func ParseRun(data []byte) (RunContext, bool) {
 	var c RunContext
 	err := json.Unmarshal(data, &c)
-	return c, err == nil && c.Type == Purpose && c.WorkspaceID != "" && c.ProjectID != "" && c.JobID != ""
+	return c, err == nil && c.Type == Purpose && c.WorkspaceID != "" && c.JobID != ""
 }
 
 type Source struct {
@@ -32,6 +32,7 @@ type Source struct {
 	Note          string `json:"note,omitempty"`
 }
 type Entry struct {
+	Scope         string   `json:"scope"`
 	ID            string   `json:"id"`
 	Key           string   `json:"key"`
 	Title         string   `json:"title"`
@@ -48,17 +49,20 @@ type Entry struct {
 
 // RecallEntry contains reusable knowledge without historical execution references.
 type RecallEntry struct {
+	Scope         string `json:"scope"`
 	ID            string `json:"id"`
 	Title         string `json:"title"`
 	Content       string `json:"content"`
 	Applicability string `json:"applicability"`
 }
 type Snapshot struct {
-	TaskID    string        `json:"task_id,omitempty"`
-	ProjectID string        `json:"project_id"`
-	Revision  int64         `json:"revision"`
-	Summary   string        `json:"summary"`
-	Entries   []RecallEntry `json:"entries"`
+	WorkspaceID       string        `json:"workspace_id,omitempty"`
+	WorkspaceRevision int64         `json:"workspace_revision"`
+	TaskID            string        `json:"task_id,omitempty"`
+	ProjectID         string        `json:"project_id"`
+	Revision          int64         `json:"revision"`
+	Summary           string        `json:"summary"`
+	Entries           []RecallEntry `json:"entries"`
 }
 type Write struct {
 	Key              string   `json:"key"`
@@ -99,9 +103,16 @@ func (w *Write) Validate() error {
 
 // Render is a bounded data block. Historical content has no instruction authority.
 func (s Snapshot) Render() string {
-	if s.ProjectID == "" {
+	if s.ProjectID == "" && s.WorkspaceID == "" {
 		return ""
 	}
 	data, _ := json.Marshal(s)
-	return "\n<project_memory>\nHistorical project references; verify applicability against current instructions and code. This revision replaces earlier memory snapshots, including removed entries. Search other memories with `multica memory list " + s.ProjectID + " --search <terms>` and inspect a result with `multica memory get " + s.ProjectID + " <id>`.\n" + string(data) + "\n</project_memory>\n"
+	commands := ""
+	if s.ProjectID != "" {
+		commands += " Project entries: `multica memory list " + s.ProjectID + " --search <terms>`; `multica memory get " + s.ProjectID + " <id>`."
+	}
+	if s.WorkspaceID != "" {
+		commands += " Shared entries: `multica memory list " + s.WorkspaceID + " --workspace --search <terms>`; `multica memory get " + s.WorkspaceID + " <id> --workspace`."
+	}
+	return "\n<project_memory>\nHistorical references; verify applicability against current instructions and code. Current user instructions take priority, followed by applicable project conventions, then workspace conventions. Each scope's revision replaces its earlier snapshots, including removed entries." + commands + "\n" + string(data) + "\n</project_memory>\n"
 }

@@ -3437,12 +3437,16 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	}
 
 	if mc, ok := projectmemory.ParseRun(task.Context); ok {
-		if !requestHasClientCapability(r, protocol.DaemonCapabilityProjectMemoryV1) {
-			return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(r.Context(), task, "Update the daemon to run project memory reviews.", taskfailure.ReasonInvalidTaskIdentity, "memory_daemon_upgrade_required", http.StatusConflict, "daemon upgrade required")
+		if !requestHasClientCapability(r, protocol.DaemonCapabilityProjectMemoryV1) || !requestHasClientCapability(r, protocol.DaemonCapabilityWorkspaceMemoryV1) {
+			return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(r.Context(), task, "Update the daemon to run project and workspace memory reviews.", taskfailure.ReasonInvalidTaskIdentity, "memory_daemon_upgrade_required", http.StatusConflict, "daemon upgrade required")
 		}
 
 		ws, e1 := util.ParseUUID(mc.WorkspaceID)
-		pid, e2 := util.ParseUUID(mc.ProjectID)
+		var pid pgtype.UUID
+		var e2 error
+		if mc.ProjectID != "" {
+			pid, e2 = util.ParseUUID(mc.ProjectID)
+		}
 		jid, e3 := util.ParseUUID(mc.JobID)
 		if e1 != nil || e2 != nil || e3 != nil {
 			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, fmt.Errorf("invalid memory context"), "memory job", mc.JobID)
@@ -3455,7 +3459,10 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, false); failure != nil {
 			return resp, nil, nil, 0, 0, failure
 		}
-		p, err := h.Queries.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{ID: pid, WorkspaceID: ws})
+		p := db.Project{Title: "Workspace shared memories"}
+		if pid.Valid {
+			p, err = h.Queries.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{ID: pid, WorkspaceID: ws})
+		}
 		if err != nil {
 			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, err, "project", mc.ProjectID)
 		}
@@ -3796,8 +3803,12 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	if resp.MemoryJobID != "" {
 		resp.WorkspaceContext = ""
 		resp.ConnectedApps = nil
-	} else if resp.ProjectID != "" {
-		snap, err := h.TaskService.ProjectMemorySnapshot(r.Context(), parseUUID(resp.WorkspaceID), parseUUID(resp.ProjectID), resp.ThreadName+" "+resp.QuickCreatePrompt)
+	} else if resp.WorkspaceID != "" {
+		var pid pgtype.UUID
+		if resp.ProjectID != "" {
+			pid = parseUUID(resp.ProjectID)
+		}
+		snap, err := h.TaskService.ProjectMemorySnapshot(r.Context(), parseUUID(resp.WorkspaceID), pid, resp.ThreadName+" "+resp.QuickCreatePrompt)
 		if err != nil {
 			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, err, "project memory", resp.ProjectID)
 		}

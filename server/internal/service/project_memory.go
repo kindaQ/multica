@@ -120,8 +120,10 @@ func (s *TaskService) TickProjectMemory(ctx context.Context) error {
 				return nil
 			}
 
-			if _, e := q.LockMemoryProject(ctx, db.LockMemoryProjectParams{WorkspaceID: job.WorkspaceID, ProjectID: job.ProjectID}); e != nil {
-				return e
+			if job.ProjectID.Valid {
+				if _, e := q.LockMemoryProject(ctx, db.LockMemoryProjectParams{WorkspaceID: job.WorkspaceID, ProjectID: job.ProjectID}); e != nil {
+					return e
+				}
 			}
 			c, _ := json.Marshal(projectmemory.RunContext{Type: projectmemory.Purpose, WorkspaceID: util.UUIDToString(job.WorkspaceID), ProjectID: util.UUIDToString(job.ProjectID), JobID: util.UUIDToString(job.ID)})
 			priority := int32(-10)
@@ -151,34 +153,72 @@ func MemoryEntry(row db.ProjectMemory) projectmemory.Entry {
 	if sources == nil {
 		sources = []projectmemory.Source{}
 	}
-	return projectmemory.Entry{ID: util.UUIDToString(row.ID), Key: row.Key, Title: row.Title, Summary: row.Summary, Content: row.Content, Applicability: row.Applicability, Keywords: row.Keywords, State: row.State, Revision: row.Revision, Curated: row.Curated, Sources: sources, UpdatedAt: row.UpdatedAt.Time.Format(time.RFC3339)}
+	scope := "project"
+	if !row.ProjectID.Valid {
+		scope = "workspace"
+	}
+	return projectmemory.Entry{Scope: scope, ID: util.UUIDToString(row.ID), Key: row.Key, Title: row.Title, Summary: row.Summary, Content: row.Content, Applicability: row.Applicability, Keywords: row.Keywords, State: row.State, Revision: row.Revision, Curated: row.Curated, Sources: sources, UpdatedAt: row.UpdatedAt.Time.Format(time.RFC3339)}
 }
 
 // ProjectMemorySnapshot includes a short topic index and task-relevant bodies.
 func (s *TaskService) ProjectMemorySnapshot(ctx context.Context, ws, pid pgtype.UUID, query string) (projectmemory.Snapshot, error) {
 	var p db.Project
+	var workspace db.Workspace
 	var rows []db.ProjectMemory
+	projectKeys := map[string]bool{}
 	err := s.runInTx(ctx, func(q *db.Queries) error {
 		var err error
-		p, err = q.LockMemoryProject(ctx, db.LockMemoryProjectParams{WorkspaceID: ws, ProjectID: pid})
+		workspace, err = q.MemoryWorkspaceLock(ctx, ws)
 		if err != nil {
 			return err
 		}
-		rows, err = q.ListProjectMemories(ctx, db.ListProjectMemoriesParams{WorkspaceID: ws, ProjectID: pid, PageLimit: 200})
+		if pid.Valid {
+			p, err = q.LockMemoryProject(ctx, db.LockMemoryProjectParams{WorkspaceID: ws, ProjectID: pid})
+			if err != nil {
+				return err
+			}
+			rows, err = q.ListProjectMemories(ctx, db.ListProjectMemoriesParams{WorkspaceID: ws, ProjectID: pid, PageLimit: 200})
+			if err != nil {
+				return err
+			}
+		}
+		shared, err := q.ListProjectMemories(ctx, db.ListProjectMemoriesParams{WorkspaceID: ws, PageLimit: 200})
+		for _, row := range rows {
+			if row.State == "active" {
+				projectKeys[row.Key] = true
+			}
+		}
+		// Alternate scopes so a full project index cannot crowd out shared knowledge.
+		projectRows := rows
+		rows = make([]db.ProjectMemory, 0, len(projectRows)+len(shared))
+		for i := 0; i < max(len(projectRows), len(shared)); i++ {
+			if i < len(projectRows) {
+				rows = append(rows, projectRows[i])
+			}
+			if i < len(shared) && !projectKeys[shared[i].Key] {
+				rows = append(rows, shared[i])
+			}
+		}
 		return err
 	})
 	if err != nil {
 		return projectmemory.Snapshot{}, err
 	}
-	snap := projectmemory.Snapshot{ProjectID: util.UUIDToString(pid), Revision: p.MemoryRevision, Entries: []projectmemory.RecallEntry{}}
+	snap := projectmemory.Snapshot{WorkspaceID: util.UUIDToString(ws), WorkspaceRevision: workspace.MemoryRevision, ProjectID: util.UUIDToString(pid), Revision: p.MemoryRevision, Entries: []projectmemory.RecallEntry{}}
 	var summary strings.Builder
 	remaining := 10000
 	terms := strings.Fields(strings.ToLower(query))
+	seen := map[string]bool{}
 	for _, row := range rows {
-		if row.State != "active" {
+		if row.State != "active" || seen[row.Key] {
 			continue
 		}
-		line := fmt.Sprintf("%s [%s v%d]: %s\n", row.Title, util.UUIDToString(row.ID), row.Revision, row.Summary)
+		seen[row.Key] = true
+		scope := "project"
+		if !row.ProjectID.Valid {
+			scope = "workspace"
+		}
+		line := fmt.Sprintf("%s: %s [%s v%d]: %s\n", scope, row.Title, util.UUIDToString(row.ID), row.Revision, row.Summary)
 		if summary.Len()+len(line) <= 4000 {
 			summary.WriteString(line)
 		}
@@ -189,7 +229,7 @@ func (s *TaskService) ProjectMemorySnapshot(ctx context.Context, ws, pid pgtype.
 				relevant = true
 			}
 		}
-		e := projectmemory.RecallEntry{ID: util.UUIDToString(row.ID), Title: row.Title, Content: row.Content, Applicability: row.Applicability}
+		e := projectmemory.RecallEntry{Scope: scope, ID: util.UUIDToString(row.ID), Title: row.Title, Content: row.Content, Applicability: row.Applicability}
 		data, _ := json.Marshal(e)
 		if relevant && len(data) <= remaining && len(snap.Entries) < 8 {
 			snap.Entries = append(snap.Entries, e)

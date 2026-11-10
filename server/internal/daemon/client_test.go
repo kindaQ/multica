@@ -59,6 +59,7 @@ func TestClient_IdentityHeaders_PostJSON(t *testing.T) {
 			// waited for its run; they start runs of their own instead.
 			protocol.DaemonCapabilityJoinedWakeupsV1,
 			protocol.DaemonCapabilityProjectMemoryV1,
+			protocol.DaemonCapabilityWorkspaceMemoryV1,
 		} {
 			if !capabilities[want] {
 				t.Errorf("X-Client-Capabilities missing %q: %v", want, capabilities)

@@ -805,21 +805,23 @@
     "prefix_external_warning": "Old keys such as {{oldExample}} in PR titles, branch names, docs, and chat are not updated, so those links stop working.",
     "manage_hint": "Only admins and owners can update workspace settings.",
     "memory": {
-      "section": "Project memory",
+      "section": "Memory",
       "enabled": "Automatically extract memories",
       "description": "Review project experience after runs finish. Existing memories and manual updates remain available when disabled.",
       "clear": "Clear memories",
-      "confirm_title": "Clear all project memories?",
-      "confirm_description": "This will clear all memories from every project in workspace \"{{name}}\". Continue?",
+      "confirm_title": "Clear all memories?",
+      "confirm_description": "This clears shared memories and all project memories in {{name}}.",
       "cancel": "Cancel",
       "continue": "Continue",
-      "final_title": "Confirm clearing all project memories",
-      "final_description": "All project memories and their revision history in workspace \"{{name}}\" will be permanently deleted. Pending and running memory reviews will stop. This cannot be undone.",
+      "final_title": "Confirm clearing all memories",
+      "final_description": "Shared memories, all project memories and their revision history in {{name}} will be permanently deleted. Pending and running reviews will be cancelled. This cannot be undone.",
       "confirm_clear": "Clear all memories",
       "clearing": "Clearing...",
-      "cleared": "All project memories cleared",
+      "cleared": "All memories cleared",
       "clear_failed": "Unable to clear memories. Please retry.",
-      "save_failed": "Unable to save memory settings."
+      "save_failed": "Unable to save memory settings.",
+      "shared_title": "Workspace shared memories",
+      "manage_shared": "Manage shared memories"
     }
   },
   "delete_workspace_dialog": {

@@ -4220,6 +4220,26 @@ export class ApiClient {
     return result;
   }
 
+  async listSharedMemories(workspaceId: string, search = "", offset = 0) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/shared-memories?search=${encodeURIComponent(search)}&offset=${offset}`);
+    return parseWithFallback(raw, ProjectMemoriesSchema, EMPTY_PROJECT_MEMORIES, { endpoint: "GET /api/workspaces/{id}/shared-memories" });
+  }
+  async saveSharedMemory(workspaceId: string, data: ProjectMemoryWrite, id?: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/shared-memories${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", body: JSON.stringify(data) });
+    const result = parseWithFallback<ProjectMemory | null>(raw, ProjectMemorySchema.nullable(), null, { endpoint: "SAVE /api/workspaces/{id}/shared-memories" });
+    if (!result) throw new Error("Invalid memory response. Reload before retrying.");
+    return result;
+  }
+  async deleteSharedMemory(workspaceId: string, id: string, revision: number): Promise<void> {
+    await this.fetch(`/api/workspaces/${workspaceId}/shared-memories/${id}?revision=${revision}`, { method: "DELETE" });
+  }
+  async requestSharedMemory(workspaceId: string, request: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/shared-memories/requests`, { method: "POST", body: JSON.stringify({ request }) });
+    const result = parseWithFallback<MemoryJob | null>(raw, MemoryJobSchema.nullable(), null, { endpoint: "POST /api/workspaces/{id}/shared-memories/requests" });
+    if (!result) throw new Error("Invalid memory request response. Reload before retrying.");
+    return result;
+  }
+
   // Project resources
   async listProjectResources(
     projectId: string,

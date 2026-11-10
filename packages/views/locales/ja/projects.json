@@ -229,6 +229,9 @@
     "count_failed": "メモリ件数を読み込めません",
     "none": "なし",
     "open_project": "{{project}} のメモリを開く",
-    "details": "補足情報"
+    "details": "補足情報",
+    "shared_title": "ワークスペースの共有記憶",
+    "manage_shared": "共有記憶を管理",
+    "shared_effect": "変更はこのワークスペースのすべてのプロジェクトに適用されます。"
   }
 }

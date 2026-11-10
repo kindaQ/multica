@@ -98,7 +98,7 @@ func TestProjectMemoryLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim := request("POST", "/api/daemon/claim", nil)
-	claim.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilityProjectMemoryV1)
+	claim.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilityProjectMemoryV1+","+protocol.DaemonCapabilityWorkspaceMemoryV1)
 	response, _, _, _, _, failure := testHandler.buildClaimedTaskResponse(claim, &task, rt, runtimeID, ws)
 	if failure != nil {
 		t.Fatalf("memory claim failed: %+v", failure)

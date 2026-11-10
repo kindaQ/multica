@@ -23,3 +23,19 @@ func TestProjectMemoryPrompt(t *testing.T) {
 		t.Fatal("empty snapshots must revoke older memory")
 	}
 }
+
+func TestWorkspaceMemoryPrompt(t *testing.T) {
+	snapshot := &projectmemory.Snapshot{WorkspaceID: "ws", WorkspaceRevision: 3, Summary: "Shared browser convention"}
+	prompt := BuildPrompt(Task{ChatSessionID: "chat", ProjectMemory: snapshot}, "codex")
+	for _, want := range []string{`"workspace_revision":3`, "Shared browser convention", "multica memory list ws --workspace", "Current user instructions take priority"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("missing %q in prompt: %s", want, prompt)
+		}
+	}
+	prompt = BuildPrompt(Task{MemoryJobID: "job", WorkspaceID: "ws"}, "codex")
+	for _, want := range []string{"multica memory sources ws job --workspace", "multica memory finish ws job --workspace"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("missing shared job command %q: %s", want, prompt)
+		}
+	}
+}

@@ -18,7 +18,12 @@ export function ProjectMemoryPage({ projectId }: { projectId: string }) {
   return <MemoryPageContent key={projectId} projectId={projectId} />;
 }
 
-function MemoryPageContent({ projectId }: { projectId: string }) {
+export function SharedMemoryPage() {
+  const wsId = useWorkspaceId();
+  return <MemoryPageContent key={wsId} />;
+}
+
+function MemoryPageContent({ projectId }: { projectId?: string }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
@@ -26,8 +31,8 @@ function MemoryPageContent({ projectId }: { projectId: string }) {
   const [offset, setOffset] = useState(0);
   const [request, setRequest] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const project = useQuery(projectDetailOptions(wsId, projectId));
-  const memories = useQuery({ ...projectMemoriesOptions(wsId, projectId, search, offset), enabled: !!project.data });
+  const project = useQuery({ ...projectDetailOptions(wsId, projectId ?? ""), enabled: !!projectId });
+  const memories = useQuery({ ...projectMemoriesOptions(wsId, projectId, search, offset), enabled: !projectId || !!project.data });
   const mutations = useProjectMemoryMutations(wsId, projectId);
   const job = memories.data?.jobs[0];
   return (
@@ -35,11 +40,11 @@ function MemoryPageContent({ projectId }: { projectId: string }) {
       <BreadcrumbHeader
         segments={[
           { href: paths.projects(), label: t(($) => $.page.title) },
-          ...(project.data ? [{ href: paths.projectDetail(projectId), label: project.data.title, className: "min-w-0 truncate" }] : []),
+          ...(project.data && projectId ? [{ href: paths.projectDetail(projectId), label: project.data.title, className: "min-w-0 truncate" }] : []),
         ]}
-        leaf={<h1 className="shrink-0 font-medium">{t(($) => $.memory.title)}</h1>}
+        leaf={<h1 className="shrink-0 font-medium">{projectId ? t(($) => $.memory.title) : t(($) => $.memory.shared_title)}</h1>}
       />
-      {project.isPending ? <p className={`${PAGE_GUTTER} py-6`} role="status">{t(($) => $.memory.loading)}</p> : project.isError ? (
+      {projectId && project.isPending ? <p className={`${PAGE_GUTTER} py-6`} role="status">{t(($) => $.memory.loading)}</p> : projectId && project.isError ? (
         <div className={`${PAGE_GUTTER} space-y-3 py-6`} role="alert">
           <p>{project.error.message}</p>
           <Button variant="outline" onClick={() => void project.refetch()}>{t(($) => $.memory.retry)}</Button>
@@ -49,6 +54,7 @@ function MemoryPageContent({ projectId }: { projectId: string }) {
           <section className="min-w-0 space-y-4 lg:flex lg:min-h-0 lg:flex-col lg:space-y-0 lg:gap-4">
             <Input className="shrink-0" aria-label={t(($) => $.memory.search)} placeholder={t(($) => $.memory.search)} value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} />
             <div className="space-y-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-2">
+              {projectId && <h2 className="text-body font-medium">{t(($) => $.memory.title)}</h2>}
               {memories.isPending && <p role="status">{t(($) => $.memory.loading)}</p>}
               {memories.isError && <p role="alert">{t(($) => $.memory.load_failed)} <Button variant="outline" size="sm" onClick={() => void memories.refetch()}>{t(($) => $.memory.retry)}</Button></p>}
               {memories.isSuccess && memories.data.entries.length === 0 && <p className="py-8 text-body text-muted-foreground">{t(($) => $.memory.empty)}</p>}
@@ -59,6 +65,7 @@ function MemoryPageContent({ projectId }: { projectId: string }) {
                 <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>{t(($) => $.memory.previous)}</Button>
                 <Button variant="outline" size="sm" disabled={!memories.data?.has_more} onClick={() => setOffset(offset + 100)}>{t(($) => $.memory.next)}</Button>
               </div>}
+              {projectId && <SharedMemories key={search} search={search} />}
             </div>
           </section>
           <aside className="mt-6 min-w-0 space-y-4 rounded-lg bg-muted/40 p-4 lg:mt-0 lg:overflow-y-auto">
@@ -76,4 +83,26 @@ function MemoryPageContent({ projectId }: { projectId: string }) {
       )}
     </div>
   );
+}
+
+function SharedMemories({ search }: { search: string }) {
+  const { t } = useT("projects");
+  const wsId = useWorkspaceId();
+  const paths = useWorkspacePaths();
+  const [offset, setOffset] = useState(0);
+  const memories = useQuery(projectMemoriesOptions(wsId, undefined, search, offset));
+  return <section className="space-y-4" aria-label={t(($) => $.memory.shared_title)}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-body font-medium">{t(($) => $.memory.shared_title)}</h2>
+      <AppLink className="text-body-sm underline" href={paths.sharedMemories()}>{t(($) => $.memory.manage_shared)}</AppLink>
+    </div>
+    {memories.isPending && <p role="status">{t(($) => $.memory.loading)}</p>}
+    {memories.isError && <p role="alert">{t(($) => $.memory.load_failed)} <Button variant="outline" size="sm" onClick={() => void memories.refetch()}>{t(($) => $.memory.retry)}</Button></p>}
+    {memories.isSuccess && memories.data.entries.length === 0 && <p className="text-body-sm text-muted-foreground">{t(($) => $.memory.empty)}</p>}
+    <ul className="space-y-4">{memories.data?.entries.map((entry) => <li key={entry.id}><MemoryCard memory={entry} /></li>)}</ul>
+    {(offset > 0 || memories.data?.has_more) && <div className="flex gap-2">
+      <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>{t(($) => $.memory.previous)}</Button>
+      <Button variant="outline" size="sm" disabled={!memories.data?.has_more} onClick={() => setOffset(offset + 100)}>{t(($) => $.memory.next)}</Button>
+    </div>}
+  </section>;
 }

@@ -25,3 +25,10 @@ describe("project memory API boundary", () => {
     expect(ProjectMemorySchema.safeParse({ id: "m", key: "k", title: "t", content: "c" }).success).toBe(false);
   });
 });
+
+it("parses shared entries and tolerates missing or unknown scope", () => {
+  const entry = { id: "m", key: "browser", title: "Browser", content: "Use MCP", revision: 1 };
+  expect(ProjectMemorySchema.parse({ ...entry, scope: "workspace" }).scope).toBe("workspace");
+  expect(ProjectMemorySchema.parse(entry).scope).toBeUndefined();
+  expect(ProjectMemorySchema.parse({ ...entry, scope: "future" }).scope).toBe("project");
+});

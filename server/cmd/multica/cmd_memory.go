@@ -13,18 +13,19 @@ import (
 )
 
 func init() {
-	memory := &cobra.Command{Use: "memory", Short: "Read and maintain project memories"}
+	memory := &cobra.Command{Use: "memory", Short: "Read and maintain project and shared workspace memories"}
 	rootCmd.AddCommand(memory)
 	for _, name := range []string{"list", "get", "save", "delete", "sources", "finish", "request"} {
 		count := 1
 		if name == "get" || name == "delete" || name == "sources" || name == "finish" {
 			count = 2
 		}
-		use := name + " <project-id>"
+		use := name + " <scope-id>"
 		if count == 2 {
 			use += " <id>"
 		}
-		cmd := &cobra.Command{Use: use, Short: "Project memory: " + name, Args: exactArgs(count), RunE: runMemory}
+		cmd := &cobra.Command{Use: use, Short: "Memory: " + name, Args: exactArgs(count), RunE: runMemory}
+		cmd.Flags().Bool("workspace", false, "Use shared workspace memories; the first argument is a workspace ID")
 		cmd.Flags().String("output", "json", "Output format (json)")
 		switch name {
 		case "list":
@@ -56,6 +57,10 @@ func runMemory(cmd *cobra.Command, args []string) error {
 	ctx, cancel := cli.APIContext(cmd.Context())
 	defer cancel()
 	path := "/api/projects/" + url.PathEscape(args[0]) + "/memories"
+	shared, _ := cmd.Flags().GetBool("workspace")
+	if shared {
+		path = "/api/workspaces/" + url.PathEscape(args[0]) + "/shared-memories"
+	}
 	var out any
 	switch cmd.Name() {
 	case "list":

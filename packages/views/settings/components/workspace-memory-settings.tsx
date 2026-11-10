@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspacePaths } from "@multica/core/paths";
+import { AppLink } from "../../navigation";
 import { useRef, useState } from "react";
 import { Button } from "@multica/ui/components/ui/button";
 import { Switch } from "@multica/ui/components/ui/switch";
@@ -12,6 +14,7 @@ import { SettingsCard, SettingsRow, SettingsSection } from "./settings-layout";
 
 export function WorkspaceMemorySettings({ workspace, canManage }: { workspace: Workspace; canManage: boolean }) {
   const { t } = useT("settings");
+  const paths = useWorkspacePaths();
   const { toggle, clear } = useWorkspaceMemoryMutations(workspace);
   const [step, setStep] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -19,6 +22,9 @@ export function WorkspaceMemorySettings({ workspace, canManage }: { workspace: W
   return (
     <SettingsSection title={t(($) => $.workspace.memory.section)}>
       <SettingsCard>
+        <SettingsRow label={t(($) => $.workspace.memory.shared_title)}>
+          <AppLink className="text-body-sm underline" href={paths.sharedMemories()}>{t(($) => $.workspace.memory.manage_shared)}</AppLink>
+        </SettingsRow>
         <SettingsRow label={t(($) => $.workspace.memory.enabled)} description={t(($) => $.workspace.memory.description)}>
           <div className="flex items-center gap-3">
             <Switch checked={workspace.settings.project_memory_enabled !== false} disabled={!canManage || busy}

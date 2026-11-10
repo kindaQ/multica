@@ -74,6 +74,9 @@ const (
 	DaemonCapabilityJoinedWakeupsV1 = "joined-wakeups-v1"
 	// DaemonCapabilityProjectMemoryV1 supports isolated reviews and versioned memory snapshots.
 	DaemonCapabilityProjectMemoryV1 = "project-memory-v1"
+
+	// DaemonCapabilityWorkspaceMemoryV1 supports workspace scopes in memory commands and snapshots.
+	DaemonCapabilityWorkspaceMemoryV1 = "workspace-memory-v1"
 	// DaemonCapabilityTaskSupplementV1 advertises that this provider run can accept
 	// an additional text instruction without cancelling or starting a task.
 	// It is persisted when this exact task enters running; absence always means

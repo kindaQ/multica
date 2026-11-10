@@ -38,10 +38,10 @@ it("requires two confirmations, waits for success, and invalidates project memor
   const client = mount();
   const invalidate = vi.spyOn(client, "invalidateQueries");
   fireEvent.click(screen.getByRole("button", { name: "Clear memories" }));
-  expect(screen.getByRole("alertdialog", { name: "Clear all project memories?" })).toHaveTextContent("Team");
+  expect(screen.getByRole("alertdialog", { name: "Clear all memories?" })).toHaveTextContent("Team");
   expect(api.clearWorkspaceMemories).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  const final = await screen.findByRole("alertdialog", { name: "Confirm clearing all project memories" });
+  const final = await screen.findByRole("alertdialog", { name: "Confirm clearing all memories" });
   expect(final).toHaveTextContent("permanently deleted");
   expect(api.clearWorkspaceMemories).not.toHaveBeenCalled();
   fireEvent.click(within(final).getByRole("button", { name: "Clear all memories" }));
@@ -55,12 +55,12 @@ it.each([1, 2])("cancels confirmation %i and restarts from the first confirmatio
   mount();
   fireEvent.click(screen.getByRole("button", { name: "Clear memories" }));
   if (step === 2) fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  const dialog = await screen.findByRole("alertdialog", { name: step === 1 ? "Clear all project memories?" : "Confirm clearing all project memories" });
+  const dialog = await screen.findByRole("alertdialog", { name: step === 1 ? "Clear all memories?" : "Confirm clearing all memories" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   expect(api.clearWorkspaceMemories).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Clear memories" }));
-  expect(screen.getByRole("alertdialog", { name: "Clear all project memories?" })).toBeInTheDocument();
+  expect(screen.getByRole("alertdialog", { name: "Clear all memories?" })).toBeInTheDocument();
 });
 it("retains the final confirmation after failure and supports retry", async () => {
   vi.mocked(api.clearWorkspaceMemories).mockRejectedValueOnce(new Error("failed")).mockResolvedValueOnce(undefined);
@@ -69,7 +69,10 @@ it("retains the final confirmation after failure and supports retry", async () =
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   fireEvent.click(await screen.findByRole("button", { name: "Clear all memories" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Unable to clear memories");
-  expect(screen.getByRole("alertdialog", { name: "Confirm clearing all project memories" })).toBeInTheDocument();
+  expect(screen.getByRole("alertdialog", { name: "Confirm clearing all memories" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Clear all memories" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
 });
+
+vi.mock("@multica/core/paths", () => ({ useWorkspacePaths: () => ({ sharedMemories: () => "/ws/memories" }) }));
+vi.mock("../../navigation", () => ({ AppLink: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));

@@ -1761,6 +1761,15 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// see what is mounted in their workspace and which scopes
 					// it holds; install / configure / remove stay admin-only.
 					r.Get("/plugins", h.ListPlugins)
+					r.Get("/shared-memories", h.SharedMemory(h.ListProjectMemories))
+					r.Post("/shared-memories", h.SharedMemory(h.SaveProjectMemory))
+					r.Get("/shared-memories/count", h.SharedMemory(h.CountProjectMemories))
+					r.Get("/shared-memories/{memoryId}", h.SharedMemory(h.GetProjectMemory))
+					r.Put("/shared-memories/{memoryId}", h.SharedMemory(h.SaveProjectMemory))
+					r.Delete("/shared-memories/{memoryId}", h.SharedMemory(h.DeleteProjectMemory))
+					r.Post("/shared-memories/requests", h.SharedMemory(h.RequestProjectMemory))
+					r.Get("/shared-memories/jobs/{jobId}/sources", h.SharedMemory(h.ProjectMemorySources))
+					r.Post("/shared-memories/jobs/{jobId}/finish", h.SharedMemory(h.FinishProjectMemory))
 					// One short-lived hosted surface launch. Member-visible
 					// because opening an issue is what asks for it; executable
 					// bytes stay off the authenticated app/API origin.

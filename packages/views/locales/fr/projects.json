@@ -232,6 +232,9 @@
     "count_failed": "Impossible de charger le nombre de mémoires",
     "none": "Aucune",
     "open_project": "Ouvrir les mémoires de {{project}}",
-    "details": "Informations complémentaires"
+    "details": "Informations complémentaires",
+    "shared_title": "Souvenirs partagés de l’espace de travail",
+    "manage_shared": "Gérer les souvenirs partagés",
+    "shared_effect": "Les modifications s’appliquent à tous les projets de cet espace de travail."
   }
 }

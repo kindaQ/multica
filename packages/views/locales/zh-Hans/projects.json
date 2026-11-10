@@ -229,6 +229,9 @@
     "count_failed": "无法加载记忆数量",
     "none": "无",
     "open_project": "查看{{project}}的记忆",
-    "details": "补充信息"
+    "details": "补充信息",
+    "shared_title": "工作区共享记忆",
+    "manage_shared": "管理共享记忆",
+    "shared_effect": "修改会应用到当前工作区的所有项目。"
   }
 }

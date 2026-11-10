@@ -159,7 +159,7 @@ mutate durable workspace state and affect future tasks. Ask before changing
 Ordinary tasks receive a bounded topic index and relevant memories on every turn,
 including resumed sessions. The current snapshot replaces earlier revisions;
 deleted and candidate entries are excluded. Snapshots are written under
-`.multica/project/memory/<task-id>/<project-id>-v<revision>.json`.
+`.multica/project/memory/<task-id>/<workspace-id>-w<workspace-revision>-<project-id>-v<revision>.json`.
 
 ```bash
 multica memory list <project-id> --search "<terms>" --offset 0
@@ -183,3 +183,5 @@ Members manage entries from the project page: search, edit, disable, delete, and
 request an immediate review. Member edits are protected from automatic writes.
 Deleted entries retain tombstones. A manual request can revise a protected entry.
 Runtime support requires the `project-memory-v1` daemon capability.
+
+Workspace shared memories apply across projects in the same workspace. Read them with `multica memory list <workspace-id> --workspace` and `multica memory get <workspace-id> <memory-id> --workspace`. Settings → General → Manage shared memories opens their dedicated page. Current user instructions take precedence, followed by project conventions and then shared conventions. Shared memory snapshots include the workspace revision alongside the project revision.

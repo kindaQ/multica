@@ -26,8 +26,11 @@ func MemoryTaskAccess(q *db.Queries) func(http.Handler) http.Handler {
 				}
 				if c, ok := projectmemory.ParseRun(task.Context); ok {
 					prefix := "/api/projects/" + c.ProjectID + "/memories"
-					if r.URL.Path != prefix && !strings.HasPrefix(r.URL.Path, prefix+"/") {
-						http.Error(w, "memory task only permits project memory operations", 403)
+					shared := "/api/workspaces/" + c.WorkspaceID + "/shared-memories"
+					allowedProject := c.ProjectID != "" && (r.URL.Path == prefix || strings.HasPrefix(r.URL.Path, prefix+"/"))
+					allowedShared := r.URL.Path == shared || strings.HasPrefix(r.URL.Path, shared+"/")
+					if !allowedProject && !allowedShared {
+						http.Error(w, "memory task only permits scoped memory operations", 403)
 						return
 					}
 				}

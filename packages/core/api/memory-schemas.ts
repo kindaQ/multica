@@ -5,6 +5,7 @@ export const ProjectMemoryCountSchema = z.object({
 });
 
 export const ProjectMemorySchema = z.object({
+  scope: z.enum(["project", "workspace"]).catch("project").optional(),
   id: z.string(), key: z.string(), title: z.string(),
   summary: z.string().default(""), content: z.string(),
   applicability: z.string().default(""), keywords: z.string().default(""),
@@ -14,7 +15,7 @@ export const ProjectMemorySchema = z.object({
   updated_at: z.string().default(""),
 });
 export type ProjectMemory = z.infer<typeof ProjectMemorySchema>;
-export type ProjectMemoryWrite = Omit<ProjectMemory, "id" | "revision" | "curated" | "updated_at"> & { expected_revision: number };
+export type ProjectMemoryWrite = Omit<ProjectMemory, "id" | "revision" | "curated" | "updated_at" | "scope"> & { expected_revision: number };
 export const MemoryJobSchema = z.object({
   id: z.string(), state: z.enum(["pending", "running", "submitted", "completed", "failed", "cancelled"]).catch("pending"),
   error: z.string().default(""), created_at: z.string().default(""), task_id: z.string().nullable().default(null),

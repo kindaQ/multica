@@ -22,6 +22,8 @@ in structured sources; the recalled content contains the reusable rule or method
 For new knowledge about a covered topic, update the existing entry by ID and
 revision. Only an independent new topic gets a new entry.
 
-Workspace memory settings and clearing: Settings → General → Project memory. Automatic extraction defaults to enabled; disabling it preserves recall and manual updates. Clearing all project memories requires two UI confirmations and removes entries and revision history.
+Workspace memory settings and clearing: Settings → General → Memory. Automatic extraction defaults to enabled; disabling it preserves recall and manual updates. Clearing shared memories and all project memories requires two UI confirmations and removes entries and revision history.
 
 Project list previews: `ListProjects` batches `GetProjectMemoryPreviews` and returns `memory_preview`. The shared `ProjectMemorySection` links from the list or project sidebar to `/{workspace}/projects/{id}/memories`; `ProjectMemoryPage` and `MemoryCard` render complete content and inline editing on web and desktop. Derived edit metadata is maintained by `memoryDraftWrite`.
+
+Workspace shared memory: `/api/workspaces/{id}/shared-memories`; CLI `multica memory <operation> <workspace-id> --workspace`. Workspace jobs use the same sources/finish API under this path. The memory service combines both scopes into a bounded snapshot, including workspace and project revision numbers; project keys override matching shared keys. Shared entries use a NULL project_id and a workspace-scoped unique key. Settings → General opens `/{workspace}/memories`; project pages show both scopes. Workspace clearing removes both scopes and advances their revisions.

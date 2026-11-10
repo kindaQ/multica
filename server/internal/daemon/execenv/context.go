@@ -1016,6 +1016,9 @@ func writeProjectMemory(workDir string, ctx TaskContextForEnv, manifest *sidecar
 		return err
 	}
 	name := fmt.Sprintf("%s-v%d.json", ctx.ProjectMemory.ProjectID, ctx.ProjectMemory.Revision)
+	if ctx.ProjectMemory.WorkspaceID != "" {
+		name = fmt.Sprintf("%s-w%d-%s-v%d.json", ctx.ProjectMemory.WorkspaceID, ctx.ProjectMemory.WorkspaceRevision, ctx.ProjectMemory.ProjectID, ctx.ProjectMemory.Revision)
+	}
 	if filepath.Base(name) != name {
 		return fmt.Errorf("invalid project memory identity")
 	}

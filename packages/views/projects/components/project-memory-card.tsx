@@ -9,7 +9,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { Markdown } from "@multica/ui/markdown";
 import { useT } from "../../i18n";
 
-export function MemoryCard({ projectId, memory }: { projectId: string; memory: ProjectMemory }) {
+export function MemoryCard({ projectId, memory }: { projectId?: string; memory: ProjectMemory }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
   const mutations = useProjectMemoryMutations(wsId, projectId);
@@ -30,6 +30,7 @@ export function MemoryCard({ projectId, memory }: { projectId: string; memory: P
         </div>
         {!editing && <Button variant="outline" size="sm" onClick={() => { reset(); setEditing(true); }}>{t(($) => $.memory.edit)}</Button>}
       </div>
+      {!projectId && <p className="text-body-sm text-muted-foreground">{t(($) => $.memory.shared_effect)}</p>}
       {editing ? (
         <form className="space-y-4" onSubmit={async (e) => {
           e.preventDefault();

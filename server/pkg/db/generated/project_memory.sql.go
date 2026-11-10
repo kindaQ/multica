@@ -26,7 +26,11 @@ func (q *Queries) AssignMemoryJob(ctx context.Context, arg AssignMemoryJobParams
 }
 
 const bumpProjectMemoryRevision = `-- name: BumpProjectMemoryRevision :exec
-UPDATE project SET memory_revision = memory_revision + 1 WHERE workspace_id = $1 AND id = $2
+WITH shared AS (
+ UPDATE workspace SET memory_revision = memory_revision + 1
+ WHERE workspace.id = $1 AND $2::uuid IS NULL
+)
+UPDATE project SET memory_revision = memory_revision + 1 WHERE project.workspace_id = $1 AND project.id = $2
 `
 
 type BumpProjectMemoryRevisionParams struct {
@@ -40,6 +44,7 @@ func (q *Queries) BumpProjectMemoryRevision(ctx context.Context, arg BumpProject
 }
 
 const bumpWorkspaceMemoryRevisions = `-- name: BumpWorkspaceMemoryRevisions :exec
+WITH shared AS (UPDATE workspace SET memory_revision = memory_revision + 1 WHERE id = $1)
 UPDATE project SET memory_revision = memory_revision + 1 WHERE workspace_id = $1
 `
 
@@ -155,7 +160,7 @@ func (q *Queries) CancelWorkspaceMemoryTasks(ctx context.Context, arg CancelWork
 
 const countProjectMemories = `-- name: CountProjectMemories :one
 SELECT count(*) FROM project_memory
-WHERE workspace_id = $1 AND project_id = $2 AND state <> 'deleted'
+WHERE workspace_id = $1 AND project_id IS NOT DISTINCT FROM $2 AND state <> 'deleted'
 `
 
 type CountProjectMemoriesParams struct {
@@ -300,7 +305,7 @@ func (q *Queries) CreateMemoryTask(ctx context.Context, arg CreateMemoryTaskPara
 const deleteProjectMemory = `-- name: DeleteProjectMemory :one
 UPDATE project_memory SET state = 'deleted', content = '', summary = '', applicability = '', keywords = '',
 revision = revision + 1, curated = true, updated_by = $1, updated_at = now()
-WHERE workspace_id = $2 AND project_id = $3 AND id = $4 AND revision = $5
+WHERE workspace_id = $2 AND project_id IS NOT DISTINCT FROM $3 AND id = $4 AND revision = $5
 AND state <> 'deleted' AND (NOT curated OR $6::boolean) RETURNING id, workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, revision, curated, updated_by, created_at, updated_at
 `
 
@@ -345,9 +350,9 @@ func (q *Queries) DeleteProjectMemory(ctx context.Context, arg DeleteProjectMemo
 }
 
 const deleteProjectMemoryData = `-- name: DeleteProjectMemoryData :exec
-WITH histories AS (DELETE FROM project_memory_revision WHERE memory_id IN (SELECT id FROM project_memory WHERE project_memory.project_id = $1 AND project_memory.workspace_id = $2)),
-jobs AS (DELETE FROM project_memory_job WHERE project_memory_job.project_id = $1 AND project_memory_job.workspace_id = $2)
-DELETE FROM project_memory WHERE project_memory.project_id = $1 AND project_memory.workspace_id = $2
+WITH histories AS (DELETE FROM project_memory_revision WHERE memory_id IN (SELECT id FROM project_memory WHERE project_memory.project_id IS NOT DISTINCT FROM $1 AND project_memory.workspace_id = $2)),
+jobs AS (DELETE FROM project_memory_job WHERE project_memory_job.project_id IS NOT DISTINCT FROM $1 AND project_memory_job.workspace_id = $2)
+DELETE FROM project_memory WHERE project_memory.project_id IS NOT DISTINCT FROM $1 AND project_memory.workspace_id = $2
 `
 
 type DeleteProjectMemoryDataParams struct {
@@ -518,7 +523,7 @@ func (q *Queries) GetMemoryManager(ctx context.Context, workspaceID pgtype.UUID)
 }
 
 const getProjectMemory = `-- name: GetProjectMemory :one
-SELECT id, workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, revision, curated, updated_by, created_at, updated_at FROM project_memory WHERE workspace_id = $1 AND project_id = $2 AND id = $3
+SELECT id, workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, revision, curated, updated_by, created_at, updated_at FROM project_memory WHERE workspace_id = $1 AND project_id IS NOT DISTINCT FROM $2 AND id = $3
 `
 
 type GetProjectMemoryParams struct {
@@ -732,7 +737,7 @@ func (q *Queries) ListPendingMemoryJobs(ctx context.Context) ([]ProjectMemoryJob
 }
 
 const listProjectMemories = `-- name: ListProjectMemories :many
-SELECT id, workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, revision, curated, updated_by, created_at, updated_at FROM project_memory WHERE workspace_id = $1 AND project_id = $2
+SELECT id, workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, revision, curated, updated_by, created_at, updated_at FROM project_memory WHERE workspace_id = $1 AND project_id IS NOT DISTINCT FROM $2
 AND (state <> 'deleted' OR $3::boolean)
 AND ($4::text = '' OR title ILIKE '%' || $4 || '%' OR content ILIKE '%' || $4 || '%' OR keywords ILIKE '%' || $4 || '%')
 ORDER BY curated DESC, updated_at DESC, id LIMIT $6 OFFSET $5
@@ -793,7 +798,7 @@ func (q *Queries) ListProjectMemories(ctx context.Context, arg ListProjectMemori
 
 const listProjectMemoryJobs = `-- name: ListProjectMemoryJobs :many
 SELECT j.id, j.workspace_id, j.project_id, j.source_task_id, j.requested_by, j.request, j.task_id, j.state, j.attempts, j.available_at, j.created_at, j.updated_at, j.error, t.status AS task_status FROM project_memory_job j LEFT JOIN agent_task_queue t ON t.id = j.task_id
-WHERE j.workspace_id = $1 AND j.project_id = $2 ORDER BY j.created_at DESC LIMIT 30
+WHERE j.workspace_id = $1 AND j.project_id IS NOT DISTINCT FROM $2 ORDER BY j.created_at DESC LIMIT 30
 `
 
 type ListProjectMemoryJobsParams struct {
@@ -943,7 +948,7 @@ func (q *Queries) MemorySourceMessageExists(ctx context.Context, arg MemorySourc
 }
 
 const memoryWorkspaceLock = `-- name: MemoryWorkspaceLock :one
-SELECT id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, default_visible FROM workspace WHERE id = $1 FOR UPDATE
+SELECT id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, default_visible, memory_revision FROM workspace WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) MemoryWorkspaceLock(ctx context.Context, workspaceID pgtype.UUID) (Workspace, error) {
@@ -964,6 +969,7 @@ func (q *Queries) MemoryWorkspaceLock(ctx context.Context, workspaceID pgtype.UU
 		&i.AvatarUrl,
 		&i.AttributionFailClosed,
 		&i.DefaultVisible,
+		&i.MemoryRevision,
 	)
 	return i, err
 }
@@ -1085,7 +1091,7 @@ const reviseProjectMemory = `-- name: ReviseProjectMemory :one
 UPDATE project_memory SET title = $1, summary = $2, content = $3,
 applicability = $4, keywords = $5, state = $6, sources = $7,
 curated = curated OR $8::boolean, revision = revision + 1, updated_by = $9, updated_at = now()
-WHERE workspace_id = $10 AND project_id = $11 AND id = $12
+WHERE workspace_id = $10 AND project_id IS NOT DISTINCT FROM $11 AND id = $12
 AND revision = $13 AND state <> 'deleted'
 AND (NOT curated OR $14::boolean) RETURNING id, workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, revision, curated, updated_by, created_at, updated_at
 `
@@ -1150,7 +1156,7 @@ const saveProjectMemory = `-- name: SaveProjectMemory :one
 INSERT INTO project_memory (workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, curated, updated_by)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
 WHERE $13::bigint = 0
-ON CONFLICT (workspace_id, project_id, key) DO NOTHING RETURNING id, workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, revision, curated, updated_by, created_at, updated_at
+ON CONFLICT DO NOTHING RETURNING id, workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, revision, curated, updated_by, created_at, updated_at
 `
 
 type SaveProjectMemoryParams struct {

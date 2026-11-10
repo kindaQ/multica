@@ -19,8 +19,46 @@ import (
 	"github.com/multica-ai/multica/server/pkg/redact"
 )
 
-func (h *Handler) CountProjectMemories(w http.ResponseWriter, r *http.Request) {
+type memoryScope struct {
+	ID             pgtype.UUID
+	WorkspaceID    pgtype.UUID
+	MemoryRevision int64
+}
+type sharedMemoryScopeKey struct{}
+
+func (h *Handler) SharedMemory(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		next(w, r.WithContext(context.WithValue(r.Context(), sharedMemoryScopeKey{}, true)))
+	}
+}
+
+func (h *Handler) loadMemoryScope(w http.ResponseWriter, r *http.Request) (memoryScope, bool) {
+	if shared, _ := r.Context().Value(sharedMemoryScopeKey{}).(bool); shared {
+		member, ok := h.requireWorkspaceMember(w, r, chi.URLParam(r, "id"), "workspace not found")
+		if !ok {
+			return memoryScope{}, false
+		}
+		ws, err := h.Queries.GetWorkspace(r.Context(), member.WorkspaceID)
+		if err != nil {
+			writeError(w, 500, "failed to load workspace")
+			return memoryScope{}, false
+		}
+		return memoryScope{WorkspaceID: ws.ID, MemoryRevision: ws.MemoryRevision}, true
+	}
 	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	return memoryScope{ID: p.ID, WorkspaceID: p.WorkspaceID, MemoryRevision: p.MemoryRevision}, ok
+}
+
+func lockMemoryScope(ctx context.Context, q *db.Queries, scope memoryScope) error {
+	if !scope.ID.Valid {
+		return nil
+	}
+	_, err := q.LockMemoryProject(ctx, db.LockMemoryProjectParams{WorkspaceID: scope.WorkspaceID, ProjectID: scope.ID})
+	return err
+}
+
+func (h *Handler) CountProjectMemories(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.loadMemoryScope(w, r)
 	if !ok {
 		return
 	}
@@ -33,7 +71,7 @@ func (h *Handler) CountProjectMemories(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListProjectMemories(w http.ResponseWriter, r *http.Request) {
-	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	p, ok := h.loadMemoryScope(w, r)
 	if !ok {
 		return
 	}
@@ -63,7 +101,7 @@ func (h *Handler) ListProjectMemories(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"entries": entries, "revision": p.MemoryRevision, "jobs": jobs, "manager_id": uuidToPtr(manager.ID), "has_more": len(rows) == 100})
 }
 func (h *Handler) GetProjectMemory(w http.ResponseWriter, r *http.Request) {
-	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	p, ok := h.loadMemoryScope(w, r)
 	if !ok {
 		return
 	}
@@ -79,8 +117,8 @@ func (h *Handler) GetProjectMemory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, service.MemoryEntry(m))
 }
 
-// memoryWriter binds agent mutations to this project and the server-authenticated task.
-func (h *Handler) memoryWriter(w http.ResponseWriter, r *http.Request, p db.Project, q *db.Queries) (pgtype.UUID, bool, bool, bool) {
+// memoryWriter binds agent mutations to the memory scope and the server-authenticated task.
+func (h *Handler) memoryWriter(w http.ResponseWriter, r *http.Request, p memoryScope, q *db.Queries) (pgtype.UUID, bool, bool, bool) {
 	user, ok := parseUUIDOrBadRequest(w, r.Header.Get("X-User-ID"), "user id")
 	if !ok {
 		return user, false, false, false
@@ -110,7 +148,7 @@ func (h *Handler) memoryWriter(w http.ResponseWriter, r *http.Request, p db.Proj
 		writeError(w, 403, "invalid memory task")
 		return user, false, false, false
 	}
-	if c, valid := projectmemory.ParseRun(task.Context); valid && c.ProjectID == uuidToString(p.ID) && c.WorkspaceID == uuidToString(p.WorkspaceID) {
+	if c, valid := projectmemory.ParseRun(task.Context); valid && (!p.ID.Valid || c.ProjectID == uuidToString(p.ID)) && c.WorkspaceID == uuidToString(p.WorkspaceID) {
 		jobID, err := memoryUUID(c.JobID)
 		if err != nil {
 			writeError(w, 403, "invalid memory job")
@@ -128,7 +166,7 @@ func (h *Handler) memoryWriter(w http.ResponseWriter, r *http.Request, p db.Proj
 	}
 	if task.ChatSessionID.Valid {
 		c, err := q.GetChatSession(r.Context(), task.ChatSessionID)
-		if err == nil && c.WorkspaceID == p.WorkspaceID && c.ProjectID == p.ID {
+		if err == nil && c.WorkspaceID == p.WorkspaceID && (!p.ID.Valid || c.ProjectID == p.ID) {
 			return aid, false, true, true
 		}
 	}
@@ -142,7 +180,7 @@ func memoryUUID(value string) (pgtype.UUID, error) {
 }
 
 func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
-	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	p, ok := h.loadMemoryScope(w, r)
 	if !ok {
 		return
 	}
@@ -170,7 +208,7 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.Unmarshal(previous.Sources, &previousSources)
 	}
-	// Source task references are checked before publishing a project-wide lesson.
+	// Source task references are checked before publishing a reusable lesson.
 	for index, source := range in.Sources {
 		if slices.Contains(previousSources, source) {
 			continue
@@ -197,7 +235,7 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 			sourceProject := h.memoryTaskProject(r.Context(), t)
 			in.Sources[index].IssueID = uuidToString(t.IssueID)
 			in.Sources[index].ChatSessionID = uuidToString(t.ChatSessionID)
-			if sourceProject != p.ID {
+			if p.ID.Valid && sourceProject != p.ID {
 				writeError(w, 403, "source outside project")
 				return
 			}
@@ -233,7 +271,7 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err = q.LockMemoryProject(r.Context(), db.LockMemoryProjectParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID}); err != nil {
+	if err = lockMemoryScope(r.Context(), q, p); err != nil {
 		writeError(w, 404, "project not found")
 		return
 	}
@@ -269,7 +307,7 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, service.MemoryEntry(row))
 }
 func (h *Handler) DeleteProjectMemory(w http.ResponseWriter, r *http.Request) {
-	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	p, ok := h.loadMemoryScope(w, r)
 	if !ok {
 		return
 	}
@@ -297,7 +335,7 @@ func (h *Handler) DeleteProjectMemory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err = q.LockMemoryProject(r.Context(), db.LockMemoryProjectParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID}); err != nil {
+	if err = lockMemoryScope(r.Context(), q, p); err != nil {
 		writeError(w, 404, "project not found")
 		return
 	}
@@ -325,7 +363,7 @@ func (h *Handler) DeleteProjectMemory(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 func (h *Handler) RequestProjectMemory(w http.ResponseWriter, r *http.Request) {
-	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	p, ok := h.loadMemoryScope(w, r)
 	if !ok {
 		return
 	}
@@ -355,7 +393,7 @@ func (h *Handler) RequestProjectMemory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "failed to lock workspace")
 		return
 	}
-	if _, err = q.LockMemoryProject(r.Context(), db.LockMemoryProjectParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID}); err != nil {
+	if err = lockMemoryScope(r.Context(), q, p); err != nil {
 		writeError(w, 404, "project not found")
 		return
 	}
@@ -371,7 +409,7 @@ func (h *Handler) RequestProjectMemory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, row)
 }
 func (h *Handler) memoryJobForRequest(w http.ResponseWriter, r *http.Request) (db.ProjectMemoryJob, bool) {
-	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	p, ok := h.loadMemoryScope(w, r)
 	if !ok {
 		return db.ProjectMemoryJob{}, false
 	}
