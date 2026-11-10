@@ -5,7 +5,7 @@ import { parseWithFallback } from "./schema";
 const project = { id: "p", workspace_id: "ws", title: "Project", description: null, icon: null, status: "planned", priority: "none", lead_type: null, lead_id: null, created_at: "", updated_at: "" };
 it.each([undefined, null, 42, {}])("keeps projects available with an absent or malformed memory preview: %j", (memory_preview) => {
   const result = ProjectListResponseSchema.parse({ projects: [{ ...project, memory_preview }], total: 1 });
-  expect(result.projects[0].memory_preview).toBe("");
+  expect(result.projects[0]?.memory_preview).toBe("");
 });
 it("preserves the preview and handles future enums", () => {
   const result = ProjectListResponseSchema.parse({ projects: [{ ...project, memory_preview: "Use MCP", status: "future", priority: "future", lead_type: "future" }], total: 1 });
