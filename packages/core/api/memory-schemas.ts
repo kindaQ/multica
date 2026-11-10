@@ -1,0 +1,24 @@
+import { z } from "zod";
+
+export const ProjectMemorySchema = z.object({
+  id: z.string(), key: z.string(), title: z.string(),
+  summary: z.string().default(""), content: z.string(),
+  applicability: z.string().default(""), keywords: z.string().default(""),
+  state: z.enum(["active", "candidate", "deleted"]).catch("candidate"),
+  revision: z.number().int().positive(), curated: z.boolean().default(false),
+  sources: z.array(z.object({ task_id: z.string().optional(), message_id: z.string().optional(), issue_id: z.string().optional(), chat_session_id: z.string().optional(), note: z.string().optional() })).default([]),
+  updated_at: z.string().default(""),
+});
+export type ProjectMemory = z.infer<typeof ProjectMemorySchema>;
+export type ProjectMemoryWrite = Omit<ProjectMemory, "id" | "revision" | "curated" | "updated_at"> & { expected_revision: number };
+export const MemoryJobSchema = z.object({
+  id: z.string(), state: z.enum(["pending", "running", "submitted", "completed", "failed"]).catch("pending"),
+  error: z.string().default(""), created_at: z.string().default(""), task_id: z.string().nullable().default(null),
+});
+export type MemoryJob = z.infer<typeof MemoryJobSchema>;
+export const ProjectMemoriesSchema = z.object({
+  entries: z.array(ProjectMemorySchema).default([]), revision: z.number().default(0),
+  jobs: z.array(MemoryJobSchema).nullish().transform((v) => v ?? []),
+  manager_id: z.string().nullable().default(null), has_more: z.boolean().default(false),
+});
+export const EMPTY_PROJECT_MEMORIES: z.infer<typeof ProjectMemoriesSchema> = { entries: [], revision: 0, jobs: [], manager_id: null, has_more: false };

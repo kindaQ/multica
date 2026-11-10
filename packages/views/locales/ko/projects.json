@@ -180,5 +180,49 @@
     "direction_desc": "내림차순",
     "section_columns": "열",
     "view": "보기"
+  },
+  "memory": {
+    "title": "프로젝트 기억",
+    "manager": "기억 관리자",
+    "manager_pending": "워크스페이스 Brain 설정 대기 중",
+    "search": "기억 검색",
+    "loading": "불러오는 중…",
+    "load_failed": "기억을 불러올 수 없습니다.",
+    "retry": "다시 시도",
+    "empty": "기억을 찾을 수 없습니다",
+    "previous": "이전",
+    "next": "다음",
+    "request_label": "어떤 내용을 기억하거나 수정할까요?",
+    "request": "기억 정리 요청",
+    "queued": "요청이 대기열에 추가되었습니다",
+    "latest_job": "최근 정리",
+    "edit": "기억 편집",
+    "active": "활성",
+    "candidate": "확인 대기",
+    "curated": "멤버가 편집함",
+    "include": "이후 작업에서 사용",
+    "sources": "출처",
+    "edit_hint": "자동 정리는 멤버의 편집 내용을 보존합니다.",
+    "delete_hint": "이후 작업에서는 이 기억을 불러오지 않습니다. 기존 세션에는 이미 불러온 내용이 남아 있을 수 있습니다.",
+    "confirm_delete": "삭제 확인",
+    "delete": "삭제",
+    "cancel": "취소",
+    "save": "저장",
+    "fields": {
+      "title": "제목",
+      "summary": "요약",
+      "content": "내용",
+      "applicability": "적용 조건",
+      "keywords": "키워드"
+    },
+    "jobs": {
+      "pending": "대기 중",
+      "running": "정리 중",
+      "submitted": "제출됨",
+      "completed": "완료",
+      "failed": "실패"
+    },
+    "inherited": "실행 설정은 Brain에서 상속됩니다",
+    "version": "v{{revision}}"
   }
 }

@@ -1,0 +1,197 @@
+package service
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/dbid"
+	"github.com/multica-ai/multica/server/pkg/projectmemory"
+)
+
+//go:embed builtin_skills/multica-memory/SKILL.md
+var MemoryInstructions string
+
+// EnsureMemoryManager holds a workspace lock, preserving identity across renames.
+func (s *TaskService) EnsureMemoryManager(ctx context.Context, ws pgtype.UUID) (db.Agent, error) {
+	var manager db.Agent
+	err := s.runInTx(ctx, func(q *db.Queries) error {
+		if _, err := q.MemoryWorkspaceLock(ctx, ws); err != nil {
+			return err
+		}
+		existing, err := q.GetMemoryManager(ctx, ws)
+		var brain db.Agent
+		if err == nil {
+			if existing.ArchivedAt.Valid {
+				manager = existing
+				return nil
+			}
+			busy, e := q.MemoryManagerBusy(ctx, existing.ID)
+			if e != nil {
+				return e
+			}
+			if busy {
+				manager = existing
+				return nil
+			}
+			brain, err = q.GetAgent(ctx, existing.MemorySourceAgentID)
+		} else if errors.Is(err, pgx.ErrNoRows) {
+			candidates, e := q.FindMemoryBrain(ctx, ws)
+			if e != nil {
+				return e
+			}
+			if len(candidates) != 1 {
+				return nil
+			}
+			brain = candidates[0]
+			err = nil
+		}
+		if err != nil {
+			return err
+		}
+		if brain.WorkspaceID != ws || brain.ArchivedAt.Valid {
+			return nil
+		}
+		manager, err = q.ProvisionMemoryManager(ctx, db.ProvisionMemoryManagerParams{SourceAgentID: brain.ID, Instructions: ""})
+		return err
+	})
+	return manager, err
+}
+
+// TickProjectMemory uses durable jobs; missed scheduler ticks cannot lose requests.
+func (s *TaskService) TickProjectMemory(ctx context.Context) error {
+	if err := s.Queries.ReconcileMemoryJobs(ctx); err != nil {
+		return err
+	}
+	workspaces, err := s.Queries.ListMemoryWorkspaces(ctx)
+	if err != nil {
+		return err
+	}
+	managers := map[pgtype.UUID]db.Agent{}
+	for _, ws := range workspaces {
+		a, e := s.EnsureMemoryManager(ctx, ws)
+		if e != nil {
+			slog.Warn("memory manager provisioning failed", "error", e)
+			continue
+		}
+		if a.ID.Valid && !a.ArchivedAt.Valid && a.RuntimeID.Valid {
+			managers[ws] = a
+		}
+	}
+	jobs, err := s.Queries.ListPendingMemoryJobs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		manager, ok := managers[job.WorkspaceID]
+		if !ok {
+			continue
+		}
+		var queued db.AgentTaskQueue
+		err = s.runInTx(ctx, func(q *db.Queries) error {
+			if _, e := q.MemoryWorkspaceLock(ctx, job.WorkspaceID); e != nil {
+				return e
+			}
+			locked, e := q.LockMemoryJob(ctx, job.ID)
+			if e != nil {
+				return e
+			}
+			if locked.State != "pending" {
+				return nil
+			}
+			active, e := q.MemoryManagerBusy(ctx, manager.ID)
+			if e != nil {
+				return e
+			}
+			if active {
+				return nil
+			}
+
+			if _, e := q.LockMemoryProject(ctx, db.LockMemoryProjectParams{WorkspaceID: job.WorkspaceID, ProjectID: job.ProjectID}); e != nil {
+				return e
+			}
+			c, _ := json.Marshal(projectmemory.RunContext{Type: projectmemory.Purpose, WorkspaceID: util.UUIDToString(job.WorkspaceID), ProjectID: util.UUIDToString(job.ProjectID), JobID: util.UUIDToString(job.ID)})
+			priority := int32(-10)
+			if job.Request != "" {
+				priority = 0
+			}
+			queued, e = q.CreateMemoryTask(ctx, db.CreateMemoryTaskParams{ID: dbid.NewV7(), AgentID: manager.ID, RuntimeID: manager.RuntimeID, Priority: priority, Context: c, UserID: job.RequestedBy})
+			if e != nil {
+				return e
+			}
+			return q.AssignMemoryJob(ctx, db.AssignMemoryJobParams{ID: job.ID, TaskID: queued.ID})
+		})
+		if err != nil {
+			slog.Warn("memory job dispatch failed", "job_id", util.UUIDToString(job.ID), "error", err)
+			continue
+		}
+		if queued.ID.Valid {
+			s.NotifyTaskEnqueued(ctx, queued)
+		}
+	}
+	return nil
+}
+
+func MemoryEntry(row db.ProjectMemory) projectmemory.Entry {
+	var sources []projectmemory.Source
+	_ = json.Unmarshal(row.Sources, &sources)
+	if sources == nil {
+		sources = []projectmemory.Source{}
+	}
+	return projectmemory.Entry{ID: util.UUIDToString(row.ID), Key: row.Key, Title: row.Title, Summary: row.Summary, Content: row.Content, Applicability: row.Applicability, Keywords: row.Keywords, State: row.State, Revision: row.Revision, Curated: row.Curated, Sources: sources, UpdatedAt: row.UpdatedAt.Time.Format(time.RFC3339)}
+}
+
+// ProjectMemorySnapshot includes a short topic index and task-relevant bodies.
+func (s *TaskService) ProjectMemorySnapshot(ctx context.Context, ws, pid pgtype.UUID, query string) (projectmemory.Snapshot, error) {
+	var p db.Project
+	var rows []db.ProjectMemory
+	err := s.runInTx(ctx, func(q *db.Queries) error {
+		var err error
+		p, err = q.LockMemoryProject(ctx, db.LockMemoryProjectParams{WorkspaceID: ws, ProjectID: pid})
+		if err != nil {
+			return err
+		}
+		rows, err = q.ListProjectMemories(ctx, db.ListProjectMemoriesParams{WorkspaceID: ws, ProjectID: pid, PageLimit: 200})
+		return err
+	})
+	if err != nil {
+		return projectmemory.Snapshot{}, err
+	}
+	snap := projectmemory.Snapshot{ProjectID: util.UUIDToString(pid), Revision: p.MemoryRevision, Entries: []projectmemory.Entry{}}
+	var summary strings.Builder
+	remaining := 10000
+	terms := strings.Fields(strings.ToLower(query))
+	for _, row := range rows {
+		if row.State != "active" {
+			continue
+		}
+		line := fmt.Sprintf("%s [%s v%d]: %s\n", row.Title, util.UUIDToString(row.ID), row.Revision, row.Summary)
+		if summary.Len()+len(line) <= 4000 {
+			summary.WriteString(line)
+		}
+		relevant := row.Curated
+		hay := strings.ToLower(row.Title + " " + row.Keywords + " " + row.Applicability)
+		for _, term := range terms {
+			if len([]rune(term)) >= 2 && strings.Contains(hay, term) {
+				relevant = true
+			}
+		}
+		e := MemoryEntry(row)
+		data, _ := json.Marshal(e)
+		if relevant && len(data) <= remaining && len(snap.Entries) < 8 {
+			snap.Entries = append(snap.Entries, e)
+			remaining -= len(data)
+		}
+	}
+	snap.Summary = summary.String()
+	return snap, nil
+}

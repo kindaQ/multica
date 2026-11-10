@@ -211,11 +211,12 @@ func daemonCommonCapabilities() []string {
 		protocol.DaemonCapabilityLocalWorktreeV1,
 		protocol.DaemonCapabilitySourceContextQuickCreateV1,
 		protocol.DaemonCapabilityRPCV1,
-protocol.DaemonCapabilityCodexSteerV1,
+		protocol.DaemonCapabilityCodexSteerV1,
 		protocol.DaemonCapabilityIssueSteerV1,
 		protocol.DaemonCapabilityPlatformSkillV1,
 		protocol.DaemonCapabilityCheckoutKeepsWorkV1,
 		protocol.DaemonCapabilityJoinedWakeupsV1,
+		protocol.DaemonCapabilityProjectMemoryV1,
 	}
 }
 

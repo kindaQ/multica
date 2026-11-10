@@ -892,3 +892,12 @@ func splitFrontmatter(content string) (map[string]string, string, bool) {
 	}
 	return fm, body, true
 }
+
+func TestMemorySkillIsScopedToManager(t *testing.T) {
+	if named(loadBuiltinSkills(""), "multica-memory") || named(loadBuiltinSkills(MikaSystemKey), "multica-memory") {
+		t.Fatal("memory extraction skill reached ordinary agents")
+	}
+	if !named(loadBuiltinSkills("project_memory_manager"), "multica-memory") {
+		t.Fatal("manager missing extraction skill")
+	}
+}

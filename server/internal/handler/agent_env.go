@@ -193,6 +193,10 @@ func (h *Handler) UpdateAgentEnv(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if agent.SystemKey.String == "project_memory_manager" {
+		writeError(w, 409, "Memory Manager inherits environment settings from Brain; update its source agent.")
+		return
+	}
 	var req UpdateAgentEnvRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")

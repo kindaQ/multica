@@ -34,6 +34,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/agent"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
+	"github.com/multica-ai/multica/server/pkg/projectmemory"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/redact"
 	"github.com/multica-ai/multica/server/pkg/skillbundle"
@@ -2607,6 +2608,9 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	//
 	// Composing here covers every task kind, because this is the single
 	// place a claimed task's agent payload is assembled.
+	if agent.SystemKey.String == projectmemory.ManagerKey {
+		resp.Agent.Instructions = service.MemoryInstructions + "\n\n" + agent.Instructions
+	}
 	if agent.SystemKey.String == service.MikaSystemKey {
 		resp.Agent.Instructions = service.ComposeMikaInstructions(agent.Name, agent.Instructions)
 	}
@@ -3432,6 +3436,42 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		projectCtx.applyTo(&resp)
 	}
 
+	if mc, ok := projectmemory.ParseRun(task.Context); ok {
+		if !requestHasClientCapability(r, protocol.DaemonCapabilityProjectMemoryV1) {
+			return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(r.Context(), task, "Update the daemon to run project memory reviews.", taskfailure.ReasonInvalidTaskIdentity, "memory_daemon_upgrade_required", http.StatusConflict, "daemon upgrade required")
+		}
+
+		ws, e1 := util.ParseUUID(mc.WorkspaceID)
+		pid, e2 := util.ParseUUID(mc.ProjectID)
+		jid, e3 := util.ParseUUID(mc.JobID)
+		if e1 != nil || e2 != nil || e3 != nil {
+			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, fmt.Errorf("invalid memory context"), "memory job", mc.JobID)
+		}
+		job, err := h.Queries.GetMemoryJob(r.Context(), db.GetMemoryJobParams{WorkspaceID: ws, ID: jid})
+		if err != nil || job.TaskID != task.ID || job.ProjectID != pid || job.State != "running" || resp.Agent == nil || agent.SystemKey.String != projectmemory.ManagerKey {
+			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, fmt.Errorf("memory job unavailable"), "memory job", mc.JobID)
+		}
+		resp.WorkspaceID = mc.WorkspaceID
+		if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, false); failure != nil {
+			return resp, nil, nil, 0, 0, failure
+		}
+		p, err := h.Queries.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{ID: pid, WorkspaceID: ws})
+		if err != nil {
+			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, err, "project", mc.ProjectID)
+		}
+		resp.ProjectID = mc.ProjectID
+		resp.ProjectTitle = p.Title
+		resp.MemoryJobID = mc.JobID
+		resp.ThreadName = "Project memory: " + p.Title
+		resp.Agent.Instructions = service.MemoryInstructions
+		resp.Agent.Skills = nil
+		resp.Agent.SkillRefs = nil
+		resp.Agent.McpConfig = nil
+		resp.RemoteMCPConnections = nil
+		resp.PluginHookTools = nil
+		resp.Repos = nil
+	}
+
 	// Quick-create task: no issue / chat / autopilot link — workspace and
 	// prompt come from the task's context JSONB. Resolve workspace from
 	// there so the isolation check below has something to compare.
@@ -3753,6 +3793,17 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		resp.InitiatorEmail = originator.Email
 	}
 
+	if resp.MemoryJobID != "" {
+		resp.WorkspaceContext = ""
+		resp.ConnectedApps = nil
+	} else if resp.ProjectID != "" {
+		snap, err := h.TaskService.ProjectMemorySnapshot(r.Context(), parseUUID(resp.WorkspaceID), parseUUID(resp.ProjectID), resp.ThreadName+" "+resp.QuickCreatePrompt)
+		if err != nil {
+			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, err, "project memory", resp.ProjectID)
+		}
+		snap.TaskID = uuidToString(task.ID)
+		resp.ProjectMemory = &snap
+	}
 	return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, nil
 }
 

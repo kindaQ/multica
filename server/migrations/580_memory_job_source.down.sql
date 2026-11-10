@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS memory_job_source_idx;

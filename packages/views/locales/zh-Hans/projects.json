@@ -180,5 +180,49 @@
     "direction_desc": "降序",
     "section_columns": "列",
     "view": "视图"
+  },
+  "memory": {
+    "title": "项目记忆",
+    "manager": "记忆管理员",
+    "manager_pending": "等待工作区的 Brain 配置",
+    "search": "搜索记忆",
+    "loading": "正在加载…",
+    "load_failed": "无法加载记忆。",
+    "retry": "重新加载",
+    "empty": "没有找到记忆",
+    "previous": "上一页",
+    "next": "下一页",
+    "request_label": "需要记忆管理员保存或修改哪些内容？",
+    "request": "请求整理记忆",
+    "queued": "请求已经进入队列",
+    "latest_job": "最近整理",
+    "edit": "编辑记忆",
+    "active": "启用",
+    "candidate": "待确认",
+    "curated": "成员已编辑",
+    "include": "在后续任务中使用",
+    "sources": "来源",
+    "edit_hint": "自动整理会保留成员的编辑。",
+    "delete_hint": "后续任务将停止加载这条记忆。已经运行的会话可能保留此前加载的内容。",
+    "confirm_delete": "确认删除",
+    "delete": "删除",
+    "cancel": "取消",
+    "save": "保存",
+    "fields": {
+      "title": "标题",
+      "summary": "摘要",
+      "content": "内容",
+      "applicability": "适用条件",
+      "keywords": "关键词"
+    },
+    "jobs": {
+      "pending": "等待整理",
+      "running": "正在整理",
+      "submitted": "已提交",
+      "completed": "已完成",
+      "failed": "整理失败"
+    },
+    "inherited": "运行配置继承自 Brain",
+    "version": "v{{revision}}"
   }
 }

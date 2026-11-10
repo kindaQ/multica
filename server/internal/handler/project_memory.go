@@ -1,0 +1,501 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/service"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/projectmemory"
+	"github.com/multica-ai/multica/server/pkg/redact"
+)
+
+func (h *Handler) ListProjectMemories(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	rows, err := h.Queries.ListProjectMemories(r.Context(), db.ListProjectMemoriesParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID, IncludeDeleted: r.URL.Query().Get("include_deleted") == "true", Search: r.URL.Query().Get("search"), PageLimit: 100, PageOffset: int32(offset)})
+	if err != nil {
+		writeError(w, 500, "failed to load memories")
+		return
+	}
+	entries := make([]projectmemory.Entry, 0, len(rows))
+	for _, row := range rows {
+		entries = append(entries, service.MemoryEntry(row))
+	}
+	jobs, err := h.Queries.ListProjectMemoryJobs(r.Context(), db.ListProjectMemoryJobsParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID})
+	if err != nil {
+		writeError(w, 500, "failed to load memory jobs")
+		return
+	}
+	manager, err := h.Queries.GetMemoryManager(r.Context(), p.WorkspaceID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 500, "failed to load manager")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"entries": entries, "revision": p.MemoryRevision, "jobs": jobs, "manager_id": uuidToPtr(manager.ID), "has_more": len(rows) == 100})
+}
+func (h *Handler) GetProjectMemory(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "memoryId"), "memory id")
+	if !ok {
+		return
+	}
+	m, err := h.Queries.GetProjectMemory(r.Context(), db.GetProjectMemoryParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID, ID: id})
+	if err != nil || m.State == "deleted" {
+		writeError(w, 404, "memory not found")
+		return
+	}
+	writeJSON(w, 200, service.MemoryEntry(m))
+}
+
+// memoryWriter binds agent mutations to this project and the server-authenticated task.
+func (h *Handler) memoryWriter(w http.ResponseWriter, r *http.Request, p db.Project) (pgtype.UUID, bool, bool, bool) {
+	user, ok := parseUUIDOrBadRequest(w, r.Header.Get("X-User-ID"), "user id")
+	if !ok {
+		return user, false, false, false
+	}
+	if r.Header.Get("X-Actor-Source") != "task_token" {
+		if isMachineCredentialActor(r) {
+			writeError(w, 403, "member or memory task required")
+			return user, false, false, false
+		}
+		return user, true, true, true
+	}
+	aid, ok := parseUUIDOrBadRequest(w, r.Header.Get("X-Agent-ID"), "agent id")
+	if !ok {
+		return user, false, false, false
+	}
+	tid, ok := parseUUIDOrBadRequest(w, r.Header.Get("X-Task-ID"), "task id")
+	if !ok {
+		return user, false, false, false
+	}
+	a, err := h.Queries.GetAgent(r.Context(), aid)
+	if err != nil || a.WorkspaceID != p.WorkspaceID || a.SystemKey.String != projectmemory.ManagerKey {
+		writeError(w, 403, "memory manager required")
+		return user, false, false, false
+	}
+	task, err := h.Queries.GetAgentTask(r.Context(), tid)
+	if err != nil || task.AgentID != aid {
+		writeError(w, 403, "invalid memory task")
+		return user, false, false, false
+	}
+	if c, valid := projectmemory.ParseRun(task.Context); valid && c.ProjectID == uuidToString(p.ID) && c.WorkspaceID == uuidToString(p.WorkspaceID) {
+		jobID, err := memoryUUID(c.JobID)
+		if err != nil {
+			writeError(w, 403, "invalid memory job")
+			return user, false, false, false
+		}
+		job, err := h.Queries.GetMemoryJob(r.Context(), db.GetMemoryJobParams{WorkspaceID: p.WorkspaceID, ID: jobID})
+		if err == nil && job.TaskID == tid && job.State == "running" {
+			return aid, false, job.Request != "", true
+		}
+	}
+	if task.ChatSessionID.Valid {
+		c, err := h.Queries.GetChatSession(r.Context(), task.ChatSessionID)
+		if err == nil && c.WorkspaceID == p.WorkspaceID && c.ProjectID == p.ID {
+			return aid, false, true, true
+		}
+	}
+	writeError(w, 403, "task does not manage this project")
+	return user, false, false, false
+}
+func memoryUUID(value string) (pgtype.UUID, error) {
+	var id pgtype.UUID
+	err := id.Scan(value)
+	return id, err
+}
+
+func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	actor, human, allowCurated, ok := h.memoryWriter(w, r, p)
+	if !ok {
+		return
+	}
+	var in projectmemory.Write
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 40000)).Decode(&in); err != nil || in.Validate() != nil {
+		writeError(w, 400, "invalid memory fields")
+		return
+	}
+	in.Title = redact.Text(in.Title)
+	in.Applicability = redact.Text(in.Applicability)
+	in.Keywords = redact.Text(in.Keywords)
+	in.Content = redact.Text(in.Content)
+	in.Summary = redact.Text(in.Summary)
+	// Source task references are checked before publishing a project-wide lesson.
+	for index, source := range in.Sources {
+		in.Sources[index].Note = redact.Text(source.Note)
+		in.Sources[index].IssueID = ""
+		in.Sources[index].ChatSessionID = ""
+		if source.MessageID != "" && source.TaskID == "" {
+			writeError(w, 400, "message source requires a task")
+			return
+		}
+		if source.TaskID != "" {
+			id, e := memoryUUID(source.TaskID)
+			if e != nil {
+				writeError(w, 400, "invalid source task")
+				return
+			}
+
+			t, e := h.Queries.GetAgentTask(r.Context(), id)
+			if e != nil || h.TaskService.ResolveTaskWorkspaceID(r.Context(), t) != uuidToString(p.WorkspaceID) {
+				writeError(w, 403, "source outside workspace")
+				return
+			}
+			sourceProject := h.memoryTaskProject(r.Context(), t)
+			in.Sources[index].IssueID = uuidToString(t.IssueID)
+			in.Sources[index].ChatSessionID = uuidToString(t.ChatSessionID)
+			if sourceProject != p.ID {
+				writeError(w, 403, "source outside project")
+				return
+			}
+			if source.MessageID != "" {
+				mid, valid := parseUUIDOrBadRequest(w, source.MessageID, "source message id")
+				if !valid {
+					return
+				}
+				exists, err := h.Queries.MemorySourceMessageExists(r.Context(), db.MemorySourceMessageExistsParams{TaskID: id, MessageID: mid})
+				if err != nil || !exists {
+					writeError(w, 400, "source message does not belong to task")
+					return
+				}
+			}
+		}
+	}
+	sources, _ := json.Marshal(in.Sources)
+	if in.Sources == nil {
+		sources = []byte("[]")
+	}
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, 500, "failed to begin memory update")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	q := h.Queries.WithTx(tx)
+	if _, err = q.LockMemoryProject(r.Context(), db.LockMemoryProjectParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID}); err != nil {
+		writeError(w, 404, "project not found")
+		return
+	}
+	var row db.ProjectMemory
+	if raw := chi.URLParam(r, "memoryId"); raw != "" {
+		id, valid := parseUUIDOrBadRequest(w, raw, "memory id")
+		if !valid {
+			return
+		}
+		row, err = q.ReviseProjectMemory(r.Context(), db.ReviseProjectMemoryParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID, ID: id, Title: in.Title, Summary: in.Summary, Content: in.Content, Applicability: in.Applicability, Keywords: in.Keywords, State: in.State, Sources: sources, Curated: human, UpdatedBy: actor, ExpectedRevision: in.ExpectedRevision, AllowCurated: allowCurated})
+	} else {
+		row, err = q.SaveProjectMemory(r.Context(), db.SaveProjectMemoryParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID, Key: in.Key, Title: in.Title, Summary: in.Summary, Content: in.Content, Applicability: in.Applicability, Keywords: in.Keywords, State: in.State, Sources: sources, Curated: human, UpdatedBy: actor, ExpectedRevision: in.ExpectedRevision})
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 409, "memory changed, deleted, or protected by a human edit; reload before retrying")
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "failed to save memory")
+		return
+	}
+	snapshot, _ := json.Marshal(service.MemoryEntry(row))
+	if err = q.RecordProjectMemoryRevision(r.Context(), db.RecordProjectMemoryRevisionParams{MemoryID: row.ID, Revision: row.Revision, Snapshot: snapshot}); err == nil {
+		err = q.BumpProjectMemoryRevision(r.Context(), db.BumpProjectMemoryRevisionParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID})
+	}
+	if err == nil {
+		err = tx.Commit(r.Context())
+	}
+	if err != nil {
+		writeError(w, 500, "failed to commit memory")
+		return
+	}
+	writeJSON(w, 200, service.MemoryEntry(row))
+}
+func (h *Handler) DeleteProjectMemory(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	actor, _, allow, ok := h.memoryWriter(w, r, p)
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "memoryId"), "memory id")
+	if !ok {
+		return
+	}
+	revision, err := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64)
+	if err != nil || revision < 1 {
+		writeError(w, 400, "revision required")
+		return
+	}
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, 500, "failed to begin deletion")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	q := h.Queries.WithTx(tx)
+	if _, err = q.LockMemoryProject(r.Context(), db.LockMemoryProjectParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID}); err != nil {
+		writeError(w, 404, "project not found")
+		return
+	}
+	row, err := q.DeleteProjectMemory(r.Context(), db.DeleteProjectMemoryParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID, ID: id, ExpectedRevision: revision, UpdatedBy: actor, AllowCurated: allow})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 409, "memory changed or protected; reload before retrying")
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "failed to delete memory")
+		return
+	}
+	snapshot, _ := json.Marshal(service.MemoryEntry(row))
+	err = q.RecordProjectMemoryRevision(r.Context(), db.RecordProjectMemoryRevisionParams{MemoryID: row.ID, Revision: row.Revision, Snapshot: snapshot})
+	if err == nil {
+		err = q.BumpProjectMemoryRevision(r.Context(), db.BumpProjectMemoryRevisionParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID})
+	}
+	if err == nil {
+		err = tx.Commit(r.Context())
+	}
+	if err != nil {
+		writeError(w, 500, "failed to commit deletion")
+		return
+	}
+	w.WriteHeader(204)
+}
+func (h *Handler) RequestProjectMemory(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	if isMachineCredentialActor(r) {
+		writeError(w, 403, "manual memory requests require a member")
+		return
+	}
+	user, ok := parseUUIDOrBadRequest(w, r.Header.Get("X-User-ID"), "user id")
+	if !ok {
+		return
+	}
+	var body struct {
+		Request string `json:"request"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 10000)).Decode(&body) != nil || strings.TrimSpace(body.Request) == "" {
+		writeError(w, 400, "request required")
+		return
+	}
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, 500, "failed to begin request")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	q := h.Queries.WithTx(tx)
+	if _, err = q.LockMemoryProject(r.Context(), db.LockMemoryProjectParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID}); err != nil {
+		writeError(w, 404, "project not found")
+		return
+	}
+	row, err := q.CreateManualMemoryJob(r.Context(), db.CreateManualMemoryJobParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID, RequestedBy: user, Request: body.Request})
+	if err != nil {
+		writeError(w, 500, "failed to request memory update")
+		return
+	}
+	if err = tx.Commit(r.Context()); err != nil {
+		writeError(w, 500, "failed to commit request")
+		return
+	}
+	writeJSON(w, 202, row)
+}
+func (h *Handler) memoryJobForRequest(w http.ResponseWriter, r *http.Request) (db.ProjectMemoryJob, bool) {
+	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
+	if !ok {
+		return db.ProjectMemoryJob{}, false
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "jobId"), "job id")
+	if !ok {
+		return db.ProjectMemoryJob{}, false
+	}
+	j, err := h.Queries.GetMemoryJob(r.Context(), db.GetMemoryJobParams{WorkspaceID: p.WorkspaceID, ID: id})
+	if err != nil || j.ProjectID != p.ID {
+		writeError(w, 404, "memory job not found")
+		return j, false
+	}
+	if r.Header.Get("X-Actor-Source") == "task_token" && uuidToString(j.TaskID) != r.Header.Get("X-Task-ID") {
+		writeError(w, 403, "memory job belongs to another task")
+		return j, false
+	}
+	return j, true
+}
+func (h *Handler) ProjectMemorySources(w http.ResponseWriter, r *http.Request) {
+	j, ok := h.memoryJobForRequest(w, r)
+	if !ok {
+		return
+	}
+	response := map[string]any{"request": j.Request, "cutoff": j.CreatedAt.Time.Format(time.RFC3339), "source_task_id": uuidToPtr(j.SourceTaskID), "messages": []any{}, "related_tasks": []any{}, "interaction": nil, "next_after": nil}
+	if j.SourceTaskID.Valid {
+		source, err := h.Queries.GetAgentTask(r.Context(), j.SourceTaskID)
+		if err != nil || h.memoryTaskProject(r.Context(), source) != j.ProjectID {
+			writeError(w, 409, "source task is no longer in this project")
+			return
+		}
+		related, err := h.Queries.ListMemoryRelatedTasks(r.Context(), j.SourceTaskID)
+		if err != nil {
+			writeError(w, 500, "failed to read source tasks")
+			return
+		}
+		response["related_tasks"] = related
+		taskID := j.SourceTaskID
+		if raw := r.URL.Query().Get("task_id"); raw != "" {
+			parsed, valid := parseUUIDOrBadRequest(w, raw, "source task id")
+			if !valid {
+				return
+			}
+			found := false
+			for _, t := range related {
+				if t.ID == parsed {
+					found = true
+				}
+			}
+			if !found {
+				writeError(w, 403, "source task not in this interaction")
+				return
+			}
+			taskID = parsed
+		}
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		if after < 0 {
+			after = 0
+		}
+		messages, err := h.Queries.ListMemorySourceMessages(r.Context(), db.ListMemorySourceMessagesParams{TaskID: taskID, AfterSeq: int32(after)})
+		if err != nil {
+			writeError(w, 500, "failed to read source messages")
+			return
+		}
+		for i := range messages {
+			messages[i].Content.String = redact.Text(messages[i].Content.String)
+			if len(messages[i].Input) > 0 {
+				messages[i].Input = redactMemoryJSON(messages[i].Input)
+			}
+			messages[i].Output.String = redact.Text(messages[i].Output.String)
+			if len(messages[i].Output.String) > 16000 {
+				messages[i].Output.String = string([]rune(messages[i].Output.String)[:min(4000, len([]rune(messages[i].Output.String)))])
+				messages[i].OutputTruncated = pgtype.Bool{Bool: true, Valid: true}
+			}
+		}
+		type sourceMessage struct {
+			db.TaskMessage
+			Input json.RawMessage `json:"input"`
+		}
+		readable := make([]sourceMessage, 0, len(messages))
+		for _, m := range messages {
+			readable = append(readable, sourceMessage{TaskMessage: m, Input: json.RawMessage(m.Input)})
+		}
+		response["messages"] = readable
+		if len(messages) == 50 {
+			response["next_after"] = messages[len(messages)-1].Seq
+		}
+		interaction, err := h.Queries.GetMemoryInteraction(r.Context(), db.GetMemoryInteractionParams{TaskID: j.SourceTaskID, Cutoff: j.CreatedAt})
+		if err != nil {
+			writeError(w, 500, "failed to read interaction")
+			return
+		}
+		response["interaction"] = json.RawMessage(redactMemoryJSON(interaction))
+	}
+	writeJSON(w, 200, response)
+}
+func (h *Handler) FinishProjectMemory(w http.ResponseWriter, r *http.Request) {
+	j, ok := h.memoryJobForRequest(w, r)
+	if !ok {
+		return
+	}
+	if r.Header.Get("X-Actor-Source") != "task_token" || uuidToString(j.TaskID) != r.Header.Get("X-Task-ID") {
+		writeError(w, 403, "running memory task required")
+		return
+	}
+	row, err := h.Queries.SubmitMemoryJob(r.Context(), j.TaskID)
+	if err != nil {
+		writeError(w, 409, "memory job already submitted or not running")
+		return
+	}
+	writeJSON(w, 200, row)
+}
+
+func redactMemoryJSON(data []byte) []byte {
+	var value any
+	if json.Unmarshal(data, &value) != nil {
+		return []byte("null")
+	}
+	var scrub func(any) any
+	scrub = func(v any) any {
+		switch node := v.(type) {
+		case map[string]any:
+			for key, child := range node {
+				lower := strings.ToLower(key)
+				sensitive := false
+				for _, word := range []string{"password", "passwd", "secret", "authorization", "cookie", "api_key", "apikey", "access_token", "refresh_token", "private_key"} {
+					if strings.Contains(lower, word) {
+						sensitive = true
+						break
+					}
+				}
+				if sensitive {
+					node[key] = "[REDACTED]"
+				} else {
+					node[key] = scrub(child)
+				}
+			}
+		case []any:
+			for i, child := range node {
+				node[i] = scrub(child)
+			}
+		}
+		return v
+	}
+	redacted := redact.InputMap(map[string]any{"value": scrub(value)})
+	out, err := json.Marshal(redacted["value"])
+	if err != nil {
+		return []byte("null")
+	}
+	return out
+}
+
+func (h *Handler) memoryTaskProject(ctx context.Context, t db.AgentTaskQueue) pgtype.UUID {
+	if t.IssueID.Valid {
+		i, err := h.Queries.GetIssue(ctx, t.IssueID)
+		if err == nil {
+			return i.ProjectID
+		}
+	}
+	if t.ChatSessionID.Valid {
+		c, err := h.Queries.GetChatSession(ctx, t.ChatSessionID)
+		if err == nil {
+			return c.ProjectID
+		}
+	}
+	if t.AutopilotRunID.Valid {
+		run, err := h.Queries.GetAutopilotRun(ctx, t.AutopilotRunID)
+		if err == nil {
+			ap, err := h.Queries.GetAutopilot(ctx, run.AutopilotID)
+			if err == nil {
+				return ap.ProjectID
+			}
+		}
+	}
+	return pgtype.UUID{}
+}

@@ -72,6 +72,7 @@ interface AgentDetailPageProps {
 
 export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   const { t } = useT("agents");
+  const { t: memoryT } = useT("projects");
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
   const navigation = useNavigation();
@@ -357,6 +358,9 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
         }
       />
 
+      {agent.memory_source_agent_id && <div className={cn(PAGE_RAIL, PAGE_GUTTER, "pt-3 text-body-sm text-muted-foreground")}>
+        <AppLink className="underline" href={paths.agentDetail(agent.memory_source_agent_id)}>{memoryT(($) => $.memory.inherited)}</AppLink>
+      </div>}
       {!canEdit.allowed && (
         <div className={cn(PAGE_RAIL, PAGE_GUTTER, "pt-3")}>
           <CapabilityBanner
@@ -418,7 +422,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
           members={members}
           onUpdate={handleUpdate}
           currentUserId={currentUser?.id ?? null}
-          canEdit={canEdit.allowed}
+          canEdit={canEdit.allowed && agent.system_key !== "project_memory_manager"}
           navIntent={tabNavIntent}
           onNavIntentHandled={() => setTabNavIntent(null)}
         />

@@ -42,6 +42,7 @@ const PlatformSkillName = "multica-platform"
 // spent that budget on nine agents out of ten that can never use it.
 var builtinSkillSystemKey = map[string]string{
 	"multica-onboarding": MikaSystemKey,
+	"multica-memory":     "project_memory_manager",
 }
 
 // BuiltinSkills returns the platform's built-in skills for an agent with the

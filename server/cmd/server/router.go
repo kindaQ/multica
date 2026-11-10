@@ -1591,7 +1591,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 		r.Get("/tasks/{taskId}/status", h.GetTaskStatus)
 		r.Post("/tasks/{taskId}/start", h.StartTask)
-r.Post("/tasks/{taskId}/steer-complete", h.CompleteTaskSteer)
+		r.Post("/tasks/{taskId}/steer-complete", h.CompleteTaskSteer)
 		r.Post("/tasks/{taskId}/live-inputs/{inputId}/claim", h.ClaimIssueSteer)
 		r.Post("/tasks/{taskId}/live-inputs/{inputId}/result", h.FinishIssueSteer)
 		r.Post("/tasks/{taskId}/supplements/claim", h.ClaimTaskSupplement)
@@ -1635,6 +1635,7 @@ r.Post("/tasks/{taskId}/steer-complete", h.CompleteTaskSteer)
 	// /v1 prevents the Public API from accepting session cookies.
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(queries, patCache, cloudPATVerifier, cfSigner))
+		r.Use(middleware.MemoryTaskAccess(queries))
 		r.Route(pluginBridgePrefix, func(r chi.Router) {
 			registerPluginActionRoutes(r, h)
 			// ui / manual only. `event` is dispatched by the host off the event
@@ -1645,6 +1646,7 @@ r.Post("/tasks/{taskId}/steer-complete", h.CompleteTaskSteer)
 
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(queries, patCache, cloudPATVerifier, cfSigner))
+		r.Use(middleware.MemoryTaskAccess(queries))
 		r.Use(middleware.RefreshCloudFrontCookies(cfSigner))
 
 		// Plugin Action API. Called by the HOST PAGE on the signed-in user's
@@ -2166,6 +2168,14 @@ r.Post("/tasks/{taskId}/steer-complete", h.CompleteTaskSteer)
 					r.Get("/", h.GetProject)
 					r.Put("/", h.UpdateProject)
 					r.Delete("/", h.DeleteProject)
+					r.Get("/memories", h.ListProjectMemories)
+					r.Post("/memories", h.SaveProjectMemory)
+					r.Get("/memories/{memoryId}", h.GetProjectMemory)
+					r.Put("/memories/{memoryId}", h.SaveProjectMemory)
+					r.Delete("/memories/{memoryId}", h.DeleteProjectMemory)
+					r.Post("/memories/requests", h.RequestProjectMemory)
+					r.Get("/memories/jobs/{jobId}/sources", h.ProjectMemorySources)
+					r.Post("/memories/jobs/{jobId}/finish", h.FinishProjectMemory)
 					r.Get("/resources", h.ListProjectResources)
 					r.Post("/resources", h.CreateProjectResource)
 					r.Put("/resources/{resourceId}", h.UpdateProjectResource)

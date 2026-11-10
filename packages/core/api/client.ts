@@ -1,3 +1,4 @@
+import { ProjectMemoriesSchema, ProjectMemorySchema, MemoryJobSchema, EMPTY_PROJECT_MEMORIES, type ProjectMemoryWrite, type ProjectMemory, type MemoryJob } from "./memory-schemas";
 import type { ZodType } from "zod";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
@@ -4181,6 +4182,26 @@ export class ApiClient {
 
   async deleteProject(id: string): Promise<void> {
     await this.fetch(`/api/projects/${id}`, { method: "DELETE" });
+  }
+
+  async listProjectMemories(projectId: string, search = "", offset = 0) {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/memories?search=${encodeURIComponent(search)}&offset=${offset}`);
+    return parseWithFallback(raw, ProjectMemoriesSchema, EMPTY_PROJECT_MEMORIES, { endpoint: "GET /api/projects/{id}/memories" });
+  }
+  async saveProjectMemory(projectId: string, data: ProjectMemoryWrite, id?: string) {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/memories${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", body: JSON.stringify(data) });
+    const result = parseWithFallback<ProjectMemory | null>(raw, ProjectMemorySchema.nullable(), null, { endpoint: "SAVE /api/projects/{id}/memories" });
+    if (!result) throw new Error("Invalid memory response. Reload before retrying.");
+    return result;
+  }
+  async deleteProjectMemory(projectId: string, id: string, revision: number): Promise<void> {
+    await this.fetch(`/api/projects/${projectId}/memories/${id}?revision=${revision}`, { method: "DELETE" });
+  }
+  async requestProjectMemory(projectId: string, request: string) {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/memories/requests`, { method: "POST", body: JSON.stringify({ request }) });
+    const result = parseWithFallback<MemoryJob | null>(raw, MemoryJobSchema.nullable(), null, { endpoint: "POST /api/projects/{id}/memories/requests" });
+    if (!result) throw new Error("Invalid memory request response. Reload before retrying.");
+    return result;
   }
 
   // Project resources

@@ -54,6 +54,7 @@ type Agent struct {
 	DisabledRuntimeSkills []byte      `json:"disabled_runtime_skills"`
 	ServiceTier           pgtype.Text `json:"service_tier"`
 	ConversationStarters  []byte      `json:"conversation_starters"`
+	MemorySourceAgentID   pgtype.UUID `json:"memory_source_agent_id"`
 }
 
 type AgentBuilderDraft struct {
@@ -1406,19 +1407,62 @@ type PluginStorage struct {
 }
 
 type Project struct {
-	ID          pgtype.UUID        `json:"id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	Title       string             `json:"title"`
-	Description pgtype.Text        `json:"description"`
-	Icon        pgtype.Text        `json:"icon"`
-	Status      string             `json:"status"`
-	LeadType    pgtype.Text        `json:"lead_type"`
-	LeadID      pgtype.UUID        `json:"lead_id"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	Priority    string             `json:"priority"`
-	StartDate   pgtype.Date        `json:"start_date"`
-	DueDate     pgtype.Date        `json:"due_date"`
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	Title          string             `json:"title"`
+	Description    pgtype.Text        `json:"description"`
+	Icon           pgtype.Text        `json:"icon"`
+	Status         string             `json:"status"`
+	LeadType       pgtype.Text        `json:"lead_type"`
+	LeadID         pgtype.UUID        `json:"lead_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	Priority       string             `json:"priority"`
+	StartDate      pgtype.Date        `json:"start_date"`
+	DueDate        pgtype.Date        `json:"due_date"`
+	MemoryRevision int64              `json:"memory_revision"`
+}
+
+type ProjectMemory struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	ProjectID     pgtype.UUID        `json:"project_id"`
+	Key           string             `json:"key"`
+	Title         string             `json:"title"`
+	Summary       string             `json:"summary"`
+	Content       string             `json:"content"`
+	Applicability string             `json:"applicability"`
+	Keywords      string             `json:"keywords"`
+	State         string             `json:"state"`
+	Sources       []byte             `json:"sources"`
+	Revision      int64              `json:"revision"`
+	Curated       bool               `json:"curated"`
+	UpdatedBy     pgtype.UUID        `json:"updated_by"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ProjectMemoryJob struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	ProjectID    pgtype.UUID        `json:"project_id"`
+	SourceTaskID pgtype.UUID        `json:"source_task_id"`
+	RequestedBy  pgtype.UUID        `json:"requested_by"`
+	Request      string             `json:"request"`
+	TaskID       pgtype.UUID        `json:"task_id"`
+	State        string             `json:"state"`
+	Attempts     int32              `json:"attempts"`
+	AvailableAt  pgtype.Timestamptz `json:"available_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	Error        string             `json:"error"`
+}
+
+type ProjectMemoryRevision struct {
+	MemoryID  pgtype.UUID        `json:"memory_id"`
+	Revision  int64              `json:"revision"`
+	Snapshot  []byte             `json:"snapshot"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type ProjectResource struct {

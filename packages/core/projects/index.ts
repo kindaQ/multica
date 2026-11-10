@@ -19,3 +19,5 @@ export {
   useUpdateProjectResource,
   useDeleteProjectResource,
 } from "./resource-queries";
+
+export { projectMemoriesOptions, useProjectMemoryMutations, type ProjectMemory, type ProjectMemoryWrite } from "./memory-queries";

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/multica-ai/multica/server/pkg/projectmemory"
 	"io"
 	"log/slog"
 	"net/http"
@@ -80,7 +81,8 @@ type AgentResponse struct {
 	// every user- or template-created agent. The UI keys "this is maintained
 	// by Multica" off this rather than off the display name, which owners may
 	// change.
-	SystemKey string `json:"system_key,omitempty"`
+	SystemKey           string  `json:"system_key,omitempty"`
+	MemorySourceAgentID *string `json:"memory_source_agent_id,omitempty"`
 	// SystemInstructions is the read-only product half of a system agent's
 	// prompt, filled from the server binary. Empty for ordinary agents.
 	SystemInstructions string          `json:"system_instructions,omitempty"`
@@ -216,6 +218,7 @@ func (h *Handler) agentToResponse(a db.Agent) AgentResponse {
 		Instructions:             a.Instructions,
 		ConversationStarters:     conversationStarters,
 		SystemKey:                a.SystemKey.String,
+		MemorySourceAgentID:      uuidToPtr(a.MemorySourceAgentID),
 		SystemInstructions:       systemInstructionsFor(a),
 		AvatarURL:                h.resolveAvatarURLPtr(textToPtr(a.AvatarUrl)),
 		RuntimeMode:              a.RuntimeMode,
@@ -358,9 +361,11 @@ type TaskCancellationActor struct {
 }
 
 type AgentTaskResponse struct {
-	StartClaimSupported      bool                   `json:"start_claim_supported,omitempty"`
-	CancelledByCommentChange bool                   `json:"cancelled_by_comment_change,omitempty"`
-	CancelledBy              *TaskCancellationActor `json:"cancelled_by,omitempty"`
+	MemoryJobID              string                  `json:"memory_job_id,omitempty"`
+	ProjectMemory            *projectmemory.Snapshot `json:"project_memory,omitempty"`
+	StartClaimSupported      bool                    `json:"start_claim_supported,omitempty"`
+	CancelledByCommentChange bool                    `json:"cancelled_by_comment_change,omitempty"`
+	CancelledBy              *TaskCancellationActor  `json:"cancelled_by,omitempty"`
 
 	ID                   string                 `json:"id"`
 	AgentID              string                 `json:"agent_id"`
@@ -1906,6 +1911,14 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if existing.SystemKey.String == projectmemory.ManagerKey {
+		for _, field := range []string{"runtime_id", "runtime_mode", "runtime_config", "model", "thinking_level", "service_tier", "custom_args", "permission_mode", "visibility", "owner_id", "max_concurrent_tasks"} {
+			if _, present := rawFields[field]; present {
+				writeError(w, 409, "Memory Manager inherits execution settings from Brain; update its source agent.")
+				return
+			}
+		}
+	}
 	// Hard-reject any attempt to write custom_env through the generic
 	// update endpoint. Silently dropping the field (which is what an
 	// `omitempty` field would do) was the pre-PR behaviour and led to

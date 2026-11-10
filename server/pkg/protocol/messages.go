@@ -30,7 +30,7 @@ const (
 	// Gated so only daemons+servers that both support it route claim over WS;
 	// everyone else keeps using the HTTP claim endpoint.
 	DaemonCapabilityRPCV1 = "rpc-v1"
-// DaemonCapabilityCodexSteerV1 means the daemon can inject a queued,
+	// DaemonCapabilityCodexSteerV1 means the daemon can inject a queued,
 	// text-only direct-chat turn into an already-running Codex turn and then
 	// atomically retire the queued carrier task on the server.
 	DaemonCapabilityCodexSteerV1 = "codex-steer-v1"
@@ -72,6 +72,8 @@ const (
 	// along the inputs of wakeup rules that waited for this run; for any other
 	// daemon those rules keep their inputs and start a run of their own.
 	DaemonCapabilityJoinedWakeupsV1 = "joined-wakeups-v1"
+	// DaemonCapabilityProjectMemoryV1 supports isolated reviews and versioned memory snapshots.
+	DaemonCapabilityProjectMemoryV1 = "project-memory-v1"
 	// DaemonCapabilityTaskSupplementV1 advertises that this provider run can accept
 	// an additional text instruction without cancelling or starting a task.
 	// It is persisted when this exact task enters running; absence always means
@@ -238,7 +240,7 @@ type ChatQuickActionsPayload struct {
 
 // TaskMessagePayload represents a single agent execution message (tool call, text, etc.)
 type TaskMessagePayload struct {
-// CallID is an opaque tool-call identity scoped to one backend execution.
+	// CallID is an opaque tool-call identity scoped to one backend execution.
 	CallID  string         `json:"call_id,omitempty"`
 	TaskID  string         `json:"task_id"`
 	IssueID string         `json:"issue_id,omitempty"`

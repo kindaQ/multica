@@ -1,0 +1,159 @@
+-- name: ListProjectMemories :many
+SELECT * FROM project_memory WHERE workspace_id = @workspace_id AND project_id = @project_id
+AND (state <> 'deleted' OR @include_deleted::boolean)
+AND (@search::text = '' OR title ILIKE '%' || @search || '%' OR content ILIKE '%' || @search || '%' OR keywords ILIKE '%' || @search || '%')
+ORDER BY curated DESC, updated_at DESC, id LIMIT @page_limit OFFSET @page_offset;
+
+-- name: GetProjectMemory :one
+SELECT * FROM project_memory WHERE workspace_id = @workspace_id AND project_id = @project_id AND id = @id;
+
+-- name: LockMemoryProject :one
+SELECT * FROM project WHERE workspace_id = @workspace_id AND id = @project_id FOR UPDATE;
+
+-- name: BumpProjectMemoryRevision :exec
+UPDATE project SET memory_revision = memory_revision + 1 WHERE workspace_id = @workspace_id AND id = @project_id;
+
+-- name: SaveProjectMemory :one
+INSERT INTO project_memory (workspace_id, project_id, key, title, summary, content, applicability, keywords, state, sources, curated, updated_by)
+SELECT @workspace_id, @project_id, @key, @title, @summary, @content, @applicability, @keywords, @state, @sources, @curated, @updated_by
+WHERE @expected_revision::bigint = 0
+ON CONFLICT (workspace_id, project_id, key) DO NOTHING RETURNING *;
+
+-- name: ReviseProjectMemory :one
+UPDATE project_memory SET title = @title, summary = @summary, content = @content,
+applicability = @applicability, keywords = @keywords, state = @state, sources = @sources,
+curated = curated OR @curated::boolean, revision = revision + 1, updated_by = @updated_by, updated_at = now()
+WHERE workspace_id = @workspace_id AND project_id = @project_id AND id = @id
+AND revision = @expected_revision AND state <> 'deleted'
+AND (NOT curated OR @allow_curated::boolean) RETURNING *;
+
+-- name: DeleteProjectMemory :one
+UPDATE project_memory SET state = 'deleted', content = '', summary = '', applicability = '', keywords = '',
+revision = revision + 1, curated = true, updated_by = @updated_by, updated_at = now()
+WHERE workspace_id = @workspace_id AND project_id = @project_id AND id = @id AND revision = @expected_revision
+AND state <> 'deleted' AND (NOT curated OR @allow_curated::boolean) RETURNING *;
+
+-- name: RecordProjectMemoryRevision :exec
+INSERT INTO project_memory_revision (memory_id, revision, snapshot) VALUES (@memory_id, @revision, @snapshot);
+
+-- name: RecordTaskMemoryJob :exec
+INSERT INTO project_memory_job (workspace_id, project_id, source_task_id, requested_by)
+SELECT p.workspace_id, p.id, t.id, COALESCE(t.originator_user_id, a.owner_id)
+FROM agent_task_queue t JOIN agent a ON a.id = t.agent_id
+LEFT JOIN issue i ON i.id = t.issue_id
+LEFT JOIN chat_session c ON c.id = t.chat_session_id
+LEFT JOIN autopilot_run ar ON ar.id = t.autopilot_run_id
+LEFT JOIN autopilot ap ON ap.id = ar.autopilot_id
+JOIN project p ON p.id = COALESCE(i.project_id, c.project_id, ap.project_id)
+WHERE t.id = @task_id AND p.workspace_id = a.workspace_id
+AND COALESCE(t.context->>'type','') <> 'memory_consolidation'
+AND COALESCE(t.trigger_evidence_kind,'') <> 'workflow_check'
+AND COALESCE(a.system_key,'') <> 'project_memory_manager'
+AND COALESCE(t.originator_user_id, a.owner_id) IS NOT NULL
+FOR KEY SHARE OF p
+ON CONFLICT (source_task_id) WHERE source_task_id IS NOT NULL DO NOTHING;
+
+-- name: CreateManualMemoryJob :one
+INSERT INTO project_memory_job (workspace_id, project_id, requested_by, request)
+VALUES (@workspace_id, @project_id, @requested_by, @request) RETURNING *;
+
+-- name: ListPendingMemoryJobs :many
+SELECT pending.* FROM (
+ SELECT DISTINCT ON (j.workspace_id) j.* FROM project_memory_job j
+ JOIN agent a ON a.workspace_id = j.workspace_id AND a.system_key = 'project_memory_manager' AND a.archived_at IS NULL AND a.runtime_id IS NOT NULL
+ WHERE j.state = 'pending' AND j.available_at <= now()
+ AND NOT EXISTS (SELECT 1 FROM agent_task_queue t WHERE t.agent_id = a.id AND t.status IN ('queued','dispatched','running','waiting_local_directory'))
+ ORDER BY j.workspace_id, (j.request <> '') DESC, j.created_at
+) pending ORDER BY (pending.request <> '') DESC, pending.created_at LIMIT 50;
+
+-- name: ListProjectMemoryJobs :many
+SELECT j.*, t.status AS task_status FROM project_memory_job j LEFT JOIN agent_task_queue t ON t.id = j.task_id
+WHERE j.workspace_id = @workspace_id AND j.project_id = @project_id ORDER BY j.created_at DESC LIMIT 30;
+
+-- name: GetMemoryJob :one
+SELECT * FROM project_memory_job WHERE workspace_id = @workspace_id AND id = @id;
+
+-- name: LockMemoryJob :one
+SELECT * FROM project_memory_job WHERE id = @id FOR UPDATE;
+
+-- name: AssignMemoryJob :exec
+UPDATE project_memory_job SET task_id = @task_id, attempts = attempts + 1, state = 'running', updated_at = now(), error = '' WHERE id = @id;
+
+-- name: SubmitMemoryJob :one
+UPDATE project_memory_job SET state = 'submitted', updated_at = now() WHERE task_id = @task_id AND state = 'running' RETURNING *;
+
+-- name: ReconcileMemoryJobs :exec
+UPDATE project_memory_job j SET
+state = CASE WHEN j.state = 'submitted' THEN 'completed' WHEN j.attempts >= 3 THEN 'failed' ELSE 'pending' END,
+available_at = now() + interval '1 minute' * j.attempts,
+error = CASE WHEN j.state = 'submitted' THEN '' ELSE COALESCE(NULLIF(t.error,''),'Memory run ended before submission; retry scheduled or exhausted') END,
+updated_at = now()
+FROM agent_task_queue t WHERE j.task_id = t.id AND j.state IN ('running','submitted')
+AND t.status IN ('completed','failed','cancelled');
+
+-- name: MemoryWorkspaceLock :one
+SELECT id FROM workspace WHERE id = @workspace_id FOR UPDATE;
+
+-- name: GetMemoryManager :one
+SELECT * FROM agent WHERE workspace_id = @workspace_id AND system_key = 'project_memory_manager';
+
+-- name: FindMemoryBrain :many
+SELECT * FROM agent WHERE workspace_id = @workspace_id AND lower(name) = 'brain' AND archived_at IS NULL AND kind = 'user' ORDER BY created_at LIMIT 2;
+
+-- name: ProvisionMemoryManager :one
+INSERT INTO agent (workspace_id, name, description, runtime_mode, runtime_config, runtime_id, owner_id,
+ visibility, permission_mode, max_concurrent_tasks, model, thinking_level, service_tier, custom_env, custom_args,
+ instructions, system_key, memory_source_agent_id)
+SELECT workspace_id, 'Memory Manager', 'Project memory extraction and maintenance', runtime_mode, runtime_config, runtime_id, owner_id,
+ visibility, permission_mode, 1, model, thinking_level, service_tier, custom_env, custom_args,
+ @instructions, 'project_memory_manager', agent.id FROM agent WHERE agent.id = @source_agent_id
+ON CONFLICT (workspace_id) WHERE system_key = 'project_memory_manager' DO UPDATE SET
+runtime_mode = EXCLUDED.runtime_mode, runtime_config = EXCLUDED.runtime_config, runtime_id = EXCLUDED.runtime_id,
+owner_id = EXCLUDED.owner_id, model = EXCLUDED.model, thinking_level = EXCLUDED.thinking_level,
+service_tier = EXCLUDED.service_tier, custom_env = EXCLUDED.custom_env, custom_args = EXCLUDED.custom_args,
+permission_mode = EXCLUDED.permission_mode, visibility = EXCLUDED.visibility, updated_at = now()
+RETURNING *;
+
+-- name: ListMemoryWorkspaces :many
+SELECT DISTINCT workspace_id FROM agent WHERE (lower(name) = 'brain' OR system_key = 'project_memory_manager') AND archived_at IS NULL;
+
+-- name: CreateMemoryTask :one
+INSERT INTO agent_task_queue (id, agent_id, runtime_id, status, priority, context, force_fresh_session, originator_user_id, accountable_user_id)
+SELECT @id, @agent_id, @runtime_id, 'queued', @priority, @context, true, @user_id, @user_id
+WHERE lock_task_owner_rows(@agent_id, NULL, @runtime_id) RETURNING *;
+
+-- name: ListMemorySourceMessages :many
+SELECT * FROM task_message WHERE task_id = @task_id AND seq > @after_seq ORDER BY seq LIMIT 50;
+
+-- name: DeleteProjectMemoryData :exec
+WITH histories AS (DELETE FROM project_memory_revision WHERE memory_id IN (SELECT id FROM project_memory WHERE project_memory.project_id = @project_id AND project_memory.workspace_id = @workspace_id)),
+jobs AS (DELETE FROM project_memory_job WHERE project_memory_job.project_id = @project_id AND project_memory_job.workspace_id = @workspace_id)
+DELETE FROM project_memory WHERE project_memory.project_id = @project_id AND project_memory.workspace_id = @workspace_id;
+
+-- name: MemoryManagerBusy :one
+SELECT EXISTS(SELECT 1 FROM agent_task_queue WHERE agent_id = @agent_id AND status IN ('queued','dispatched','running','waiting_local_directory'));
+
+-- name: ListMemoryRelatedTasks :many
+SELECT t.id, t.status, t.created_at FROM agent_task_queue t JOIN agent_task_queue source ON source.id = @source_task_id
+WHERE t.created_at <= source.created_at AND (t.id=source.id OR (source.issue_id IS NOT NULL AND t.issue_id=source.issue_id) OR (source.chat_session_id IS NOT NULL AND t.chat_session_id=source.chat_session_id))
+ORDER BY t.created_at DESC LIMIT 50;
+
+-- name: GetMemoryInteraction :one
+SELECT jsonb_build_object('issue_id',t.issue_id,'chat_session_id',t.chat_session_id,'task_result',t.result,'task_context',t.context,'task_error',t.error,'issue_title',i.title,'issue_description',i.description,
+'comments',COALESCE((SELECT jsonb_agg(x) FROM (SELECT cm.id,cm.content,cm.author_type,cm.created_at FROM comment cm WHERE cm.issue_id=t.issue_id AND cm.created_at<= @cutoff ORDER BY cm.created_at DESC LIMIT 100) x),'[]'::jsonb),
+'chat_messages',COALESCE((SELECT jsonb_agg(x) FROM (SELECT cm.id,cm.role,cm.content,cm.created_at FROM chat_message cm WHERE cm.chat_session_id=t.chat_session_id AND cm.created_at<= @cutoff ORDER BY cm.created_at DESC LIMIT 100) x),'[]'::jsonb)) AS interaction
+FROM agent_task_queue t LEFT JOIN issue i ON i.id=t.issue_id WHERE t.id= @task_id;
+
+-- name: DeleteWorkspaceMemoryData :exec
+WITH histories AS (DELETE FROM project_memory_revision WHERE memory_id IN (SELECT m.id FROM project_memory m WHERE m.workspace_id = @workspace_id)),
+jobs AS (DELETE FROM project_memory_job WHERE project_memory_job.workspace_id = @workspace_id)
+DELETE FROM project_memory WHERE project_memory.workspace_id = @workspace_id;
+
+-- name: MemorySourceMessageExists :one
+SELECT EXISTS (
+ SELECT tm.id FROM task_message tm WHERE tm.task_id = @task_id AND tm.id = @message_id
+ UNION ALL
+ SELECT cm.id FROM comment cm JOIN agent_task_queue t ON t.issue_id = cm.issue_id WHERE t.id = @task_id AND cm.id = @message_id
+ UNION ALL
+ SELECT cm.id FROM chat_message cm JOIN agent_task_queue t ON t.chat_session_id = cm.chat_session_id WHERE t.id = @task_id AND cm.id = @message_id
+);

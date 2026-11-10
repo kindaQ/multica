@@ -184,6 +184,9 @@ func writeContextFiles(workDir, provider string, ctx TaskContextForEnv, manifest
 	// block task startup. Missing resources surface as the agent simply not
 	// seeing the file, which matches the "scoped, not dumped" design (the
 	// meta skill content always lists what the agent should expect).
+	if err := writeProjectMemory(workDir, ctx, manifest); err != nil {
+		return err
+	}
 	if err := writeProjectResources(workDir, ctx, manifest); err != nil {
 		// Caller logs warnings; avoid noisy returns for non-fatal context.
 		return fmt.Errorf("write project resources: %w", err)
@@ -993,4 +996,32 @@ func writeSkillFiles(skillsDir string, skills []SkillContextForEnv, manifest *si
 	}
 
 	return nil
+}
+
+// writeProjectMemory stores immutable project/revision snapshots; the prompt carries
+// the authoritative current version even when a local directory already has a file.
+func writeProjectMemory(workDir string, ctx TaskContextForEnv, manifest *sidecarManifest) error {
+	if ctx.ProjectMemory == nil {
+		return nil
+	}
+	if ctx.ProjectMemory.TaskID == "" || filepath.Base(ctx.ProjectMemory.TaskID) != ctx.ProjectMemory.TaskID || ctx.ProjectMemory.TaskID == ".." {
+		return fmt.Errorf("invalid memory task identity")
+	}
+	dir := filepath.Join(workDir, ".multica", "project", "memory", ctx.ProjectMemory.TaskID)
+	if err := recordMkdirAll(dir, 0700, manifest); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(ctx.ProjectMemory, "", "  ")
+	if err != nil {
+		return err
+	}
+	name := fmt.Sprintf("%s-v%d.json", ctx.ProjectMemory.ProjectID, ctx.ProjectMemory.Revision)
+	if filepath.Base(name) != name {
+		return fmt.Errorf("invalid project memory identity")
+	}
+	err = recordWriteFile(filepath.Join(dir, name), data, 0600, manifest)
+	if errors.Is(err, errPathPreExists) {
+		return nil
+	}
+	return err
 }

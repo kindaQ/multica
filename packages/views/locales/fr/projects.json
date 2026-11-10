@@ -182,5 +182,49 @@
     "direction_desc": "Décroissant",
     "section_columns": "Colonnes",
     "view": "Vue"
+  },
+  "memory": {
+    "title": "Mémoire du projet",
+    "manager": "Gestionnaire de mémoire",
+    "manager_pending": "En attente de la configuration Brain de cet espace",
+    "search": "Rechercher dans la mémoire",
+    "loading": "Chargement…",
+    "load_failed": "Impossible de charger la mémoire.",
+    "retry": "Réessayer",
+    "empty": "Aucune mémoire trouvée",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "request_label": "Que faut-il mémoriser ou modifier ?",
+    "request": "Demander une mise à jour",
+    "queued": "Demande en attente",
+    "latest_job": "Dernière analyse",
+    "edit": "Modifier la mémoire",
+    "active": "Active",
+    "candidate": "À confirmer",
+    "curated": "Modifiée par un membre",
+    "include": "Utiliser dans les prochaines tâches",
+    "sources": "Sources",
+    "edit_hint": "Les analyses automatiques préservent les modifications des membres.",
+    "delete_hint": "Les prochaines tâches ne chargeront plus cette mémoire. Les sessions existantes peuvent conserver le contenu déjà chargé.",
+    "confirm_delete": "Confirmer la suppression",
+    "delete": "Supprimer",
+    "cancel": "Annuler",
+    "save": "Enregistrer",
+    "fields": {
+      "title": "Titre",
+      "summary": "Résumé",
+      "content": "Contenu",
+      "applicability": "Conditions d’utilisation",
+      "keywords": "Mots-clés"
+    },
+    "jobs": {
+      "pending": "En attente",
+      "running": "Analyse en cours",
+      "submitted": "Soumise",
+      "completed": "Terminée",
+      "failed": "Échec"
+    },
+    "inherited": "Les paramètres d’exécution proviennent de Brain",
+    "version": "v{{revision}}"
   }
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/multica-ai/multica/server/pkg/projectmemory"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -128,6 +129,8 @@ type PrepareParams struct {
 
 // TaskContextForEnv is the subset of task context used for writing context files.
 type TaskContextForEnv struct {
+	MemoryJobID      string                  `json:"memory_job_id,omitempty"`
+	ProjectMemory    *projectmemory.Snapshot `json:"project_memory,omitempty"`
 	IssueID          string
 	TriggerCommentID string // comment that triggered this task (empty for on_assign)
 	TriggerThreadID  string // root comment ID for the triggering thread; falls back to TriggerCommentID when empty

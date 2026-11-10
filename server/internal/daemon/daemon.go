@@ -2201,7 +2201,7 @@ func (d *Daemon) run(ctx context.Context, healthLn net.Listener) error {
 		// without it an operator cannot read the tool budget actually in effect.
 		"tool_watchdog", d.cfg.AgentToolWatchdog,
 		"opencode_idle_watchdog", d.cfg.OpenCodeIdleWatchdog,
-"codex_context_compaction_threshold", d.cfg.CodexContextCompactionThreshold,
+		"codex_context_compaction_threshold", d.cfg.CodexContextCompactionThreshold,
 		"claude_context_compaction_threshold", d.cfg.ClaudeContextCompactionThreshold,
 		// Derived from the watchdog budget too (Codex's own timer is not
 		// tool-aware), so it needs the same treatment as tool_watchdog: without
@@ -7889,6 +7889,8 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// Repos are passed as metadata only — the agent checks them out on demand
 	// via `multica repo checkout <url>`.
 	taskCtx := execenv.TaskContextForEnv{
+		MemoryJobID:         task.MemoryJobID,
+		ProjectMemory:       task.ProjectMemory,
 		IssueID:             task.IssueID,
 		TriggerCommentID:    task.TriggerCommentID,
 		TriggerThreadID:     task.TriggerThreadID,

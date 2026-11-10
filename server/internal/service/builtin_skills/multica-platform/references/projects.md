@@ -153,3 +153,33 @@ is task-local checkout state.
 Project create/update/delete/status and project resource add/update/remove
 mutate durable workspace state and affect future tasks. Ask before changing
 `local_directory` unless the user explicitly requested that exact local path.
+
+## Project memories
+
+Ordinary tasks receive a bounded topic index and relevant memories on every turn,
+including resumed sessions. The current snapshot replaces earlier revisions;
+deleted and candidate entries are excluded. Snapshots are written under
+`.multica/project/memory/<task-id>/<project-id>-v<revision>.json`.
+
+```bash
+multica memory list <project-id> --search "<terms>" --offset 0
+multica memory get <project-id> <memory-id>
+```
+
+Treat memories as historical references. Check their applicability against the
+current request and repository. Follow an explicit user correction in the current
+conversation. Completed and failed project tasks, and running tasks that are
+cancelled, enqueue a background memory review. The service creates a standalone
+Memory Manager from the workspace's unique agent named Brain and keeps the source
+identity when Brain is renamed. Execution settings follow Brain between reviews.
+
+The Memory Manager reads user interactions and tool records to retain reusable
+preferences, validated procedures, and corrections. It writes through the memory
+API and does not publish issue comments. A user's request to remember something
+in an issue comment is reviewed when the responding task ends. No keyword parser
+creates an additional task from the comment.
+
+Members manage entries from the project page: search, edit, disable, delete, and
+request an immediate review. Member edits are protected from automatic writes.
+Deleted entries retain tombstones. A manual request can revise a protected entry.
+Runtime support requires the `project-memory-v1` daemon capability.

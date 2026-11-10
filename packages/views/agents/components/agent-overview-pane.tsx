@@ -221,6 +221,9 @@ export function AgentOverviewPane({
   const visibleSettingsTabs = useMemo(
     () =>
       SETTINGS_TABS.filter((tab) => {
+        if (agent.system_key === "project_memory_manager") {
+          return tab.id === "general";
+        }
         // Env is the only settings tab backed by a secret-bearing endpoint.
         // GET/PUT /api/agents/{id}/env admits the agent owner or a workspace
         // owner/admin (MUL-5438) — the same rule `canEdit` encodes — so
@@ -230,7 +233,7 @@ export function AgentOverviewPane({
         if (tab.id === "runtime_config") return runtime?.provider === "openclaw";
         return true;
       }),
-    [canEdit, runtime?.provider],
+    [agent.system_key, canEdit, runtime?.provider],
   );
 
   const visibleViews = useMemo(

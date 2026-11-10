@@ -2283,6 +2283,7 @@ export const SquadSchema = z.object({
   description: z.string().default(""),
   instructions: z.string().default(""),
   system_key: z.string().optional(),
+  memory_source_agent_id: z.string().nullable().optional(),
   system_instructions: z.string().optional(),
   avatar_url: z.string().nullable().optional().transform((v) => v ?? null),
   leader_id: z.string(),

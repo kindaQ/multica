@@ -206,10 +206,17 @@ func BuildPrompt(task Task, provider string, options ...PromptOption) string {
 		}
 		body += blocks
 	}
+	if task.ProjectMemory != nil {
+		body += task.ProjectMemory.Render()
+	}
 	return body
 }
 
 func buildPromptBody(task Task, provider string) string {
+	if task.MemoryJobID != "" {
+		return fmt.Sprintf("Maintain project memories using the memory manager instructions. Project: %s. Job: %s. Read `multica memory sources %s %s`, then existing entries including deleted entries. Read related task messages using --task and --after as needed. Save reusable lessons or complete a no-op review. Finally call `multica memory finish %s %s`. This background task has no issue delivery. Never post comments or send notifications.\n", task.ProjectID, task.MemoryJobID, task.ProjectID, task.MemoryJobID, task.ProjectID, task.MemoryJobID)
+	}
+
 	if task.WakeupID != "" {
 		var b strings.Builder
 		fmt.Fprintf(&b, "You are running as a local coding agent for a Multica workspace.\n\nYour assigned issue ID is: %s\n\n[WAKEUP]\n%s\n\n", task.IssueID, task.HandoffNote)

@@ -182,5 +182,49 @@
     "direction_desc": "Descending",
     "section_columns": "Columns",
     "view": "View"
+  },
+  "memory": {
+    "title": "Project memories",
+    "manager": "Memory Manager",
+    "manager_pending": "Waiting for the workspace Brain configuration",
+    "search": "Search memories",
+    "loading": "Loading…",
+    "load_failed": "Unable to load memories.",
+    "retry": "Retry",
+    "empty": "No memories found",
+    "previous": "Previous",
+    "next": "Next",
+    "request_label": "What should the memory manager remember or update?",
+    "request": "Request memory update",
+    "queued": "Request queued",
+    "latest_job": "Latest review",
+    "edit": "Edit memory",
+    "active": "Active",
+    "candidate": "Candidate",
+    "curated": "Edited by a member",
+    "include": "Include in future tasks",
+    "sources": "Sources",
+    "edit_hint": "Automatic reviews preserve member edits.",
+    "delete_hint": "Future tasks will stop receiving this memory. Existing sessions may retain previously loaded content.",
+    "confirm_delete": "Confirm deletion",
+    "delete": "Delete",
+    "cancel": "Cancel",
+    "save": "Save",
+    "fields": {
+      "title": "Title",
+      "summary": "Summary",
+      "content": "Content",
+      "applicability": "When to use",
+      "keywords": "Keywords"
+    },
+    "jobs": {
+      "pending": "Queued",
+      "running": "Reviewing",
+      "submitted": "Submitted",
+      "completed": "Completed",
+      "failed": "Failed"
+    },
+    "inherited": "Execution settings are inherited from Brain",
+    "version": "v{{revision}}"
   }
 }

@@ -180,5 +180,49 @@
     "direction_desc": "降順",
     "section_columns": "列",
     "view": "ビュー"
+  },
+  "memory": {
+    "title": "プロジェクトの記憶",
+    "manager": "記憶管理エージェント",
+    "manager_pending": "ワークスペースの Brain 設定を待機中",
+    "search": "記憶を検索",
+    "loading": "読み込み中…",
+    "load_failed": "記憶を読み込めません。",
+    "retry": "再読み込み",
+    "empty": "記憶が見つかりません",
+    "previous": "前へ",
+    "next": "次へ",
+    "request_label": "何を記憶または変更しますか？",
+    "request": "記憶の整理を依頼",
+    "queued": "依頼を受け付けました",
+    "latest_job": "最近の整理",
+    "edit": "記憶を編集",
+    "active": "有効",
+    "candidate": "確認待ち",
+    "curated": "メンバーが編集済み",
+    "include": "今後のタスクで使用",
+    "sources": "情報源",
+    "edit_hint": "自動整理ではメンバーの編集内容を保持します。",
+    "delete_hint": "今後のタスクでは読み込まれません。既存のセッションには読み込み済みの内容が残る場合があります。",
+    "confirm_delete": "削除を確定",
+    "delete": "削除",
+    "cancel": "キャンセル",
+    "save": "保存",
+    "fields": {
+      "title": "タイトル",
+      "summary": "要約",
+      "content": "内容",
+      "applicability": "適用条件",
+      "keywords": "キーワード"
+    },
+    "jobs": {
+      "pending": "待機中",
+      "running": "整理中",
+      "submitted": "送信済み",
+      "completed": "完了",
+      "failed": "失敗"
+    },
+    "inherited": "実行設定は Brain から継承されます",
+    "version": "v{{revision}}"
   }
 }

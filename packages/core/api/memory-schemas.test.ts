@@ -1,0 +1,21 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { parseWithFallback } from "./schema";
+import { EMPTY_PROJECT_MEMORIES, ProjectMemoriesSchema, ProjectMemorySchema } from "./memory-schemas";
+
+describe("project memory API boundary", () => {
+  it("accepts older optional fields and preserves unknown states as candidates", () => {
+    const entry = ProjectMemorySchema.parse({ id: "m", key: "browser", title: "Browser", content: "Use MCP", revision: 2, state: "future-state" });
+    expect(entry.state).toBe("candidate");
+    expect(entry.sources).toEqual([]);
+    expect(entry.curated).toBe(false);
+    expect(ProjectMemoriesSchema.parse({ entries: [entry], jobs: null }).jobs).toEqual([]);
+  });
+  it("keeps malformed lists from reaching the page", () => {
+    const result = parseWithFallback({ entries: [{ id: "m", revision: "broken" }] }, ProjectMemoriesSchema, EMPTY_PROJECT_MEMORIES, { endpoint: "memories" });
+    expect(result).toEqual(EMPTY_PROJECT_MEMORIES);
+  });
+  it("rejects writes with a missing revision instead of creating an editable fake row", () => {
+    expect(ProjectMemorySchema.safeParse({ id: "m", key: "k", title: "t", content: "c" }).success).toBe(false);
+  });
+});

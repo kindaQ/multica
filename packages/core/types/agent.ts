@@ -516,6 +516,7 @@ export interface Agent {
    *  template-created agents. Identity for "maintained by Multica" checks —
    *  never the display name, which owners may change. */
   system_key?: string;
+  memory_source_agent_id?: string | null;
   /** Read-only product half of a system agent's prompt, served from the
    *  backend binary. Absent for ordinary agents. */
   system_instructions?: string;

@@ -1,0 +1,232 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/service"
+	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/projectmemory"
+	"github.com/multica-ai/multica/server/pkg/protocol"
+)
+
+func TestProjectMemoryLifecycle(t *testing.T) {
+	ctx := context.Background()
+	ws := dbfx.Workspace(t, "Memory tests", "memory-test-"+time.Now().Format("150405.000000000"))
+	fx := testutil.New(dbfx.Pool, ws, testUserID)
+	fx.Member(t, ws, testUserID, "owner")
+	runtimeID := fx.Runtime(t, "Memory runtime")
+	brainID := fx.Agent(t, "Brain", runtimeID, testutil.Cols{"model": "memory-test-model", "custom_env": `{"TEST_CONFIG":"inherited"}`})
+	pid := fx.Project(t, "Memory project")
+	issueID := fx.Issue(t, "Database lookup", testutil.Cols{"project_id": pid})
+	source := fx.Task(t, brainID, testutil.Cols{"runtime_id": runtimeID, "issue_id": issueID, "status": "completed", "originator_user_id": testUserID, "accountable_user_id": testUserID, "result": `{"output":"Verified parameterized database query"}`})
+	messageID := fx.Insert(t, "task_message", testutil.Cols{"task_id": source, "seq": 1, "type": "tool_call", "tool": "database_query", "input": `{"sql":"SELECT id FROM records WHERE id = :id","password":"secret-value"}`, "output": "id=42"})
+	svc := testHandler.TaskService
+	q := testHandler.Queries
+	// Rows created by the product are cleaned up before fixture owner rows.
+	t.Cleanup(func() {
+		_, _ = fx.Pool.Exec(ctx, "DELETE FROM task_message WHERE task_id IN (SELECT id FROM agent_task_queue WHERE agent_id IN (SELECT id FROM agent WHERE workspace_id=$1 AND system_key='project_memory_manager'))", ws)
+		_, _ = fx.Pool.Exec(ctx, "DELETE FROM agent_task_queue WHERE agent_id IN (SELECT id FROM agent WHERE workspace_id=$1 AND system_key='project_memory_manager')", ws)
+		_ = q.DeleteWorkspaceMemoryData(ctx, parseUUID(ws))
+		_, _ = fx.Pool.Exec(ctx, "DELETE FROM agent WHERE workspace_id=$1 AND system_key='project_memory_manager'", ws)
+	})
+	manager, err := svc.EnsureMemoryManager(ctx, parseUUID(ws))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !manager.ID.Valid || manager.RuntimeID != parseUUID(runtimeID) || manager.Model.String != "memory-test-model" {
+		t.Fatalf("manager did not inherit Brain: %+v", manager)
+	}
+	fx.Exec(t, "UPDATE agent SET name='Renamed Brain',model='updated-model' WHERE id=$1", brainID)
+	again, err := svc.EnsureMemoryManager(ctx, parseUUID(ws))
+	if err != nil || again.ID != manager.ID || again.Model.String != "updated-model" {
+		t.Fatalf("stable manager and source identity: %v %+v", err, again)
+	}
+	sourceTask, err := q.GetAgentTask(ctx, parseUUID(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = service.SettleTerminalTaskState(ctx, q, sourceTask, sourceTask); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE source_task_id=$1", source).Scan(&count)
+	if count != 1 {
+		t.Fatalf("event dedup: %d", count)
+	}
+	param := func(r *http.Request, name, value string) *http.Request {
+		return withURLParams(r, "id", pid, name, value)
+	}
+	request := func(method, path string, body any) *http.Request {
+		r := newRequest(method, path, body)
+		r.Header.Set("X-Workspace-ID", ws)
+		return param(r, "id", pid)
+	}
+	base := "/api/projects/" + pid + "/memories"
+	var manual db.ProjectMemoryJob
+	testutil.Call(t, testHandler.RequestProjectMemory, request("POST", base+"/requests", map[string]string{"request": "Remember to test using MCP in the signed-in browser"})).Want(202).JSON(&manual)
+	if err = svc.TickProjectMemory(ctx); err != nil {
+		t.Fatal(err)
+	}
+	manual, err = q.GetMemoryJob(ctx, db.GetMemoryJobParams{WorkspaceID: parseUUID(ws), ID: manual.ID})
+	if err != nil || !manual.TaskID.Valid {
+		t.Fatalf("manual request not prioritized: %v %+v", err, manual)
+	}
+	task, err := q.GetAgentTask(ctx, manual.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.IssueID.Valid || task.ChatSessionID.Valid || task.AutopilotRunID.Valid {
+		t.Fatal("memory review has a delivery target")
+	}
+	if err = svc.TickProjectMemory(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fx.QueryRow(t, "SELECT count(*) FROM agent_task_queue WHERE agent_id=$1", manager.ID).Scan(&count)
+	if count != 1 {
+		t.Fatalf("duplicate dispatch: %d", count)
+	}
+	// The daemon receives a dedicated review, with no tools that can publish comments.
+	rt, err := q.GetAgentRuntime(ctx, parseUUID(runtimeID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := request("POST", "/api/daemon/claim", nil)
+	claim.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilityProjectMemoryV1)
+	response, _, _, _, _, failure := testHandler.buildClaimedTaskResponse(claim, &task, rt, runtimeID, ws)
+	if failure != nil {
+		t.Fatalf("memory claim failed: %+v", failure)
+	}
+	if response.MemoryJobID == "" || response.IssueID != "" || len(response.PluginHookTools) != 0 || response.ProjectID != pid {
+		t.Fatalf("invalid review payload: %+v", response)
+	}
+	// Automatic task credentials cannot publish issue comments.
+	tokenRequest := request("POST", "/api/issues/"+issueID+"/comments", nil)
+	tokenRequest.Header.Set("X-Actor-Source", "task_token")
+	tokenRequest.Header.Set("X-Task-ID", uuidToString(task.ID))
+	tokenRequest.Header.Set("X-Agent-ID", uuidToString(manager.ID))
+	restricted := middleware.MemoryTaskAccess(q)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("comment handler reached") }))
+	testutil.Call(t, restricted.ServeHTTP, tokenRequest).Want(403)
+	entryBody := projectmemory.Write{Key: "browser-testing", Title: "Browser testing", Summary: "Use authenticated MCP browser", Content: "Use MCP to operate the user's signed-in browser during testing.", Keywords: "browser testing", State: "active", Sources: []projectmemory.Source{{TaskID: source, MessageID: messageID, Note: "Validated browser workflow"}}}
+	var entry projectmemory.Entry
+	testutil.Call(t, testHandler.SaveProjectMemory, request("POST", base, entryBody)).Want(200).JSON(&entry)
+	if len(entry.Sources) != 1 || entry.Sources[0].IssueID != issueID {
+		t.Fatalf("source link missing: %+v", entry.Sources)
+	}
+	if !entry.Curated || entry.Revision != 1 {
+		t.Fatal("human write lost provenance")
+	}
+	entryBody.Content = "Keep the existing authenticated browser session."
+	entryBody.ExpectedRevision = 1
+	update := param(request("PUT", base+"/"+entry.ID, entryBody), "memoryId", entry.ID)
+	testutil.Call(t, testHandler.SaveProjectMemory, update).Want(200).JSON(&entry)
+	testutil.Call(t, testHandler.SaveProjectMemory, param(request("PUT", base+"/"+entry.ID, entryBody), "memoryId", entry.ID)).Want(409)
+	snap, err := svc.ProjectMemorySnapshot(ctx, parseUUID(ws), parseUUID(pid), "browser testing")
+	if err != nil || snap.Revision != 2 || len(snap.Entries) != 1 {
+		t.Fatalf("snapshot: %v %+v", err, snap)
+	}
+	// Submit and complete without creating issue output or another review event.
+	finish := param(request("POST", base+"/jobs/"+uuidToString(manual.ID)+"/finish", nil), "jobId", uuidToString(manual.ID))
+	finish.Header.Set("X-Actor-Source", "task_token")
+	finish.Header.Set("X-Task-ID", uuidToString(task.ID))
+	finish.Header.Set("X-Agent-ID", uuidToString(manager.ID))
+	testutil.Call(t, testHandler.FinishProjectMemory, finish).Want(200)
+	fx.Exec(t, "UPDATE agent_task_queue SET status='running',started_at=now() WHERE id=$1", task.ID)
+	if _, _, err = svc.CompleteTaskWithTransition(ctx, task.ID, []byte(`{"output":"Memory updated"}`), "", "", "", false, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	fx.QueryRow(t, "SELECT count(*) FROM comment WHERE issue_id=$1", issueID).Scan(&count)
+	if count != 0 {
+		t.Fatal("review posted an issue comment")
+	}
+	fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE source_task_id=$1", task.ID).Scan(&count)
+	if count != 0 {
+		t.Fatal("review recursively queued itself")
+	}
+	if err = svc.TickProjectMemory(ctx); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := q.ListProjectMemoryJobs(ctx, db.ListProjectMemoryJobsParams{WorkspaceID: parseUUID(ws), ProjectID: parseUUID(pid)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var auto db.ListProjectMemoryJobsRow
+	for _, j := range jobs {
+		if j.SourceTaskID.Valid {
+			auto = j
+		}
+	}
+	for _, j := range jobs {
+		if j.ID == manual.ID && j.State != "completed" {
+			t.Fatalf("receipt was not settled: %+v", j)
+		}
+	}
+	if auto.State != "running" {
+		t.Fatalf("automatic review not dispatched: %+v", auto)
+	}
+	autoRequest := func(method, path string, body any) *http.Request {
+		r := request(method, path, body)
+		r.Header.Set("X-Actor-Source", "task_token")
+		r.Header.Set("X-Agent-ID", uuidToString(manager.ID))
+		r.Header.Set("X-Task-ID", uuidToString(auto.TaskID))
+		return r
+	}
+	entryBody.ExpectedRevision = 2
+	testutil.Call(t, testHandler.SaveProjectMemory, param(autoRequest("PUT", base+"/"+entry.ID, entryBody), "memoryId", entry.ID)).Want(409)
+	var material map[string]any
+	testutil.Call(t, testHandler.ProjectMemorySources, param(autoRequest("GET", base+"/jobs/"+uuidToString(auto.ID)+"/sources", nil), "jobId", uuidToString(auto.ID))).Want(200).JSON(&material)
+	data, _ := json.Marshal(material)
+	if strings.Contains(string(data), "secret-value") || !strings.Contains(string(data), "SELECT id FROM records") {
+		t.Fatalf("source redaction lost SQL or exposed credentials: %s", data)
+	}
+	testutil.Call(t, testHandler.DeleteProjectMemory, param(request("DELETE", base+"/"+entry.ID+"?revision=2", nil), "memoryId", entry.ID)).Want(204)
+	testutil.Call(t, testHandler.SaveProjectMemory, request("POST", base, projectmemory.Write{Key: entryBody.Key, Title: "Recreated", Content: "Must stay deleted"})).Want(409)
+	snap, err = svc.ProjectMemorySnapshot(ctx, parseUUID(ws), parseUUID(pid), "browser")
+	if err != nil || snap.Revision != 3 || len(snap.Entries) != 0 || strings.Contains(snap.Summary, "Browser testing") {
+		t.Fatalf("deleted memory injected: %v %+v", err, snap)
+	}
+	// An unfinished review is retried, with a durable ceiling and a fresh task identity.
+	previous := auto.TaskID
+	for attempt := 1; attempt <= 3; attempt++ {
+		fx.Exec(t, "UPDATE agent_task_queue SET status='failed',error='test review interruption' WHERE id=$1", previous)
+		if err = svc.TickProjectMemory(ctx); err != nil {
+			t.Fatal(err)
+		}
+		job, e := q.GetMemoryJob(ctx, db.GetMemoryJobParams{WorkspaceID: parseUUID(ws), ID: auto.ID})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if attempt == 3 {
+			if job.State != "failed" || job.Attempts != 3 {
+				t.Fatalf("retry ceiling: %+v", job)
+			}
+			break
+		}
+		if job.State != "pending" || job.Attempts != int32(attempt) {
+			t.Fatalf("durable retry: %+v", job)
+		}
+		fx.Exec(t, "UPDATE project_memory_job SET available_at=now()-interval '1 second' WHERE id=$1", job.ID)
+		if err = svc.TickProjectMemory(ctx); err != nil {
+			t.Fatal(err)
+		}
+		job, e = q.GetMemoryJob(ctx, db.GetMemoryJobParams{WorkspaceID: parseUUID(ws), ID: auto.ID})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if job.TaskID == previous || job.State != "running" {
+			t.Fatalf("retry did not get a fresh task: %+v", job)
+		}
+		previous = job.TaskID
+	}
+	foreignProject := fx.Project(t, "Other project")
+	foreignRequest := newRequest("POST", "/api/projects/"+foreignProject+"/memories", entryBody)
+	foreignRequest.Header.Set("X-Workspace-ID", ws)
+	testutil.Call(t, testHandler.SaveProjectMemory, withURLParam(foreignRequest, "id", foreignProject)).Want(403)
+
+}

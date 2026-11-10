@@ -321,6 +321,9 @@ func (h *Handler) getOrCreateMikaSession(ctx context.Context, agent db.Agent, wo
 // prompt so the UI can show it read-only. Ordinary agents get "" — their whole
 // prompt is already in the editable Instructions field.
 func systemInstructionsFor(a db.Agent) string {
+	if a.SystemKey.String == "project_memory_manager" {
+		return service.MemoryInstructions
+	}
 	if a.SystemKey.String == service.MikaSystemKey {
 		return service.MikaSystemInstructions(a.Name)
 	}
