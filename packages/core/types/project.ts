@@ -21,6 +21,7 @@ export interface Project {
   issue_count: number;
   done_count: number;
   resource_count: number;
+  memory_preview?: string;
 }
 
 export interface CreateProjectRequest {

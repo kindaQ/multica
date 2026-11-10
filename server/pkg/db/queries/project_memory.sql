@@ -181,3 +181,9 @@ WHERE workspace_id = @workspace_id AND request = '' AND state IN ('pending','run
 
 -- name: BumpWorkspaceMemoryRevisions :exec
 UPDATE project SET memory_revision = memory_revision + 1 WHERE workspace_id = @workspace_id;
+
+-- name: GetProjectMemoryPreviews :many
+SELECT DISTINCT ON (project_id) project_id, left(content, 240)::text AS preview
+FROM project_memory
+WHERE workspace_id = @workspace_id AND project_id = ANY(@project_ids::uuid[]) AND state <> 'deleted'
+ORDER BY project_id, curated DESC, updated_at DESC, id;

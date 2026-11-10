@@ -46,3 +46,5 @@ Examples:
 5. After all intended changes succeed, including a legitimate no-op, run `multica memory finish <project-id> <job-id>`. A run that exits without this receipt is retried. Final output is an internal execution record.
 
 Manual requests use this same workflow. A request can explicitly revise an existing entry. Delete with `multica memory delete <project-id> <memory-id> --revision <revision>`. Scope and permissions are enforced by the server.
+
+Project lists show memory content previews. Opening project memories displays full entries and inline editing in one dialog. Members edit title, content and activation; applicability and provenance are under additional details. Content edits refresh the index excerpt and title keywords. Existing provenance survives deletion of its original issue.

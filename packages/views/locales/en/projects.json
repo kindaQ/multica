@@ -229,6 +229,9 @@
     "version": "v{{revision}}",
     "count_one": "{{count}} memory",
     "count_other": "{{count}} memories",
-    "count_failed": "Unable to load memory count"
+    "count_failed": "Unable to load memory count",
+    "none": "None",
+    "open_project": "Open memories for {{project}}",
+    "details": "Additional details"
   }
 }

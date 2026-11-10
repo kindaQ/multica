@@ -226,6 +226,9 @@
     "inherited": "运行配置继承自 Brain",
     "version": "v{{revision}}",
     "count_other": "{{count}} 条记忆",
-    "count_failed": "无法加载记忆数量"
+    "count_failed": "无法加载记忆数量",
+    "none": "无",
+    "open_project": "查看{{project}}的记忆",
+    "details": "补充信息"
   }
 }

@@ -35,12 +35,12 @@ it("keeps the memory dialog available when the count cannot load", async () => {
   mount(false);
   expect(await screen.findByText("Unable to load memory count")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /^Project memories/ }));
-  expect(await screen.findByRole("button", { name: /Browser testing/ })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Browser testing" })).toBeInTheDocument();
 });
 it("edits with the loaded revision and preserves the draft on conflict", async () => {
   vi.mocked(api.saveProjectMemory).mockRejectedValue(new Error("Memory changed; reload"));
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: /Browser testing/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit memory" }));
   fireEvent.change(screen.getByLabelText("Content"), { target: { value: "Use the signed-in MCP browser" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(api.saveProjectMemory).toHaveBeenCalledWith("project", expect.objectContaining({ expected_revision: 3, content: "Use the signed-in MCP browser" }), "m"));
@@ -50,13 +50,13 @@ it("edits with the loaded revision and preserves the draft on conflict", async (
 it("requires deletion confirmation and awaits the server", async () => {
   let complete!: () => void;
   vi.mocked(api.deleteProjectMemory).mockImplementation(() => new Promise<void>((resolve) => { complete = resolve; }));
-  mount();fireEvent.click(await screen.findByRole("button", { name: /Browser testing/ }));
+  mount();fireEvent.click(await screen.findByRole("button", { name: "Edit memory" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(api.deleteProjectMemory).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
   await waitFor(() => expect(api.deleteProjectMemory).toHaveBeenCalledWith("project", "m", 3));
   expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-  complete();await waitFor(() => expect(screen.queryByRole("heading", { name: "Edit memory" })).not.toBeInTheDocument());
+  complete();await waitFor(() => expect(screen.queryByLabelText("Content")).not.toBeInTheDocument());
 });
 it("shows the manager and queues an explicit memory request", async () => {
   vi.mocked(api.requestProjectMemory).mockResolvedValue({ id: "job", state: "pending", task_id: null, created_at: "", error: "" });
@@ -65,4 +65,28 @@ it("shows the manager and queues an explicit memory request", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Request memory update" }));
   await waitFor(() => expect(api.requestProjectMemory).toHaveBeenCalledWith("project", "Remember the validated database lookup procedure"));
   expect(await screen.findByText("Request queued")).toBeInTheDocument();
+});
+
+it("shows full memory content immediately and edits in the same dialog", async () => {
+  mount();
+  expect(await screen.findByText("Use MCP")).toBeInTheDocument();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Edit memory" }));
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.getByLabelText("Title").tagName).toBe("INPUT");
+  expect(screen.queryByLabelText("Summary")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Keywords")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByText("Use MCP")).toBeInTheDocument();
+});
+it.each(["Use the signed-in browser", ""])("opens the full dialog from a project list preview: %s", async (preview) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><I18nProvider locale="en" resources={{ en: { projects: enProjects, common: enCommon } }}><ProjectMemorySection projectId="project" projectTitle="Example" preview={preview} /></I18nProvider></QueryClientProvider>);
+  const opener = screen.getByRole("button", { name: "Open memories for Example" });
+  expect(opener).toHaveTextContent(preview || "None");
+  expect(api.listProjectMemories).not.toHaveBeenCalled();
+  expect(api.countProjectMemories).not.toHaveBeenCalled();
+  fireEvent.click(opener);
+  expect(await screen.findByText("Use MCP")).toBeInTheDocument();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });

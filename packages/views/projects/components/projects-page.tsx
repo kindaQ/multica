@@ -103,6 +103,7 @@ import {
   CollectionPageHeaderAction,
   CollectionPageState,
 } from "../../layout/collection-page";
+import { ProjectMemorySection } from "./project-memory-section";
 import { ProjectIcon } from "./project-icon";
 import { useT } from "../../i18n";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
@@ -152,19 +153,13 @@ const COLUMN_WIDTHS: Record<ProjectColumnKey, number> = {
   created: 104,
 };
 
-// Fixed tracks: edges 12+12, checkbox 16, name min 200, status 116,
-// kebab 28 = 384, plus the 10 gap-x-3 gaps between the wide template's
-// 11 tracks.
-const FIXED_TRACKS_WIDTH = 384 + 10 * 12;
+// Fixed tracks include the memory preview; optional columns retain their tracks.
+const FIXED_TRACKS_WIDTH = 384 + 240 + 11 * 12;
 
-// Render/track order: checkbox, name, status (core, fixed 116px), priority,
-// progress, lead, issues, created, kebab. MUST be a literal string —
-// Tailwind can't see interpolated `grid-cols-[...]` arbitrary values, so an
-// interpolated width silently drops the whole template and the grid
-// collapses to one column.
+// Keep literal grid templates so Tailwind can generate the arbitrary values.
 const GRID_COLS =
-  "grid-cols-[0.75rem_1rem_minmax(120px,1fr)_116px_1.75rem_0.75rem] " +
-  "@2xl:grid-cols-[0.75rem_1rem_minmax(200px,1fr)_116px_var(--pjc-priority)_var(--pjc-progress)_var(--pjc-lead)_var(--pjc-issues)_var(--pjc-created)_1.75rem_0.75rem]";
+  "grid-cols-[0.75rem_1rem_minmax(120px,1fr)_160px_116px_1.75rem_0.75rem] " +
+  "@2xl:grid-cols-[0.75rem_1rem_minmax(200px,1fr)_240px_116px_var(--pjc-priority)_var(--pjc-progress)_var(--pjc-lead)_var(--pjc-issues)_var(--pjc-created)_1.75rem_0.75rem]";
 
 const stopRowNavigation = (e: MouseEvent) => e.stopPropagation();
 
@@ -401,6 +396,10 @@ function ProjectTableRow({
         </span>
       </ListGridCell>
 
+      <ListGridCell onClick={stopRowNavigation} onAuxClick={stopRowNavigation}>
+        <ProjectMemorySection projectId={project.id} projectTitle={project.title} preview={project.memory_preview ?? ""} />
+      </ListGridCell>
+
       {/* status — core column, always visible */}
       <ListGridCell onClick={stopRowNavigation} onAuxClick={stopRowNavigation}>
         <ProjectStatusBadge project={project} handleUpdate={handleUpdate} align="start" />
@@ -517,6 +516,7 @@ function ProjectTableHeader({
       <ListGridHeaderCell sorted={sorted("name")} onSort={() => onSort("name")}>
         {t(($) => $.table.name)}
       </ListGridHeaderCell>
+      <ListGridHeaderCell>{t(($) => $.memory.title)}</ListGridHeaderCell>
       <ListGridHeaderCell sorted={sorted("status")} onSort={() => onSort("status")}>
         {t(($) => $.table.status)}
       </ListGridHeaderCell>
@@ -817,7 +817,7 @@ export function ProjectsPage() {
   const isCompact = viewMode === "compact";
   const isColVisible = (key: ProjectColumnKey) => !hiddenColumns.includes(key);
 
-  const { data: projects = [], isLoading } = useQuery(projectListOptions(wsId));
+  const { data: projects = [], isLoading } = useQuery({ ...projectListOptions(wsId), refetchInterval: 15_000 });
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: pins = [] } = useQuery({
     ...pinListOptions(wsId, currentUser?.id ?? ""),
@@ -1235,7 +1235,7 @@ export function ProjectsPage() {
           ) : isCompact ? (
             <div className="min-h-0 flex-1 overflow-auto @container">
               <ListGrid
-                className={`${GRID_COLS} @2xl:min-w-[var(--pjc-minw)]`}
+                className={`${GRID_COLS} min-w-[480px] @2xl:min-w-[var(--pjc-minw)]`}
                 style={{
                   ...columnTrackVars(isColVisible),
                   paddingBottom: LIST_GRID_BOTTOM_CLEARANCE,

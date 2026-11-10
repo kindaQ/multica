@@ -1,3 +1,4 @@
+import { ProjectListResponseSchema } from "./schemas";
 import { WorkspaceSchema } from "./workspace-schema";
 import { ProjectMemoryCountSchema, ProjectMemoriesSchema, ProjectMemorySchema, MemoryJobSchema, EMPTY_PROJECT_MEMORIES, type ProjectMemoryWrite, type ProjectMemory, type MemoryJob } from "./memory-schemas";
 import type { ZodType } from "zod";
@@ -4167,7 +4168,8 @@ export class ApiClient {
   async listProjects(params?: { status?: string }): Promise<ListProjectsResponse> {
     const search = new URLSearchParams();
     if (params?.status) search.set("status", params.status);
-    return this.fetch(`/api/projects?${search}`);
+    const endpoint = `/api/projects?${search}`;
+    return parseWithFallback(await this.fetch<unknown>(endpoint), ProjectListResponseSchema, { projects: [], total: 0 }, { endpoint });
   }
 
   async getProject(id: string): Promise<Project> {

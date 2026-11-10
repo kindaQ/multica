@@ -20,7 +20,10 @@ export function projectMemoriesOptions(wsId: string, projectId: string, search =
 }
 export function useProjectMemoryMutations(wsId: string, projectId: string) {
   const qc = useQueryClient();
-  const onSuccess = () => qc.invalidateQueries({ queryKey: memoryKey(wsId, projectId) });
+  const onSuccess = () => Promise.all([
+    qc.invalidateQueries({ queryKey: memoryKey(wsId, projectId) }),
+    qc.invalidateQueries({ queryKey: projectKeys.list(wsId) }),
+  ]);
   const save = useMutation({ mutationFn: ({ id, data }: { id?: string; data: ProjectMemoryWrite }) => api.saveProjectMemory(projectId, data, id), onSuccess });
   const remove = useMutation({ mutationFn: ({ id, revision }: { id: string; revision: number }) => api.deleteProjectMemory(projectId, id, revision), onSuccess });
   const request = useMutation({ mutationFn: (text: string) => api.requestProjectMemory(projectId, text), onSuccess });

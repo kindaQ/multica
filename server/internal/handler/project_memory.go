@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -155,8 +156,25 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 	in.Keywords = redact.Text(in.Keywords)
 	in.Content = redact.Text(in.Content)
 	in.Summary = redact.Text(in.Summary)
+	// Existing provenance remains valid when its original issue has been removed.
+	var previousSources []projectmemory.Source
+	if raw := chi.URLParam(r, "memoryId"); raw != "" {
+		id, valid := parseUUIDOrBadRequest(w, raw, "memory id")
+		if !valid {
+			return
+		}
+		previous, err := h.Queries.GetProjectMemory(r.Context(), db.GetProjectMemoryParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID, ID: id})
+		if err != nil || previous.State == "deleted" {
+			writeError(w, 404, "memory not found")
+			return
+		}
+		_ = json.Unmarshal(previous.Sources, &previousSources)
+	}
 	// Source task references are checked before publishing a project-wide lesson.
 	for index, source := range in.Sources {
+		if slices.Contains(previousSources, source) {
+			continue
+		}
 		in.Sources[index].Note = redact.Text(source.Note)
 		in.Sources[index].IssueID = ""
 		in.Sources[index].ChatSessionID = ""

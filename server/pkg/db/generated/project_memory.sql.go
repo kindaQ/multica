@@ -551,6 +551,43 @@ func (q *Queries) GetProjectMemory(ctx context.Context, arg GetProjectMemoryPara
 	return i, err
 }
 
+const getProjectMemoryPreviews = `-- name: GetProjectMemoryPreviews :many
+SELECT DISTINCT ON (project_id) project_id, left(content, 240)::text AS preview
+FROM project_memory
+WHERE workspace_id = $1 AND project_id = ANY($2::uuid[]) AND state <> 'deleted'
+ORDER BY project_id, curated DESC, updated_at DESC, id
+`
+
+type GetProjectMemoryPreviewsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	ProjectIds  []pgtype.UUID `json:"project_ids"`
+}
+
+type GetProjectMemoryPreviewsRow struct {
+	ProjectID pgtype.UUID `json:"project_id"`
+	Preview   string      `json:"preview"`
+}
+
+func (q *Queries) GetProjectMemoryPreviews(ctx context.Context, arg GetProjectMemoryPreviewsParams) ([]GetProjectMemoryPreviewsRow, error) {
+	rows, err := q.db.Query(ctx, getProjectMemoryPreviews, arg.WorkspaceID, arg.ProjectIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetProjectMemoryPreviewsRow{}
+	for rows.Next() {
+		var i GetProjectMemoryPreviewsRow
+		if err := rows.Scan(&i.ProjectID, &i.Preview); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMemoryRelatedTasks = `-- name: ListMemoryRelatedTasks :many
 SELECT t.id, t.status, t.created_at FROM agent_task_queue t JOIN agent_task_queue source ON source.id = $1
 WHERE t.created_at <= source.created_at AND (t.id=source.id OR (source.issue_id IS NOT NULL AND t.issue_id=source.issue_id) OR (source.chat_session_id IS NOT NULL AND t.chat_session_id=source.chat_session_id))

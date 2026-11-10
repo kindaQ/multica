@@ -60,6 +60,10 @@ vi.mock("@multica/core/projects", () => ({
     selector(mocks.projectViewState),
 }));
 
+vi.mock("./project-memory-section", () => ({
+  ProjectMemorySection: ({ preview, projectTitle }: { preview: string; projectTitle: string }) => <button aria-label={`Open memories for ${projectTitle}`}>{preview || "None"}</button>,
+}));
+
 vi.mock("@multica/core/pins", () => ({
   pinListOptions: () => ({ queryKey: ["pins"] }),
   useCreatePin: () => ({ mutate: mocks.createPin }),
@@ -341,4 +345,13 @@ describe("ProjectsPage compact row navigation", () => {
     expect(push).not.toHaveBeenCalled();
     open.mockRestore();
   });
+});
+
+it.each(["Use the signed-in browser for testing", ""])("opens memory controls without navigating the project row: %s", (preview) => {
+  mocks.projects = [{ ...PROJECT, memory_preview: preview }];
+  const adapter = renderProjects();
+  const opener = screen.getByRole("button", { name: `Open memories for ${PROJECT.title}` });
+  expect(opener).toHaveTextContent(preview || "None");
+  fireEvent.click(opener);
+  expect(adapter.push).not.toHaveBeenCalled();
 });

@@ -262,3 +262,51 @@ func TestProjectMemoryCount(t *testing.T) {
 		t.Fatalf("count must include active and candidate memories only in this project: %d", out.Count)
 	}
 }
+
+func TestProjectMemoryPreviewAndEditingDeletedIssueSource(t *testing.T) {
+	ws := dbfx.Workspace(t, "Memory preview", "memory-preview-"+time.Now().Format("150405.000000000"))
+	fx := testutil.New(dbfx.Pool, ws, testUserID)
+	fx.Member(t, ws, testUserID, "owner")
+	pid := fx.Project(t, "Project with memory")
+	emptyID := fx.Project(t, "Empty project")
+	runtimeID := fx.Runtime(t, "Memory runtime")
+	agentID := fx.Agent(t, "Agent", runtimeID)
+	issueID := fx.Issue(t, "Old test", testutil.Cols{"project_id": pid})
+	taskID := fx.Task(t, agentID, testutil.Cols{"runtime_id": runtimeID, "issue_id": issueID, "status": "completed"})
+	sources := []projectmemory.Source{{TaskID: taskID, IssueID: issueID, Note: "User preference"}}
+	sourceJSON, _ := json.Marshal(sources)
+	content := strings.Repeat("完整的项目记忆。", 50)
+	memoryID := fx.Insert(t, "project_memory", testutil.Cols{"workspace_id": ws, "project_id": pid, "summary": "", "key": "report", "title": "Report", "content": content, "state": "active", "sources": string(sourceJSON), "updated_by": testUserID})
+	fx.Insert(t, "project_memory", testutil.Cols{"workspace_id": ws, "project_id": pid, "summary": "", "key": "deleted", "title": "Deleted", "content": "Deleted memory", "state": "deleted", "curated": true, "updated_by": testUserID})
+	t.Cleanup(func() { fx.Exec(t, "DELETE FROM project_memory_revision WHERE memory_id=$1", memoryID) })
+	request := func(method, path string, body any) *http.Request {
+		r := newRequest(method, path, body)
+		r.Header.Set("X-Workspace-ID", ws)
+		return r
+	}
+	var list struct {
+		Projects []ProjectResponse `json:"projects"`
+	}
+	testutil.Call(t, testHandler.ListProjects, request("GET", "/api/projects", nil)).Want(200).JSON(&list)
+	if len(list.Projects) != 2 {
+		t.Fatalf("project scope: %+v", list.Projects)
+	}
+	for _, project := range list.Projects {
+		if project.MemoryPreview == nil {
+			t.Fatal("missing preview")
+		}
+		if project.ID == pid && *project.MemoryPreview != string([]rune(content)[:240]) {
+			t.Fatalf("preview: %s", *project.MemoryPreview)
+		}
+		if project.ID == emptyID && *project.MemoryPreview != "" {
+			t.Fatalf("empty project preview: %s", *project.MemoryPreview)
+		}
+	}
+	fx.Exec(t, "DELETE FROM issue WHERE id=$1", issueID)
+	write := projectmemory.Write{Key: "report", Title: "Updated", Content: "Updated report", Summary: "Updated report", State: "active", ExpectedRevision: 1, Sources: sources}
+	var updated projectmemory.Entry
+	testutil.Call(t, testHandler.SaveProjectMemory, withURLParams(request("PUT", "/api/projects/"+pid+"/memories/"+memoryID, write), "id", pid, "memoryId", memoryID)).Want(200).JSON(&updated)
+	if updated.Revision != 2 || len(updated.Sources) != 1 || updated.Sources[0] != sources[0] {
+		t.Fatalf("preserved provenance: %+v", updated)
+	}
+}

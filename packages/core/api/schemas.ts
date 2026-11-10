@@ -1427,7 +1427,17 @@ const ProjectSchema = z.object({
   issue_count: z.number().default(0),
   done_count: z.number().default(0),
   resource_count: z.number().default(0),
+  memory_preview: z.string().catch("").default(""),
 }).loose();
+
+export const ProjectListResponseSchema = z.object({
+  projects: z.array(ProjectSchema.extend({
+    status: z.enum(["planned", "in_progress", "paused", "completed", "cancelled"]).catch("planned"),
+    priority: z.enum(["urgent", "high", "medium", "low", "none"]).catch("none"),
+    lead_type: z.enum(["member", "agent"]).nullable().catch(null),
+  })),
+  total: z.number(),
+});
 
 const SearchProjectResultSchema = ProjectSchema.extend({
   match_source: z.string(),

@@ -226,6 +226,9 @@
     "inherited": "実行設定は Brain から継承されます",
     "version": "v{{revision}}",
     "count_other": "{{count}} 件のメモリ",
-    "count_failed": "メモリ件数を読み込めません"
+    "count_failed": "メモリ件数を読み込めません",
+    "none": "なし",
+    "open_project": "{{project}} のメモリを開く",
+    "details": "補足情報"
   }
 }

@@ -43,7 +43,8 @@ type ProjectResponse struct {
 	// /api/projects/{id}/resources. Resources themselves stay out of this
 	// payload to keep parent metadata and child collections separate; clients
 	// that need the list call ListProjectResources directly.
-	ResourceCount int64 `json:"resource_count"`
+	ResourceCount int64   `json:"resource_count"`
+	MemoryPreview *string `json:"memory_preview,omitempty"`
 }
 
 func projectToResponse(p db.Project) ProjectResponse {
@@ -160,10 +161,19 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 	// Batch-fetch issue stats and resource counts for all projects
 	statsMap := make(map[string]db.GetProjectIssueStatsRow)
 	resourceCountMap := make(map[string]int64)
+	memoryPreviewMap := make(map[string]string)
 	if len(projects) > 0 {
 		projectIDs := make([]pgtype.UUID, len(projects))
 		for i, p := range projects {
 			projectIDs[i] = p.ID
+		}
+		previews, previewErr := h.Queries.GetProjectMemoryPreviews(r.Context(), db.GetProjectMemoryPreviewsParams{WorkspaceID: wsUUID, ProjectIds: projectIDs})
+		if previewErr != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load project memory previews")
+			return
+		}
+		for _, preview := range previews {
+			memoryPreviewMap[uuidToString(preview.ProjectID)] = preview.Preview
 		}
 		terminalStatusKeys := h.projectTerminalIssueStatusKeys(r.Context(), wsUUID)
 		stats, statsErr := h.Queries.GetProjectIssueStats(r.Context(), db.GetProjectIssueStatsParams{
@@ -192,6 +202,8 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 			resp[i].DoneCount = s.DoneCount
 		}
 		resp[i].ResourceCount = resourceCountMap[resp[i].ID]
+		preview := memoryPreviewMap[resp[i].ID]
+		resp[i].MemoryPreview = &preview
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"projects": resp, "total": len(resp)})
 }
