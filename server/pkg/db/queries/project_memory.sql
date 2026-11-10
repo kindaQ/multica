@@ -45,22 +45,38 @@ AND state <> 'deleted' AND (NOT curated OR @allow_curated::boolean) RETURNING *;
 INSERT INTO project_memory_revision (memory_id, revision, snapshot) VALUES (@memory_id, @revision, @snapshot);
 
 -- name: RecordTaskMemoryJob :exec
+WITH source_task AS (
+ SELECT t.id, t.issue_id, t.chat_session_id, t.autopilot_run_id,
+        a.workspace_id, COALESCE(t.originator_user_id, a.owner_id) AS requested_by
+ FROM agent_task_queue t JOIN agent a ON a.id = t.agent_id
+ JOIN workspace w ON w.id = a.workspace_id
+ WHERE t.id = @task_id
+ AND (w.settings->'project_memory_enabled') IS DISTINCT FROM 'false'::jsonb
+ AND COALESCE(t.context->>'type','') <> 'memory_consolidation'
+ AND COALESCE(t.trigger_evidence_kind,'') <> 'workflow_check'
+ AND COALESCE(a.system_key,'') <> 'project_memory_manager'
+ AND COALESCE(t.originator_user_id, a.owner_id) IS NOT NULL
+), project_scope AS (
+ SELECT p.workspace_id, p.id AS project_id, t.id AS source_task_id, t.requested_by
+  FROM source_task t
+  LEFT JOIN issue i ON i.id = t.issue_id
+  LEFT JOIN chat_session c ON c.id = t.chat_session_id
+  LEFT JOIN autopilot_run ar ON ar.id = t.autopilot_run_id
+  LEFT JOIN autopilot ap ON ap.id = ar.autopilot_id
+  JOIN project p ON p.id = COALESCE(i.project_id, c.project_id, ap.project_id)
+  WHERE p.workspace_id = t.workspace_id
+  FOR KEY SHARE OF p
+), chat_scope AS (
+ SELECT c.workspace_id, NULL::uuid AS project_id, t.id AS source_task_id, t.requested_by
+  FROM source_task t JOIN chat_session c ON c.id = t.chat_session_id
+  WHERE c.workspace_id = t.workspace_id AND c.project_id IS NULL
+  AND t.issue_id IS NULL AND t.autopilot_run_id IS NULL
+  FOR KEY SHARE OF c
+)
 INSERT INTO project_memory_job (workspace_id, project_id, source_task_id, requested_by)
-SELECT p.workspace_id, p.id, t.id, COALESCE(t.originator_user_id, a.owner_id)
-FROM agent_task_queue t JOIN agent a ON a.id = t.agent_id
-LEFT JOIN issue i ON i.id = t.issue_id
-LEFT JOIN chat_session c ON c.id = t.chat_session_id
-LEFT JOIN autopilot_run ar ON ar.id = t.autopilot_run_id
-LEFT JOIN autopilot ap ON ap.id = ar.autopilot_id
-JOIN project p ON p.id = COALESCE(i.project_id, c.project_id, ap.project_id)
-JOIN workspace w ON w.id = p.workspace_id
-WHERE t.id = @task_id AND p.workspace_id = a.workspace_id
-AND (w.settings->'project_memory_enabled') IS DISTINCT FROM 'false'::jsonb
-AND COALESCE(t.context->>'type','') <> 'memory_consolidation'
-AND COALESCE(t.trigger_evidence_kind,'') <> 'workflow_check'
-AND COALESCE(a.system_key,'') <> 'project_memory_manager'
-AND COALESCE(t.originator_user_id, a.owner_id) IS NOT NULL
-FOR KEY SHARE OF p
+SELECT workspace_id, project_id, source_task_id, requested_by FROM project_scope
+UNION ALL
+SELECT workspace_id, project_id, source_task_id, requested_by FROM chat_scope
 ON CONFLICT (source_task_id) WHERE source_task_id IS NOT NULL DO NOTHING;
 
 -- name: CreateManualMemoryJob :one

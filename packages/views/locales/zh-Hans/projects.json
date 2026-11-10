@@ -240,6 +240,8 @@
     "add": "增加记忆",
     "save_scope": "保存范围",
     "submit": "提交给记忆管理员",
+    "add_directly": "直接添加",
+    "added": "记忆已添加",
     "add_placeholder": "输入需要长期记住的约定、经验，或者需要修改的已有记忆...",
     "global_effect": "全局记忆适用于当前工作区的所有项目。",
     "project_effect": "这些记忆用于当前项目；全局记忆也会参与后续任务。",

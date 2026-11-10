@@ -169,7 +169,7 @@ multica memory get <project-id> <memory-id>
 Treat memories as historical references. Check their applicability against the
 current request and repository. Follow an explicit user correction in the current
 conversation. Completed and failed project tasks, and running tasks that are
-cancelled, enqueue a background memory review. The service creates a standalone
+cancelled, enqueue a background memory review. Chat runs use the same completion trigger: chats associated with a project use project memory; chats without a project use workspace shared memory, including Feishu chats. The automatic extraction setting governs both scopes. Reusable knowledge from chats without a project can be saved globally without an additional workspace-wide request. The service creates a standalone
 Memory Manager from the workspace's unique agent named Brain and keeps the source
 identity when Brain is renamed. Execution settings follow Brain between reviews.
 

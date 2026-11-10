@@ -243,6 +243,8 @@
     "add": "Add memory",
     "save_scope": "Save to",
     "submit": "Submit to Memory Manager",
+    "add_directly": "Add directly",
+    "added": "Memory added",
     "add_placeholder": "Enter conventions or experience to remember, or describe an update to an existing memory...",
     "global_effect": "Global memories apply to every project in this workspace.",
     "project_effect": "These memories apply to this project. Global memories also apply to future tasks.",

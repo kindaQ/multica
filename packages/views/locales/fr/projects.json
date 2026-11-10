@@ -243,6 +243,8 @@
     "add": "Ajouter une mémoire",
     "save_scope": "Enregistrer dans",
     "submit": "Envoyer au gestionnaire de mémoire",
+    "add_directly": "Ajouter directement",
+    "added": "Mémoire ajoutée",
     "add_placeholder": "Saisissez les conventions ou expériences à retenir, ou les modifications à apporter...",
     "global_effect": "Les mémoires globales s’appliquent à tous les projets de cet espace de travail.",
     "project_effect": "Ces mémoires s’appliquent à ce projet. Les mémoires globales s’appliquent aussi aux prochaines tâches.",

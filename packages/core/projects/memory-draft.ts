@@ -13,6 +13,15 @@ function excerpt(value: string, limit: number) {
   return result;
 }
 
+export function newMemoryWrite(content: string, key: string): ProjectMemoryWrite {
+  const body = content.trim();
+  const title = excerpt(body.split(/\r?\n/, 1)[0] ?? body, 180);
+  return {
+    key, title, content: body, summary: excerpt(body, 1600), keywords: title,
+    applicability: "", state: "active", sources: [], expected_revision: 0,
+  };
+}
+
 export function memoryDraftWrite(draft: ProjectMemory, original: ProjectMemory): ProjectMemoryWrite {
   const changed = draft.content !== original.content || draft.title !== original.title;
   return {

@@ -110,6 +110,45 @@ it("queues shared requests without requiring a project", async () => {
   expect(api.requestProjectMemory).not.toHaveBeenCalled();
 });
 
+it.each([false, true])("adds memory directly to the selected scope (shared=%s)", async (shared) => {
+  const save = shared ? api.saveSharedMemory : api.saveProjectMemory;
+  vi.mocked(save).mockResolvedValue({ ...entry, state: "active" });
+  mount(shared);
+  await screen.findByRole("link", { name: /Example\s*1/ });
+  fireEvent.click(screen.getByRole("button", { name: "Add memory" }));
+  expect(screen.getByRole("button", { name: "Add directly" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Content"), { target: { value: "Browser testing\nUse the authenticated MCP browser." } });
+  fireEvent.click(screen.getByRole("button", { name: "Add directly" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(shared ? "ws" : "project", expect.objectContaining({ title: "Browser testing", content: "Browser testing\nUse the authenticated MCP browser.", state: "active", expected_revision: 0, applicability: "" }), undefined));
+  expect(await screen.findByRole("status")).toHaveTextContent("Memory added");
+  expect(screen.getByLabelText("Content")).toHaveValue("");
+  expect(api.requestSharedMemory).not.toHaveBeenCalled();
+  expect(api.requestProjectMemory).not.toHaveBeenCalled();
+  expect(shared ? api.saveProjectMemory : api.saveSharedMemory).not.toHaveBeenCalled();
+});
+
+it("preserves direct additions after failure and blocks both actions while saving", async () => {
+  let reject!: (error: Error) => void;
+  vi.mocked(api.saveSharedMemory).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+  mount(true);
+  fireEvent.click(screen.getByRole("button", { name: "Add memory" }));
+  fireEvent.change(screen.getByLabelText("Content"), { target: { value: "Use the signed-in browser" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add directly" }));
+  await waitFor(() => expect(screen.getByLabelText("Save to")).toBeDisabled());
+  expect(screen.getByRole("button", { name: "Add directly" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Submit to Memory Manager" })).toBeDisabled();
+  reject(new Error("Save unavailable"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Save unavailable");
+  expect(screen.getByLabelText("Content")).toHaveValue("Use the signed-in browser");
+  vi.mocked(api.saveSharedMemory).mockResolvedValue({ ...entry, state: "active" });
+  fireEvent.click(screen.getByRole("button", { name: "Add directly" }));
+  expect(await screen.findByText("Memory added")).toBeInTheDocument();
+  const calls = vi.mocked(api.saveSharedMemory).mock.calls;
+  expect(calls).toHaveLength(2);
+  expect(calls[1]?.[1].key).toBe(calls[0]?.[1].key);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("shows scope counts and links to the global and project views", async () => {
   vi.mocked(api.countSharedMemories).mockResolvedValue({ count: 2 });
   mount(true);
