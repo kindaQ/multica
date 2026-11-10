@@ -249,6 +249,19 @@
     "global_effect": "Global memories apply to every project in this workspace.",
     "project_effect": "These memories apply to this project. Global memories also apply to future tasks.",
     "save_project_effect": "The memory will be saved to the selected project.",
+    "loading_help": {
+      "title": "How memories work",
+      "when_title": "When memories load",
+      "when": "Relevant memories load whenever an agent starts a run or resumes a conversation. Saved changes apply to subsequent runs.",
+      "scope_title": "Which memories load",
+      "scope": "Global memories are available to all projects and chats in this workspace. Tasks and chats associated with a project also load that project’s memories. Chats without a project use global memories.",
+      "context_title": "How agents receive them",
+      "context": "Memory summaries and selected relevant content are added to the current run’s context, within limits on length and quantity. Agents can look up full entries as needed.",
+      "priority_title": "When instructions differ",
+      "priority": "Current user instructions take priority, followed by project conventions, then global conventions. Disabled or deleted memories are excluded from future loading.",
+      "extraction_title": "Automatic extraction",
+      "extraction": "The switch controls experience review after runs finish. Existing memories still load when it is off, and you can still add and edit memories manually."
+    },
     "auto_disabled": "Automatic extraction is off. Existing memories remain available, and you can still add memories manually."
   }
 }

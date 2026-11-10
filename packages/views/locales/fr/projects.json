@@ -249,6 +249,19 @@
     "global_effect": "Les mémoires globales s’appliquent à tous les projets de cet espace de travail.",
     "project_effect": "Ces mémoires s’appliquent à ce projet. Les mémoires globales s’appliquent aussi aux prochaines tâches.",
     "save_project_effect": "La mémoire sera enregistrée dans le projet sélectionné.",
+    "loading_help": {
+      "title": "Comment fonctionnent les mémoires",
+      "when_title": "Quand sont-elles chargées ?",
+      "when": "Les mémoires pertinentes sont chargées à chaque démarrage d’une exécution ou reprise d’une conversation. Les modifications enregistrées s’appliquent aux exécutions suivantes.",
+      "scope_title": "Quelles mémoires sont chargées ?",
+      "scope": "Les mémoires globales sont disponibles pour tous les projets et conversations de cet espace de travail. Les tâches et conversations associées à un projet chargent également ses mémoires. Les conversations sans projet utilisent les mémoires globales.",
+      "context_title": "Comment sont-elles transmises ?",
+      "context": "Les résumés et les contenus pertinents sélectionnés sont ajoutés au contexte de l’exécution, dans des limites de nombre et de longueur. Les agents peuvent consulter les entrées complètes au besoin.",
+      "priority_title": "En cas de consignes différentes",
+      "priority": "Les instructions actuelles de l’utilisateur sont prioritaires, suivies des conventions du projet, puis des conventions globales. Les mémoires désactivées ou supprimées ne sont plus chargées.",
+      "extraction_title": "Extraction automatique",
+      "extraction": "L’interrupteur contrôle l’analyse des expériences après les exécutions. Lorsqu’il est désactivé, les mémoires existantes restent chargées et l’ajout ou la modification manuels restent possibles."
+    },
     "auto_disabled": "L’extraction automatique est désactivée. Les mémoires existantes restent disponibles et l’ajout manuel reste possible."
   }
 }

@@ -15,6 +15,7 @@ import { PageHeader } from "../../layout/page-header";
 import { useT } from "../../i18n";
 import { MemoryCard } from "./project-memory-card";
 import { MemoryRequestForm } from "./memory-request-form";
+import { MemoryLoadingHelp } from "./memory-loading-help";
 import { ClearWorkspaceMemoriesButton, MemoryAutoExtractionSwitch } from "./memory-settings-controls";
 
 export function ProjectMemoryPage({ projectId }: { projectId: string }) {
@@ -74,8 +75,11 @@ function MemoryPageContent({ projectId, globalOnly = false }: { projectId?: stri
   };
   return <div className="flex h-full min-h-0 flex-col">
     <PageHeader>
-      <h1 className="mr-2 flex shrink-0 items-center gap-2 text-body font-medium"><BookOpenText className="size-4" />{t(($) => $.memory.page_title)}</h1>
-      {workspace && <MemoryAutoExtractionSwitch workspace={workspace} canManage={canManage} />}
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <h1 className="mr-2 flex shrink-0 items-center gap-2 text-body font-medium"><BookOpenText className="size-4" />{t(($) => $.memory.page_title)}</h1>
+        {workspace && <MemoryAutoExtractionSwitch workspace={workspace} canManage={canManage} />}
+      </div>
+      <MemoryLoadingHelp />
     </PageHeader>
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
       <nav aria-label={t(($) => $.memory.scope_navigation)} className="flex shrink-0 flex-col border-b p-3 md:w-56 md:border-r md:border-b-0">
