@@ -21,3 +21,5 @@ requires only the completion receipt. Keep historical task and issue references
 in structured sources; the recalled content contains the reusable rule or method.
 For new knowledge about a covered topic, update the existing entry by ID and
 revision. Only an independent new topic gets a new entry.
+
+Workspace memory settings and clearing: Settings → General → Project memory. Automatic extraction defaults to enabled; disabling it preserves recall and manual updates. Clearing all project memories requires two UI confirmations and removes entries and revision history.

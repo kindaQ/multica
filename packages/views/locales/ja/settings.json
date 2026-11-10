@@ -799,7 +799,24 @@
     "prefix_rule": "英字と数字のみ、最大 10 文字です。",
     "prefix_confirm_action": "{{prefix}} に変更",
     "prefix_external_warning": "PR タイトル、ブランチ名、ドキュメント、チャット内の古いキー（{{oldExample}} など）は更新されないため、それらのリンクは機能しなくなります。",
-    "manage_hint": "ワークスペース設定を更新できるのは admin と owner のみです。"
+    "manage_hint": "ワークスペース設定を更新できるのは admin と owner のみです。",
+    "memory": {
+      "section": "プロジェクトの記憶",
+      "enabled": "記憶を自動抽出",
+      "description": "実行完了後にプロジェクトの経験を整理します。無効にしても既存の記憶と手動更新は利用できます。",
+      "clear": "記憶を削除",
+      "confirm_title": "すべてのプロジェクトの記憶を削除しますか？",
+      "confirm_description": "ワークスペース「{{name}}」の全プロジェクトの記憶を削除します。続行しますか？",
+      "cancel": "キャンセル",
+      "continue": "続行",
+      "final_title": "すべての記憶の削除を再確認",
+      "final_description": "ワークスペース「{{name}}」の全プロジェクトの記憶と変更履歴を完全に削除します。待機中および実行中の記憶整理も停止します。この操作は取り消せません。",
+      "confirm_clear": "すべての記憶を削除",
+      "clearing": "削除中...",
+      "cleared": "すべてのプロジェクトの記憶を削除しました",
+      "clear_failed": "記憶を削除できません。再試行してください。",
+      "save_failed": "記憶の設定を保存できません。"
+    }
   },
   "delete_workspace_dialog": {
     "title": "ワークスペースを削除",

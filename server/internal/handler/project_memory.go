@@ -79,7 +79,7 @@ func (h *Handler) GetProjectMemory(w http.ResponseWriter, r *http.Request) {
 }
 
 // memoryWriter binds agent mutations to this project and the server-authenticated task.
-func (h *Handler) memoryWriter(w http.ResponseWriter, r *http.Request, p db.Project) (pgtype.UUID, bool, bool, bool) {
+func (h *Handler) memoryWriter(w http.ResponseWriter, r *http.Request, p db.Project, q *db.Queries) (pgtype.UUID, bool, bool, bool) {
 	user, ok := parseUUIDOrBadRequest(w, r.Header.Get("X-User-ID"), "user id")
 	if !ok {
 		return user, false, false, false
@@ -99,13 +99,13 @@ func (h *Handler) memoryWriter(w http.ResponseWriter, r *http.Request, p db.Proj
 	if !ok {
 		return user, false, false, false
 	}
-	a, err := h.Queries.GetAgent(r.Context(), aid)
+	a, err := q.GetAgent(r.Context(), aid)
 	if err != nil || a.WorkspaceID != p.WorkspaceID || a.SystemKey.String != projectmemory.ManagerKey {
 		writeError(w, 403, "memory manager required")
 		return user, false, false, false
 	}
-	task, err := h.Queries.GetAgentTask(r.Context(), tid)
-	if err != nil || task.AgentID != aid {
+	task, err := q.GetAgentTask(r.Context(), tid)
+	if err != nil || task.AgentID != aid || (task.Status != "queued" && task.Status != "dispatched" && task.Status != "running") {
 		writeError(w, 403, "invalid memory task")
 		return user, false, false, false
 	}
@@ -115,13 +115,18 @@ func (h *Handler) memoryWriter(w http.ResponseWriter, r *http.Request, p db.Proj
 			writeError(w, 403, "invalid memory job")
 			return user, false, false, false
 		}
-		job, err := h.Queries.GetMemoryJob(r.Context(), db.GetMemoryJobParams{WorkspaceID: p.WorkspaceID, ID: jobID})
+		job, err := q.GetMemoryJob(r.Context(), db.GetMemoryJobParams{WorkspaceID: p.WorkspaceID, ID: jobID})
 		if err == nil && job.TaskID == tid && job.State == "running" {
+			ws, e := q.GetWorkspace(r.Context(), p.WorkspaceID)
+			if e != nil || (job.Request == "" && !projectmemory.AutomaticEnabled(ws.Settings)) {
+				writeError(w, 403, "automatic memory extraction is disabled")
+				return user, false, false, false
+			}
 			return aid, false, job.Request != "", true
 		}
 	}
 	if task.ChatSessionID.Valid {
-		c, err := h.Queries.GetChatSession(r.Context(), task.ChatSessionID)
+		c, err := q.GetChatSession(r.Context(), task.ChatSessionID)
 		if err == nil && c.WorkspaceID == p.WorkspaceID && c.ProjectID == p.ID {
 			return aid, false, true, true
 		}
@@ -137,10 +142,6 @@ func memoryUUID(value string) (pgtype.UUID, error) {
 
 func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
-	if !ok {
-		return
-	}
-	actor, human, allowCurated, ok := h.memoryWriter(w, r, p)
 	if !ok {
 		return
 	}
@@ -206,6 +207,14 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	q := h.Queries.WithTx(tx)
+	if _, err = q.MemoryWorkspaceLock(r.Context(), p.WorkspaceID); err != nil {
+		writeError(w, 500, "failed to lock workspace")
+		return
+	}
+	actor, human, allowCurated, ok := h.memoryWriter(w, r, p, q)
+	if !ok {
+		return
+	}
 	if _, err = q.LockMemoryProject(r.Context(), db.LockMemoryProjectParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID}); err != nil {
 		writeError(w, 404, "project not found")
 		return
@@ -246,10 +255,6 @@ func (h *Handler) DeleteProjectMemory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	actor, _, allow, ok := h.memoryWriter(w, r, p)
-	if !ok {
-		return
-	}
 	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "memoryId"), "memory id")
 	if !ok {
 		return
@@ -266,6 +271,14 @@ func (h *Handler) DeleteProjectMemory(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	q := h.Queries.WithTx(tx)
+	if _, err = q.MemoryWorkspaceLock(r.Context(), p.WorkspaceID); err != nil {
+		writeError(w, 500, "failed to lock workspace")
+		return
+	}
+	actor, _, allow, ok := h.memoryWriter(w, r, p, q)
+	if !ok {
+		return
+	}
 	if _, err = q.LockMemoryProject(r.Context(), db.LockMemoryProjectParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID}); err != nil {
 		writeError(w, 404, "project not found")
 		return
@@ -320,6 +333,10 @@ func (h *Handler) RequestProjectMemory(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	q := h.Queries.WithTx(tx)
+	if _, err = q.MemoryWorkspaceLock(r.Context(), p.WorkspaceID); err != nil {
+		writeError(w, 500, "failed to lock workspace")
+		return
+	}
 	if _, err = q.LockMemoryProject(r.Context(), db.LockMemoryProjectParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID}); err != nil {
 		writeError(w, 404, "project not found")
 		return

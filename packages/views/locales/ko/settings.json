@@ -799,7 +799,24 @@
     "prefix_rule": "영문자와 숫자만, 최대 10자까지 사용할 수 있습니다.",
     "prefix_confirm_action": "{{prefix}}(으)로 변경",
     "prefix_external_warning": "PR 제목, 브랜치 이름, 문서, 채팅에 있는 이전 키({{oldExample}} 등)는 업데이트되지 않으므로 해당 링크가 작동하지 않습니다.",
-    "manage_hint": "관리자와 소유자만 워크스페이스 설정을 업데이트할 수 있습니다."
+    "manage_hint": "관리자와 소유자만 워크스페이스 설정을 업데이트할 수 있습니다.",
+    "memory": {
+      "section": "프로젝트 기억",
+      "enabled": "기억 자동 추출",
+      "description": "실행이 끝나면 프로젝트 경험을 정리합니다. 꺼도 기존 기억과 수동 업데이트를 사용할 수 있습니다.",
+      "clear": "기억 삭제",
+      "confirm_title": "모든 프로젝트의 기억을 삭제할까요?",
+      "confirm_description": "“{{name}}” 워크스페이스의 모든 프로젝트 기억을 삭제합니다. 계속할까요?",
+      "cancel": "취소",
+      "continue": "계속",
+      "final_title": "모든 기억 삭제 재확인",
+      "final_description": "“{{name}}” 워크스페이스의 모든 프로젝트 기억과 변경 이력을 영구 삭제합니다. 대기 중이거나 실행 중인 기억 정리도 중단됩니다. 이 작업은 되돌릴 수 없습니다.",
+      "confirm_clear": "모든 기억 삭제",
+      "clearing": "삭제 중...",
+      "cleared": "모든 프로젝트 기억을 삭제했습니다",
+      "clear_failed": "기억을 삭제할 수 없습니다. 다시 시도해 주세요.",
+      "save_failed": "기억 설정을 저장할 수 없습니다."
+    }
   },
   "delete_workspace_dialog": {
     "title": "워크스페이스 삭제",

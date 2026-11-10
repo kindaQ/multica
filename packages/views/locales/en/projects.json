@@ -222,7 +222,8 @@
       "running": "Reviewing",
       "submitted": "Submitted",
       "completed": "Completed",
-      "failed": "Failed"
+      "failed": "Failed",
+      "cancelled": "Cancelled"
     },
     "inherited": "Execution settings are inherited from Brain",
     "version": "v{{revision}}",

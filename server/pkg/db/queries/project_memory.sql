@@ -49,7 +49,9 @@ LEFT JOIN chat_session c ON c.id = t.chat_session_id
 LEFT JOIN autopilot_run ar ON ar.id = t.autopilot_run_id
 LEFT JOIN autopilot ap ON ap.id = ar.autopilot_id
 JOIN project p ON p.id = COALESCE(i.project_id, c.project_id, ap.project_id)
+JOIN workspace w ON w.id = p.workspace_id
 WHERE t.id = @task_id AND p.workspace_id = a.workspace_id
+AND (w.settings->'project_memory_enabled') IS DISTINCT FROM 'false'::jsonb
 AND COALESCE(t.context->>'type','') <> 'memory_consolidation'
 AND COALESCE(t.trigger_evidence_kind,'') <> 'workflow_check'
 AND COALESCE(a.system_key,'') <> 'project_memory_manager'
@@ -65,7 +67,9 @@ VALUES (@workspace_id, @project_id, @requested_by, @request) RETURNING *;
 SELECT pending.* FROM (
  SELECT DISTINCT ON (j.workspace_id) j.* FROM project_memory_job j
  JOIN agent a ON a.workspace_id = j.workspace_id AND a.system_key = 'project_memory_manager' AND a.archived_at IS NULL AND a.runtime_id IS NOT NULL
+ JOIN workspace w ON w.id = j.workspace_id
  WHERE j.state = 'pending' AND j.available_at <= now()
+ AND (j.request <> '' OR (w.settings->'project_memory_enabled') IS DISTINCT FROM 'false'::jsonb)
  AND NOT EXISTS (SELECT 1 FROM agent_task_queue t WHERE t.agent_id = a.id AND t.status IN ('queued','dispatched','running','waiting_local_directory'))
  ORDER BY j.workspace_id, (j.request <> '') DESC, j.created_at
 ) pending ORDER BY (pending.request <> '') DESC, pending.created_at LIMIT 50;
@@ -96,7 +100,7 @@ FROM agent_task_queue t WHERE j.task_id = t.id AND j.state IN ('running','submit
 AND t.status IN ('completed','failed','cancelled');
 
 -- name: MemoryWorkspaceLock :one
-SELECT id FROM workspace WHERE id = @workspace_id FOR UPDATE;
+SELECT * FROM workspace WHERE id = @workspace_id FOR UPDATE;
 
 -- name: GetMemoryManager :one
 SELECT * FROM agent WHERE workspace_id = @workspace_id AND system_key = 'project_memory_manager';
@@ -161,3 +165,19 @@ SELECT EXISTS (
  UNION ALL
  SELECT cm.id FROM chat_message cm JOIN agent_task_queue t ON t.chat_session_id = cm.chat_session_id WHERE t.id = @task_id AND cm.id = @message_id
 );
+
+-- name: CancelWorkspaceMemoryTasks :many
+UPDATE agent_task_queue SET status = 'cancelled', completed_at = now(), prepare_lease_expires_at = NULL,
+ cancelled_by_type = 'system', cancelled_by_id = NULL, cancelled_by_name = NULL
+WHERE status IN ('queued','dispatched','running','waiting_local_directory','deferred')
+AND agent_id IN (SELECT a.id FROM agent a WHERE a.workspace_id = @workspace_id AND a.system_key = 'project_memory_manager')
+AND (@include_manual::boolean OR id IN (
+ SELECT j.task_id FROM project_memory_job j WHERE j.workspace_id = @workspace_id AND j.request = ''
+)) RETURNING *;
+
+-- name: CancelAutomaticMemoryJobs :exec
+UPDATE project_memory_job SET state = 'cancelled', error = '', updated_at = now()
+WHERE workspace_id = @workspace_id AND request = '' AND state IN ('pending','running','submitted');
+
+-- name: BumpWorkspaceMemoryRevisions :exec
+UPDATE project SET memory_revision = memory_revision + 1 WHERE workspace_id = @workspace_id;

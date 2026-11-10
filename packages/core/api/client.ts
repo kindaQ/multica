@@ -1,3 +1,4 @@
+import { WorkspaceSchema } from "./workspace-schema";
 import { ProjectMemoryCountSchema, ProjectMemoriesSchema, ProjectMemorySchema, MemoryJobSchema, EMPTY_PROJECT_MEMORIES, type ProjectMemoryWrite, type ProjectMemory, type MemoryJob } from "./memory-schemas";
 import type { ZodType } from "zod";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
@@ -3150,11 +3151,18 @@ export class ApiClient {
     });
   }
 
+  async clearWorkspaceMemories(id: string): Promise<void> {
+    return this.fetch(`/api/workspaces/${id}/memories`, { method: "DELETE" });
+  }
+
   async updateWorkspace(id: string, data: { name?: string; description?: string; context?: string; settings?: Record<string, unknown>; repos?: WorkspaceRepo[]; issue_prefix?: string; avatar_url?: string }): Promise<Workspace> {
-    return this.fetch(`/api/workspaces/${id}`, {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${id}`, {
       method: "PATCH",
       body: JSON.stringify(data),
     });
+    const result = parseWithFallback<Workspace | null>(raw, WorkspaceSchema.nullable(), null, { endpoint: "PATCH /api/workspaces/{id}" });
+    if (!result) throw new Error("Invalid workspace response");
+    return result;
   }
 
   async listPluginInstallations(workspaceId: string): Promise<PluginInstallationListResponse> {

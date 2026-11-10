@@ -98,8 +98,12 @@ func (s *TaskService) TickProjectMemory(ctx context.Context) error {
 		}
 		var queued db.AgentTaskQueue
 		err = s.runInTx(ctx, func(q *db.Queries) error {
-			if _, e := q.MemoryWorkspaceLock(ctx, job.WorkspaceID); e != nil {
+			ws, e := q.MemoryWorkspaceLock(ctx, job.WorkspaceID)
+			if e != nil {
 				return e
+			}
+			if job.Request == "" && !projectmemory.AutomaticEnabled(ws.Settings) {
+				return nil
 			}
 			locked, e := q.LockMemoryJob(ctx, job.ID)
 			if e != nil {

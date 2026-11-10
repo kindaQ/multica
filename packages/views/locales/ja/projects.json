@@ -220,7 +220,8 @@
       "running": "整理中",
       "submitted": "送信済み",
       "completed": "完了",
-      "failed": "失敗"
+      "failed": "失敗",
+      "cancelled": "キャンセル済み"
     },
     "inherited": "実行設定は Brain から継承されます",
     "version": "v{{revision}}",

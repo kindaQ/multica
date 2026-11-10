@@ -220,7 +220,8 @@
       "running": "정리 중",
       "submitted": "제출됨",
       "completed": "완료",
-      "failed": "실패"
+      "failed": "실패",
+      "cancelled": "취소됨"
     },
     "inherited": "실행 설정은 Brain에서 상속됩니다",
     "version": "v{{revision}}",

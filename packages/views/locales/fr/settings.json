@@ -798,7 +798,24 @@
     "monitor_interval_description": "Délai entre deux exécutions successives de la surveillance",
     "monitor_toast_saved": "Réglages de surveillance enregistrés",
     "monitor_toast_failed": "Échec de l'enregistrement des réglages de surveillance",
-    "manage_hint": "Seuls les administrateurs et les propriétaires peuvent modifier les réglages de l'espace de travail."
+    "manage_hint": "Seuls les administrateurs et les propriétaires peuvent modifier les réglages de l'espace de travail.",
+    "memory": {
+      "section": "Mémoire des projets",
+      "enabled": "Extraire automatiquement les souvenirs",
+      "description": "Analyser les expériences après les exécutions. Les souvenirs existants et les mises à jour manuelles restent disponibles après désactivation.",
+      "clear": "Effacer les souvenirs",
+      "confirm_title": "Effacer les souvenirs de tous les projets ?",
+      "confirm_description": "Tous les souvenirs de chaque projet de l’espace « {{name}} » seront effacés. Continuer ?",
+      "cancel": "Annuler",
+      "continue": "Continuer",
+      "final_title": "Confirmer la suppression de tous les souvenirs",
+      "final_description": "Les souvenirs et leur historique de tous les projets de l’espace « {{name}} » seront définitivement supprimés. Les analyses en attente et en cours seront arrêtées. Cette action est irréversible.",
+      "confirm_clear": "Tout effacer",
+      "clearing": "Suppression...",
+      "cleared": "Tous les souvenirs des projets ont été effacés",
+      "clear_failed": "Impossible d’effacer les souvenirs. Réessayez.",
+      "save_failed": "Impossible d’enregistrer les paramètres de mémoire."
+    }
   },
   "delete_workspace_dialog": {
     "title": "Supprimer l'espace de travail",

@@ -85,3 +85,5 @@ the user, say so and propose a scoped change.
 Do not silently alter routing, briefing, or trigger behavior to make a complaint
 go away. Those are product contracts, and changing one without confirmation
 moves the surprise to somebody else.
+
+Workspace administrators can disable automatic memory extraction or clear all project memories in Settings → General. Automatic extraction defaults to enabled. Disabling it preserves existing recall and manual updates; clearing requires two confirmations and removes entries and revision history.

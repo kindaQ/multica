@@ -18,3 +18,5 @@ Default task snapshots contain reusable content and applicability conditions.
 Historical issue and task references remain in the entry's sources for explicit
 inspection. Applying existing knowledge without learning anything new leaves
 the memory unchanged.
+
+Workspace memory settings and clearing: Settings → General → Project memory. Automatic extraction defaults to enabled; disabling it preserves recall and manual updates. Clearing all project memories requires two UI confirmations and removes entries and revision history.

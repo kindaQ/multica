@@ -220,7 +220,8 @@
       "running": "正在整理",
       "submitted": "已提交",
       "completed": "已完成",
-      "failed": "整理失败"
+      "failed": "整理失败",
+      "cancelled": "已取消"
     },
     "inherited": "运行配置继承自 Brain",
     "version": "v{{revision}}",

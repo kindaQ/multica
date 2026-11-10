@@ -222,7 +222,8 @@
       "running": "Analyse en cours",
       "submitted": "Soumise",
       "completed": "Terminée",
-      "failed": "Échec"
+      "failed": "Échec",
+      "cancelled": "Annulé"
     },
     "inherited": "Les paramètres d’exécution proviennent de Brain",
     "version": "v{{revision}}",

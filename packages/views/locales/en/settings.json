@@ -803,7 +803,24 @@
     "prefix_rule": "Letters and numbers only, up to 10 characters.",
     "prefix_confirm_action": "Change to {{prefix}}",
     "prefix_external_warning": "Old keys such as {{oldExample}} in PR titles, branch names, docs, and chat are not updated, so those links stop working.",
-    "manage_hint": "Only admins and owners can update workspace settings."
+    "manage_hint": "Only admins and owners can update workspace settings.",
+    "memory": {
+      "section": "Project memory",
+      "enabled": "Automatically extract memories",
+      "description": "Review project experience after runs finish. Existing memories and manual updates remain available when disabled.",
+      "clear": "Clear memories",
+      "confirm_title": "Clear all project memories?",
+      "confirm_description": "This will clear all memories from every project in workspace \"{{name}}\". Continue?",
+      "cancel": "Cancel",
+      "continue": "Continue",
+      "final_title": "Confirm clearing all project memories",
+      "final_description": "All project memories and their revision history in workspace \"{{name}}\" will be permanently deleted. Pending and running memory reviews will stop. This cannot be undone.",
+      "confirm_clear": "Clear all memories",
+      "clearing": "Clearing...",
+      "cleared": "All project memories cleared",
+      "clear_failed": "Unable to clear memories. Please retry.",
+      "save_failed": "Unable to save memory settings."
+    }
   },
   "delete_workspace_dialog": {
     "title": "Delete workspace",

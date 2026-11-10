@@ -799,7 +799,24 @@
     "prefix_rule": "只能使用字母和数字，最多 10 个字符。",
     "prefix_confirm_action": "修改为 {{prefix}}",
     "prefix_external_warning": "PR 标题、分支名、文档和聊天里的旧编号（如 {{oldExample}}）不会自动更新，这些链接会失效。",
-    "manage_hint": "只有管理员和所有者可以修改工作区设置。"
+    "manage_hint": "只有管理员和所有者可以修改工作区设置。",
+    "memory": {
+      "section": "项目记忆",
+      "enabled": "自动提取记忆",
+      "description": "运行结束后整理项目经验。关闭后，已有记忆仍可使用，也可手动整理。",
+      "clear": "清理记忆",
+      "confirm_title": "清理所有项目的记忆？",
+      "confirm_description": "将清理工作区\"{{name}}\"中所有项目的全部记忆，是否继续？",
+      "cancel": "取消",
+      "continue": "继续确认",
+      "final_title": "再次确认清理所有项目的记忆",
+      "final_description": "工作区\"{{name}}\"中所有项目的记忆及历史版本都会永久删除，等待中和正在执行的记忆整理任务也会终止。此操作无法撤销。",
+      "confirm_clear": "确认清理全部记忆",
+      "clearing": "正在清理...",
+      "cleared": "已清理所有项目的记忆",
+      "clear_failed": "无法清理记忆，请重试。",
+      "save_failed": "无法保存记忆设置。"
+    }
   },
   "delete_workspace_dialog": {
     "title": "删除工作区",

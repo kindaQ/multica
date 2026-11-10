@@ -39,6 +39,120 @@ func (q *Queries) BumpProjectMemoryRevision(ctx context.Context, arg BumpProject
 	return err
 }
 
+const bumpWorkspaceMemoryRevisions = `-- name: BumpWorkspaceMemoryRevisions :exec
+UPDATE project SET memory_revision = memory_revision + 1 WHERE workspace_id = $1
+`
+
+func (q *Queries) BumpWorkspaceMemoryRevisions(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, bumpWorkspaceMemoryRevisions, workspaceID)
+	return err
+}
+
+const cancelAutomaticMemoryJobs = `-- name: CancelAutomaticMemoryJobs :exec
+UPDATE project_memory_job SET state = 'cancelled', error = '', updated_at = now()
+WHERE workspace_id = $1 AND request = '' AND state IN ('pending','running','submitted')
+`
+
+func (q *Queries) CancelAutomaticMemoryJobs(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, cancelAutomaticMemoryJobs, workspaceID)
+	return err
+}
+
+const cancelWorkspaceMemoryTasks = `-- name: CancelWorkspaceMemoryTasks :many
+UPDATE agent_task_queue SET status = 'cancelled', completed_at = now(), prepare_lease_expires_at = NULL,
+ cancelled_by_type = 'system', cancelled_by_id = NULL, cancelled_by_name = NULL
+WHERE status IN ('queued','dispatched','running','waiting_local_directory','deferred')
+AND agent_id IN (SELECT a.id FROM agent a WHERE a.workspace_id = $1 AND a.system_key = 'project_memory_manager')
+AND ($2::boolean OR id IN (
+ SELECT j.task_id FROM project_memory_job j WHERE j.workspace_id = $1 AND j.request = ''
+)) RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, trigger_summary, force_fresh_session, is_leader_task, wait_reason, initiator_user_id, handoff_note, prepare_lease_expires_at, squad_id, runtime_mcp_overlay, escalation_for_task_id, fire_at, originator_user_id, runtime_connected_apps, coalesced_comment_ids, delivered_comment_ids, chat_input_task_id, chat_finalize_deferred_at, originator_source, delegated_from_task_id, retry_of_task_id, rerun_of_task_id, rule_version_id, trigger_evidence_kind, trigger_evidence_ref_id, accountable_user_id, session_rollout_missing, retired_session_id, quick_actions_disabled, regenerate_quick_actions_for, branch_name, durable_work_dir, channel_context_revision, comment_thread_id, cancelled_by_type, cancelled_by_id, cancelled_by_name, issue_snapshot
+`
+
+type CancelWorkspaceMemoryTasksParams struct {
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	IncludeManual bool        `json:"include_manual"`
+}
+
+func (q *Queries) CancelWorkspaceMemoryTasks(ctx context.Context, arg CancelWorkspaceMemoryTasksParams) ([]AgentTaskQueue, error) {
+	rows, err := q.db.Query(ctx, cancelWorkspaceMemoryTasks, arg.WorkspaceID, arg.IncludeManual)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentTaskQueue{}
+	for rows.Next() {
+		var i AgentTaskQueue
+		if err := rows.Scan(
+			&i.ID,
+			&i.AgentID,
+			&i.IssueID,
+			&i.Status,
+			&i.Priority,
+			&i.DispatchedAt,
+			&i.StartedAt,
+			&i.CompletedAt,
+			&i.Result,
+			&i.Error,
+			&i.CreatedAt,
+			&i.Context,
+			&i.RuntimeID,
+			&i.SessionID,
+			&i.WorkDir,
+			&i.TriggerCommentID,
+			&i.ChatSessionID,
+			&i.AutopilotRunID,
+			&i.Attempt,
+			&i.MaxAttempts,
+			&i.ParentTaskID,
+			&i.FailureReason,
+			&i.TriggerSummary,
+			&i.ForceFreshSession,
+			&i.IsLeaderTask,
+			&i.WaitReason,
+			&i.InitiatorUserID,
+			&i.HandoffNote,
+			&i.PrepareLeaseExpiresAt,
+			&i.SquadID,
+			&i.RuntimeMcpOverlay,
+			&i.EscalationForTaskID,
+			&i.FireAt,
+			&i.OriginatorUserID,
+			&i.RuntimeConnectedApps,
+			&i.CoalescedCommentIds,
+			&i.DeliveredCommentIds,
+			&i.ChatInputTaskID,
+			&i.ChatFinalizeDeferredAt,
+			&i.OriginatorSource,
+			&i.DelegatedFromTaskID,
+			&i.RetryOfTaskID,
+			&i.RerunOfTaskID,
+			&i.RuleVersionID,
+			&i.TriggerEvidenceKind,
+			&i.TriggerEvidenceRefID,
+			&i.AccountableUserID,
+			&i.SessionRolloutMissing,
+			&i.RetiredSessionID,
+			&i.QuickActionsDisabled,
+			&i.RegenerateQuickActionsFor,
+			&i.BranchName,
+			&i.DurableWorkDir,
+			&i.ChannelContextRevision,
+			&i.CommentThreadID,
+			&i.CancelledByType,
+			&i.CancelledByID,
+			&i.CancelledByName,
+			&i.IssueSnapshot,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countProjectMemories = `-- name: CountProjectMemories :one
 SELECT count(*) FROM project_memory
 WHERE workspace_id = $1 AND project_id = $2 AND state <> 'deleted'
@@ -538,7 +652,9 @@ const listPendingMemoryJobs = `-- name: ListPendingMemoryJobs :many
 SELECT pending.id, pending.workspace_id, pending.project_id, pending.source_task_id, pending.requested_by, pending.request, pending.task_id, pending.state, pending.attempts, pending.available_at, pending.created_at, pending.updated_at, pending.error FROM (
  SELECT DISTINCT ON (j.workspace_id) j.id, j.workspace_id, j.project_id, j.source_task_id, j.requested_by, j.request, j.task_id, j.state, j.attempts, j.available_at, j.created_at, j.updated_at, j.error FROM project_memory_job j
  JOIN agent a ON a.workspace_id = j.workspace_id AND a.system_key = 'project_memory_manager' AND a.archived_at IS NULL AND a.runtime_id IS NOT NULL
+ JOIN workspace w ON w.id = j.workspace_id
  WHERE j.state = 'pending' AND j.available_at <= now()
+ AND (j.request <> '' OR (w.settings->'project_memory_enabled') IS DISTINCT FROM 'false'::jsonb)
  AND NOT EXISTS (SELECT 1 FROM agent_task_queue t WHERE t.agent_id = a.id AND t.status IN ('queued','dispatched','running','waiting_local_directory'))
  ORDER BY j.workspace_id, (j.request <> '') DESC, j.created_at
 ) pending ORDER BY (pending.request <> '') DESC, pending.created_at LIMIT 50
@@ -790,14 +906,29 @@ func (q *Queries) MemorySourceMessageExists(ctx context.Context, arg MemorySourc
 }
 
 const memoryWorkspaceLock = `-- name: MemoryWorkspaceLock :one
-SELECT id FROM workspace WHERE id = $1 FOR UPDATE
+SELECT id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, default_visible FROM workspace WHERE id = $1 FOR UPDATE
 `
 
-func (q *Queries) MemoryWorkspaceLock(ctx context.Context, workspaceID pgtype.UUID) (pgtype.UUID, error) {
+func (q *Queries) MemoryWorkspaceLock(ctx context.Context, workspaceID pgtype.UUID) (Workspace, error) {
 	row := q.db.QueryRow(ctx, memoryWorkspaceLock, workspaceID)
-	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i Workspace
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Description,
+		&i.Settings,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Context,
+		&i.Repos,
+		&i.IssuePrefix,
+		&i.IssueCounter,
+		&i.AvatarUrl,
+		&i.AttributionFailClosed,
+		&i.DefaultVisible,
+	)
+	return i, err
 }
 
 const provisionMemoryManager = `-- name: ProvisionMemoryManager :one
@@ -897,7 +1028,9 @@ LEFT JOIN chat_session c ON c.id = t.chat_session_id
 LEFT JOIN autopilot_run ar ON ar.id = t.autopilot_run_id
 LEFT JOIN autopilot ap ON ap.id = ar.autopilot_id
 JOIN project p ON p.id = COALESCE(i.project_id, c.project_id, ap.project_id)
+JOIN workspace w ON w.id = p.workspace_id
 WHERE t.id = $1 AND p.workspace_id = a.workspace_id
+AND (w.settings->'project_memory_enabled') IS DISTINCT FROM 'false'::jsonb
 AND COALESCE(t.context->>'type','') <> 'memory_consolidation'
 AND COALESCE(t.trigger_evidence_kind,'') <> 'workflow_check'
 AND COALESCE(a.system_key,'') <> 'project_memory_manager'
