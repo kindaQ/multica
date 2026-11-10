@@ -47,4 +47,4 @@ Examples:
 
 Manual requests use this same workflow. A request can explicitly revise an existing entry. Delete with `multica memory delete <project-id> <memory-id> --revision <revision>`. Scope and permissions are enforced by the server.
 
-Project lists show memory content previews. Opening project memories displays full entries and inline editing in one dialog. Members edit title, content and activation; applicability and provenance are under additional details. Content edits refresh the index excerpt and title keywords. Existing provenance survives deletion of its original issue.
+Project lists show memory content previews. Opening project memories navigates to the project’s dedicated memories page, with full entries and inline editing. Members edit title, content and activation; applicability and provenance are under additional details. Content edits refresh the index excerpt and title keywords. Existing provenance survives deletion of its original issue.

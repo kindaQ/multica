@@ -24,4 +24,4 @@ revision. Only an independent new topic gets a new entry.
 
 Workspace memory settings and clearing: Settings → General → Project memory. Automatic extraction defaults to enabled; disabling it preserves recall and manual updates. Clearing all project memories requires two UI confirmations and removes entries and revision history.
 
-Project list previews: `ListProjects` batches `GetProjectMemoryPreviews` and returns `memory_preview`. The shared `ProjectMemorySection` opens from the list or project sidebar; `MemoryCard` renders complete content and inline editing. Derived edit metadata is maintained by `memoryDraftWrite`.
+Project list previews: `ListProjects` batches `GetProjectMemoryPreviews` and returns `memory_preview`. The shared `ProjectMemorySection` links from the list or project sidebar to `/{workspace}/projects/{id}/memories`; `ProjectMemoryPage` and `MemoryCard` render complete content and inline editing on web and desktop. Derived edit metadata is maintained by `memoryDraftWrite`.
