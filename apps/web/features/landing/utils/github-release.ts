@@ -70,6 +70,7 @@ export async function fetchLatestRelease(): Promise<LatestRelease> {
     const res = await fetch(GITHUB_RELEASES_URL, {
       next: { revalidate: REVALIDATE_SECONDS },
       headers,
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {
       throw new Error(`GitHub API responded ${res.status}`);
