@@ -451,14 +451,14 @@ describe("LarkAgentBindButton (CTA gate)", () => {
 describe("LarkSquadBindButton", () => {
   beforeEach(resetFixtures);
 
-  it("automatically reuses the leader's existing Bot without another click", async () => {
+  it("shows the server-bound squad Bot without changing its association", async () => {
     installationsRef.current.installations = [
       {
         id: "install-leader",
         workspace_id: "workspace-1",
-        agent_id: "leader-1",
-        target_type: "agent",
-        target_id: "leader-1",
+        agent_id: null,
+        target_type: "squad",
+        target_id: "squad-1",
         app_id: "cli_bot",
         bot_open_id: "ou_bot",
         installer_user_id: "user-1",
@@ -473,20 +473,13 @@ describe("LarkSquadBindButton", () => {
       <LarkSquadBindButton
         squadId="squad-1"
         squadName="Platform"
-        leaderId="leader-1"
       />,
       { wrapper: I18nWrapper },
     );
 
     expect(mockBeginInstall).not.toHaveBeenCalled();
-    await waitFor(() => {
-      expect(mockUseForSquad).toHaveBeenCalledWith(
-        "workspace-1",
-        "install-leader",
-        "squad-1",
-      );
-      expect(mockInvalidate).toHaveBeenCalled();
-    });
+    expect(mockUseForSquad).not.toHaveBeenCalled();
+    expect(screen.getByTestId("lark-agent-bot-disconnect")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Use leader's Feishu Bot/i })).toBeNull();
   });
 
@@ -503,7 +496,6 @@ describe("LarkSquadBindButton", () => {
       <LarkSquadBindButton
         squadId="squad-1"
         squadName="Platform"
-        leaderId="leader-1"
       />,
       { wrapper: I18nWrapper },
     );

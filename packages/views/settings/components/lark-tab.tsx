@@ -459,18 +459,13 @@ export function LarkAgentBindButton({
 export function LarkSquadBindButton({
   squadId,
   squadName,
-  leaderId,
 }: {
   squadId: string;
   squadName: string;
-  leaderId: string;
 }) {
   const { t } = useT("settings");
   const wsId = useWorkspaceId();
   const [dialogRegion, setDialogRegion] = useState<"feishu" | "lark" | null>(null);
-  const [adopting, setAdopting] = useState(false);
-  const adoptionAttemptRef = useRef<string | null>(null);
-  const qc = useQueryClient();
   const { data: listing } = useQuery({
     ...larkInstallationsOptions(wsId),
     enabled: !!wsId,
@@ -481,44 +476,8 @@ export function LarkSquadBindButton({
       installation.target_type === "squad" &&
       installation.target_id === squadId,
   );
-  const leaderInstallation = listing?.installations.find(
-    (installation) =>
-      installation.status === "active" &&
-      installation.target_type !== "squad" &&
-      installation.agent_id === leaderId,
-  );
-
-  useEffect(() => {
-    if (existing || !leaderInstallation) return;
-    const attemptKey = `${leaderInstallation.id}:${squadId}`;
-    if (adoptionAttemptRef.current === attemptKey) return;
-    adoptionAttemptRef.current = attemptKey;
-    setAdopting(true);
-    void api.useLarkInstallationForSquad(wsId, leaderInstallation.id, squadId)
-      .then(async () => {
-        await qc.invalidateQueries({ queryKey: larkKeys.installations(wsId) });
-        toast.success(t(($) => $.lark.toast_squad_bot_connected));
-      })
-      .catch((error) => {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : t(($) => $.lark.toast_squad_bot_connect_failed),
-        );
-      })
-      .finally(() => setAdopting(false));
-  }, [existing, leaderInstallation, qc, squadId, t, wsId]);
-
   if (existing) {
     return <LarkAgentBotConnectedBadge installation={existing} className="w-full" />;
-  }
-  if (leaderInstallation) {
-    return (
-      <div className="flex w-full items-center justify-center gap-2 text-caption text-muted-foreground">
-        <RefreshCw className={cn("h-3.5 w-3.5", adopting && "animate-spin")} />
-        {t(($) => $.lark.using_leader_bot)}
-      </div>
-    );
   }
   if (listing?.install_supported !== true) return null;
   return (

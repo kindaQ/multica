@@ -40,6 +40,12 @@ Squad-routed work runs through the squad's `leader_id` agent. Consequences:
 - squad members are not automatically fanned out;
 - squad `instructions` are leader briefing content, not member prompts.
 
+## Feishu Bot sharing
+
+Binding a squad leader's Feishu Bot automatically associates it with the leader's existing active squad when registration succeeds. Members can immediately use that Bot for notifications. The installer must be allowed to manage the squad. An agent without a squad keeps a personal Bot; a leader of multiple squads must bind from the intended squad. Creating a squad or changing its leader also shares the leader's personal Bot when the acting user can manage both the squad and agent. Existing squad bindings (including explicit disconnections) are preserved. Bots assigned to other squads are not transferred.
+
+Implementation: [Feishu source map](feishu-source-map.md).
+
 ## CLI
 
 Squad commands:

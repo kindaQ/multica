@@ -1,0 +1,10 @@
+# Feishu Bot sharing
+
+- `server/internal/integrations/lark/registration_service.go`: completes registration, squad association and installer binding in one transaction.
+- `server/internal/integrations/lark/registration_target.go`: resolves the existing squad from its leader, checks management permission and preserves existing Bot associations.
+- `server/pkg/db/queries/channel.sql`: discovers the shared Bot for the squad leader and members.
+- `packages/views/settings/components/lark-tab.tsx`: displays the server's binding result and starts explicit agent or squad registration.
+- `server/internal/integrations/lark/registration_target_test.go`: verifies registration, immediate member discovery, reauthorization and rollback.
+
+- `server/internal/handler/squad.go` and `squad_lark.go`: associate an existing personal Bot during squad creation or leader changes and publish the association after commit.
+- `server/internal/handler/squad_lark_test.go`: verifies both operation orders, immediate member access, ownership permissions and preserved bindings.

@@ -7,7 +7,9 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 Connect a Multica agent as a Feishu Bot and team members can DM it in Feishu, @-mention it in a group, or use `/issue` to create issues. Conversations and run records are still saved to the Multica workspace.
 
-Each Bot maps to exactly one agent. To use several agents in Feishu, connect a Bot for each of them.
+When the agent leads one existing active squad, binding its Bot automatically shares it with that squad. Members can immediately send notifications through the same Bot. Agents without a squad keep a personal Bot. If the agent leads multiple squads, bind from the intended squad. The installer needs permission to manage that squad.
+
+Creating a squad or changing its leader also shares the leader’s existing personal Bot when the acting user can manage both the squad and the agent. Existing squad connections are preserved, including explicit disconnections; a Bot already assigned to another squad is not transferred.
 
 ## Connect a Bot
 

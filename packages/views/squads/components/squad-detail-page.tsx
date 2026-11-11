@@ -235,7 +235,6 @@ export function SquadDetailPage() {
               <LarkSquadBindButton
                 squadId={squad.id}
                 squadName={squad.name}
-                leaderId={squad.leader_id}
               />
             ) : null
           }

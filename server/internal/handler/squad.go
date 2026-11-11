@@ -288,7 +288,14 @@ func (h *Handler) CreateSquad(w http.ResponseWriter, r *http.Request) {
 		avatarURL = pgtype.Text{String: accepted, Valid: true}
 	}
 
-	squad, err := h.Queries.CreateSquad(r.Context(), db.CreateSquadParams{
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create squad")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
+	squad, err := qtx.CreateSquad(r.Context(), db.CreateSquadParams{
 		WorkspaceID: wsUUID,
 		Name:        req.Name,
 		Description: req.Description,
@@ -302,12 +309,27 @@ func (h *Handler) CreateSquad(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Auto-add leader as a member with role "leader".
-	h.Queries.AddSquadMember(r.Context(), db.AddSquadMemberParams{
+	_, err = qtx.AddSquadMember(r.Context(), db.AddSquadMemberParams{
 		SquadID:    squad.ID,
 		MemberType: "agent",
 		MemberID:   leaderUUID,
 		Role:       "leader",
 	})
+
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to add squad leader")
+		return
+	}
+	installationID, err := associateSquadLeaderBot(r.Context(), qtx, squad, member, leaderAgent)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to associate squad Bot")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create squad")
+		return
+	}
+	h.publishSquadBotAssociation(workspaceID, uuidToString(member.UserID), installationID)
 
 	resp, err := h.squadToResponseWithPreview(r.Context(), squad)
 	if err != nil {
@@ -408,6 +430,7 @@ func (h *Handler) UpdateSquad(w http.ResponseWriter, r *http.Request) {
 	}
 
 	newLeaderRuntimeBound := true
+	var leaderForBot db.Agent
 	if req.LeaderID != nil {
 		lid, ok := parseUUIDOrBadRequest(w, *req.LeaderID, "leader_id")
 		if !ok {
@@ -447,12 +470,21 @@ func (h *Handler) UpdateSquad(w http.ResponseWriter, r *http.Request) {
 		}
 		params.LeaderID = lid
 		newLeaderRuntimeBound = newLeader.RuntimeID.Valid
+		leaderForBot = newLeader
 	}
 
 	updated, err := qtx.UpdateSquad(r.Context(), params)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update squad")
 		return
+	}
+	var installationID pgtype.UUID
+	if req.LeaderID != nil {
+		installationID, err = associateSquadLeaderBot(r.Context(), qtx, updated, member, leaderForBot)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to associate squad Bot")
+			return
+		}
 	}
 	var pausedAutopilots []db.Autopilot
 	if req.LeaderID != nil && !newLeaderRuntimeBound {
@@ -466,6 +498,8 @@ func (h *Handler) UpdateSquad(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to update squad")
 		return
 	}
+
+	h.publishSquadBotAssociation(workspaceID, uuidToString(member.UserID), installationID)
 
 	resp, err := h.squadToResponseWithPreview(r.Context(), updated)
 	if err != nil {

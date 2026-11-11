@@ -767,6 +767,17 @@ func (s *RegistrationService) finishSuccess(ctx context.Context, sess *registrat
 	}
 	defer tx.Rollback(ctx)
 	qtx := s.queries.WithTx(tx)
+	params, err := registrationInstallationTarget(ctx, qtx, UpsertInstallationParams{
+		WorkspaceID: sess.workspaceID, AgentID: sess.agentID,
+		TargetType: string(sess.targetType), TargetID: sess.targetID,
+		AppID: res.ClientID, AppSecretEncrypted: sealed,
+		BotOpenID: string(info.OpenID), BotUnionID: textOrNull(info.UnionID),
+		InstallerUserID: sess.initiatorID, Region: string(region),
+	})
+	if err != nil {
+		s.markError(sess, RegistrationReasonInstallationConflict, err.Error())
+		return
+	}
 
 	// If the same Feishu app (app_id) is held by a DEAD prior owner — a revoked
 	// placeholder left by a DIFFERENT logical target, or an orphan whose
@@ -782,8 +793,8 @@ func (s *RegistrationService) finishSuccess(ctx context.Context, sess *registrat
 	if err := qtx.ReclaimDeadInstallationByAppID(
 		ctx,
 		sess.workspaceID,
-		string(sess.targetType),
-		sess.targetID,
+		params.TargetType,
+		params.TargetID,
 		res.ClientID,
 	); err != nil {
 		s.cfg.Logger.Warn("lark registration: reclaim dead installation",
@@ -792,18 +803,7 @@ func (s *RegistrationService) finishSuccess(ctx context.Context, sess *registrat
 		return
 	}
 
-	inst, err := qtx.UpsertLarkInstallation(ctx, UpsertInstallationParams{
-		WorkspaceID:        sess.workspaceID,
-		AgentID:            sess.agentID,
-		TargetType:         string(sess.targetType),
-		TargetID:           sess.targetID,
-		AppID:              res.ClientID,
-		AppSecretEncrypted: sealed,
-		BotOpenID:          string(info.OpenID),
-		BotUnionID:         textOrNull(info.UnionID),
-		InstallerUserID:    sess.initiatorID,
-		Region:             string(region),
-	})
+	inst, err := qtx.UpsertLarkInstallation(ctx, params)
 	if err != nil {
 		s.cfg.Logger.Warn("lark registration: upsert installation",
 			"session_id", sess.id, "err", err)
