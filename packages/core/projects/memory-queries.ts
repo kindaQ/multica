@@ -27,6 +27,7 @@ export function useProjectMemoryMutations(wsId: string, projectId?: string) {
   const save = useMutation({ mutationFn: ({ id, data }: { id?: string; data: ProjectMemoryWrite }) => projectId ? api.saveProjectMemory(projectId, data, id) : api.saveSharedMemory(wsId, data, id), onSuccess });
   const remove = useMutation({ mutationFn: ({ id, revision }: { id: string; revision: number }) => projectId ? api.deleteProjectMemory(projectId, id, revision) : api.deleteSharedMemory(wsId, id, revision), onSuccess });
   const request = useMutation({ mutationFn: (text: string) => projectId ? api.requestProjectMemory(projectId, text) : api.requestSharedMemory(wsId, text), onSuccess });
-  return { save, remove, request };
+  const retry = useMutation({ mutationFn: (jobId: string) => api.retryMemoryJob(wsId, jobId, projectId), onSuccess });
+  return { save, remove, request, retry };
 }
 export type { ProjectMemory, ProjectMemoryWrite } from "../api/memory-schemas";

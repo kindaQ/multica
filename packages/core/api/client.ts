@@ -4220,6 +4220,14 @@ export class ApiClient {
     return result;
   }
 
+  async retryMemoryJob(workspaceId: string, jobId: string, projectId?: string) {
+    const base = projectId ? `/api/projects/${projectId}/memories` : `/api/workspaces/${workspaceId}/shared-memories`;
+    const raw = await this.fetch<unknown>(`${base}/jobs/${jobId}/retry`, { method: "POST" });
+    const result = parseWithFallback<MemoryJob | null>(raw, MemoryJobSchema.nullable(), null, { endpoint: "POST memories/jobs/retry" });
+    if (!result) throw new Error("Invalid memory retry response");
+    return result;
+  }
+
   async countSharedMemories(workspaceId: string) {
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/shared-memories/count`);
     const result = parseWithFallback<{ count: number } | null>(raw, ProjectMemoryCountSchema.nullable(), null, { endpoint: "GET /api/workspaces/{id}/shared-memories/count" });

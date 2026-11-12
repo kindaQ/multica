@@ -49,7 +49,7 @@ it("requires deletion confirmation and awaits the server", async () => {
   complete();await waitFor(() => expect(screen.queryByLabelText("Content")).not.toBeInTheDocument());
 });
 it("shows the manager and queues an explicit memory request", async () => {
-  vi.mocked(api.requestProjectMemory).mockResolvedValue({ id: "job", state: "pending", task_id: null, created_at: "", error: "" });
+  vi.mocked(api.requestProjectMemory).mockResolvedValue({ id: "job", state: "pending", available_at: "", source_title: "", task_id: null, created_at: "", error: "" });
   mount();expect(await screen.findByRole("link", { name: "Memory Manager" })).toHaveAttribute("href", "/ws/agents/manager");
   fireEvent.click(screen.getByRole("button", { name: "Add memory" }));
   fireEvent.change(screen.getByLabelText("Content"), { target: { value: "Remember the validated database lookup procedure" } });
@@ -99,7 +99,7 @@ it("shows both scopes on the all memories page and edits the shared scope", asyn
   expect(api.saveProjectMemory).not.toHaveBeenCalled();
 });
 it("queues shared requests without requiring a project", async () => {
-  vi.mocked(api.requestSharedMemory).mockResolvedValue({ id: "job", state: "pending", task_id: null, created_at: "", error: "" });
+  vi.mocked(api.requestSharedMemory).mockResolvedValue({ id: "job", state: "pending", available_at: "", source_title: "", task_id: null, created_at: "", error: "" });
   mount(true);
   expect(await screen.findByRole("heading", { name: "All memories" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Add memory" }));

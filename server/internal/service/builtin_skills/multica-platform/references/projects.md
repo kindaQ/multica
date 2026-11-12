@@ -168,15 +168,14 @@ multica memory get <project-id> <memory-id>
 
 Treat memories as historical references. Check their applicability against the
 current request and repository. Follow an explicit user correction in the current
-conversation. Completed and failed project tasks, and running tasks that are
-cancelled, enqueue a background memory review. Chat runs use the same completion trigger: chats associated with a project use project memory; chats without a project use workspace shared memory, including Feishu chats. The automatic extraction setting governs both scopes. Reusable knowledge from chats without a project can be saved globally without an additional workspace-wide request. The service creates a standalone
+conversation. Each Issue or chat becomes eligible for background memory extraction after 3 hours of inactivity by default. The service checks every 10 minutes and postpones extraction while source tasks are pending or running. Members can change the idle duration on the Memories page. Multiple runs share incremental extraction progress. Project-associated interactions use project scope; unassigned chats and Issues use workspace shared scope, including Feishu chats. The automatic extraction setting governs both scopes. The service creates a standalone
 Memory Manager from the workspace's unique agent named Brain and keeps the source
 identity when Brain is renamed. Execution settings follow Brain between reviews.
 
 The Memory Manager reads user interactions and tool records to retain reusable
 preferences, validated procedures, and corrections. It writes through the memory
 API and does not publish issue comments. A user's request to remember something
-in an issue comment is reviewed when the responding task ends. No keyword parser
+in an issue comment is reviewed after that Issue reaches the configured idle period. Submitting directly to the Memory Manager from the Memories page enters the manual queue immediately. No keyword parser
 creates an additional task from the comment.
 
 Members manage entries from the project page: search, edit, disable, delete, and

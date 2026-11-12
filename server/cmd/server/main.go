@@ -834,6 +834,11 @@ func main() {
 	if err := schedulerMgr.Register(scheduler.SearchIndexChangePruneJob(queries)); err != nil {
 		slog.Warn("scheduler: failed to register search index change prune job", "error", err)
 	}
+	if err := schedulerMgr.Register(scheduler.IdleMemoryScanJob(taskSvc)); err != nil {
+		slog.Error("register memory scan", "error", err)
+		os.Exit(1)
+	}
+
 	if err := schedulerMgr.Register(scheduler.ProjectMemoryJob(taskSvc)); err != nil {
 		slog.Error("scheduler: register project memory", "error", err)
 	}

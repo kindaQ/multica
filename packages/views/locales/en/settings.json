@@ -809,7 +809,7 @@
       "enabled": "Automatically extract memories",
       "state_on": "On",
       "state_off": "Off",
-      "active_description": "Automatically review experience after each run across all projects and chats in this workspace.",
+      "active_description": "Automatically review conversations after the selected idle period. Checked every 10 minutes.",
       "description": "Automatic extraction is off. Existing memories and manual additions remain available.",
       "clear": "Clear all memories",
       "confirm_title": "Clear all memories?",
@@ -824,7 +824,9 @@
       "clear_failed": "Unable to clear memories. Please retry.",
       "save_failed": "Unable to save memory settings.",
       "shared_title": "Workspace shared memories",
-      "manage_shared": "Manage shared memories"
+      "manage_shared": "Manage shared memories",
+      "idle_label": "Review after idle",
+      "idle_hours": "{{count}} hours"
     }
   },
   "delete_workspace_dialog": {

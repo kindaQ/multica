@@ -40,6 +40,9 @@ func TestWorkspaceMemorySettingsAndClear(t *testing.T) {
 		if err := service.SettleTerminalTaskState(ctx, q, task); err != nil {
 			t.Fatal(err)
 		}
+		if err := svc.ScanIdleMemories(ctx); err != nil {
+			t.Fatal(err)
+		}
 		return id
 	}
 	request := func(method string, body any) *http.Request {
@@ -50,12 +53,16 @@ func TestWorkspaceMemorySettingsAndClear(t *testing.T) {
 	setEnabled := func(enabled bool) {
 		testutil.Call(t, testHandler.UpdateWorkspace, request("PATCH", map[string]any{"settings": map[string]any{"project_memory_enabled": enabled}})).Want(200)
 	}
-	source := complete()
+	complete()
+	ageMemoryEvidence(t, fx, ws)
+	if err := svc.ScanIdleMemories(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := svc.TickProjectMemory(ctx); err != nil {
 		t.Fatal(err)
 	}
 	var auto db.ProjectMemoryJob
-	fx.QueryRow(t, "SELECT id FROM project_memory_job WHERE source_task_id=$1", source).Scan(&auto.ID)
+	fx.QueryRow(t, "SELECT id FROM project_memory_job WHERE workspace_id=$1 AND request=''", ws).Scan(&auto.ID)
 	auto, err = q.GetMemoryJob(ctx, db.GetMemoryJobParams{WorkspaceID: parseUUID(ws), ID: auto.ID})
 	if err != nil || auto.State != "running" {
 		t.Fatalf("default-on extraction: %v %+v", err, auto)
@@ -70,9 +77,9 @@ func TestWorkspaceMemorySettingsAndClear(t *testing.T) {
 	if task.Status != "cancelled" || auto.State != "cancelled" {
 		t.Fatalf("automatic review still active: %s %s", task.Status, auto.State)
 	}
-	disabledSource := complete()
+	complete()
 	var count int
-	fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE source_task_id=$1", disabledSource).Scan(&count)
+	fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE workspace_id=$1 AND interaction_id IS NOT NULL AND state='waiting_idle'", ws).Scan(&count)
 	if count != 0 {
 		t.Fatal("disabled workspace recorded automatic review")
 	}
@@ -95,12 +102,15 @@ func TestWorkspaceMemorySettingsAndClear(t *testing.T) {
 		t.Fatalf("disabled workspace lost recall: %v %+v", err, snap)
 	}
 	setEnabled(true)
-	reenabled := complete()
-	fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE source_task_id=$1", reenabled).Scan(&count)
+	complete()
+	fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE workspace_id=$1 AND interaction_id IS NOT NULL AND state='waiting_idle'", ws).Scan(&count)
 	if count != 1 {
 		t.Fatal("reenabling did not resume extraction")
 	}
 	testutil.Call(t, testHandler.UpdateWorkspace, request("PATCH", map[string]any{"settings": map[string]any{"project_memory_enabled": "false"}})).Want(400)
+	for _, value := range []any{0, 49, 2.5, "3", nil} {
+		testutil.Call(t, testHandler.UpdateWorkspace, request("PATCH", map[string]any{"settings": map[string]any{"memory_idle_hours": value}})).Want(400)
+	}
 	// A separate workspace's entries and revisions must survive clearing.
 	other := dbfx.Project(t, "Other workspace memory")
 	otherMemory := dbfx.Insert(t, "project_memory", testutil.Cols{"workspace_id": testWorkspaceID, "project_id": other, "key": "other", "title": "Other", "summary": "Other", "content": "Keep this", "updated_by": testUserID})
@@ -143,8 +153,8 @@ func TestWorkspaceMemorySettingsAndClear(t *testing.T) {
 	testutil.Call(t, testHandler.SaveProjectMemory, stale).Want(403)
 	// Cleanup is idempotent; future runs can still extract when enabled.
 	testutil.Call(t, testHandler.ClearWorkspaceMemories, request("DELETE", nil)).Want(204)
-	future := complete()
-	fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE source_task_id=$1", future).Scan(&count)
+	complete()
+	fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE workspace_id=$1 AND interaction_id IS NOT NULL AND state='waiting_idle'", ws).Scan(&count)
 	if count != 1 {
 		t.Fatal("clear unexpectedly disabled extraction")
 	}

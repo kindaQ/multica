@@ -35,6 +35,9 @@ func init() {
 		case "sources":
 			cmd.Flags().Int("after", 0, "Read messages after sequence")
 			cmd.Flags().String("task", "", "Read a related task")
+			cmd.Flags().String("message", "", "Read a source message from this interaction")
+		case "finish":
+			cmd.Flags().String("summary", "", "Brief context for the next incremental review")
 		case "save":
 			cmd.Flags().String("file", "", "UTF-8 JSON memory file")
 			cmd.Flags().String("id", "", "Existing memory ID to update")
@@ -103,10 +106,12 @@ func runMemory(cmd *cobra.Command, args []string) error {
 	case "sources":
 		after, _ := cmd.Flags().GetInt("after")
 		task, _ := cmd.Flags().GetString("task")
-		q := url.Values{"after": {strconv.Itoa(after)}, "task_id": {task}}
+		message, _ := cmd.Flags().GetString("message")
+		q := url.Values{"after": {strconv.Itoa(after)}, "task_id": {task}, "message_id": {message}}
 		err = client.GetJSON(ctx, path+"/jobs/"+url.PathEscape(args[1])+"/sources?"+q.Encode(), &out)
 	case "finish":
-		err = client.PostJSON(ctx, path+"/jobs/"+url.PathEscape(args[1])+"/finish", map[string]any{}, &out)
+		summary, _ := cmd.Flags().GetString("summary")
+		err = client.PostJSON(ctx, path+"/jobs/"+url.PathEscape(args[1])+"/finish", map[string]any{"summary": summary}, &out)
 	case "request":
 		text, _ := cmd.Flags().GetString("text")
 		err = client.PostJSON(ctx, path+"/requests", map[string]string{"request": text}, &out)

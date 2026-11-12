@@ -223,7 +223,8 @@
       "submitted": "Soumise",
       "completed": "Terminée",
       "failed": "Échec",
-      "cancelled": "Annulé"
+      "cancelled": "Annulé",
+      "waiting_idle": "En attente d’inactivité"
     },
     "inherited": "Les paramètres d’exécution proviennent de Brain",
     "version": "v{{revision}}",
@@ -260,7 +261,7 @@
       "priority_title": "En cas de consignes différentes",
       "priority": "Les instructions actuelles de l’utilisateur sont prioritaires, suivies des conventions du projet, puis des conventions globales. Les mémoires désactivées ou supprimées ne sont plus chargées.",
       "extraction_title": "Extraction automatique",
-      "extraction": "L’interrupteur contrôle l’analyse des expériences après les exécutions. Lorsqu’il est désactivé, les mémoires existantes restent chargées et l’ajout ou la modification manuels restent possibles."
+      "extraction": "L’extraction vérifie les tâches et discussions toutes les 10 minutes, après 3 heures d’inactivité par défaut. Les souvenirs existants, l’ajout manuel et la modification restent disponibles après désactivation."
     },
     "auto_disabled": "L’extraction automatique est désactivée. Les mémoires existantes restent disponibles et l’ajout manuel reste possible."
   }

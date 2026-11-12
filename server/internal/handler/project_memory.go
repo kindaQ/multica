@@ -161,6 +161,13 @@ func (h *Handler) memoryWriter(w http.ResponseWriter, r *http.Request, p memoryS
 				writeError(w, 403, "automatic memory extraction is disabled")
 				return user, false, false, false
 			}
+			if job.InteractionID.Valid {
+				valid, e := q.MemoryJobSourceExists(r.Context(), db.MemoryJobSourceExistsParams{InteractionID: job.InteractionID, ProjectID: job.ProjectID})
+				if e != nil || !valid {
+					writeError(w, 409, "memory source changed or was removed")
+					return user, false, false, false
+				}
+			}
 			return aid, false, job.Request != "", true
 		}
 	}
@@ -216,6 +223,24 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 		in.Sources[index].Note = redact.Text(source.Note)
 		in.Sources[index].IssueID = ""
 		in.Sources[index].ChatSessionID = ""
+		if source.MessageID != "" && r.Header.Get("X-Actor-Source") == "task_token" {
+			taskID, valid := parseUUIDOrBadRequest(w, r.Header.Get("X-Task-ID"), "task id")
+			if !valid {
+				return
+			}
+			evidence, err := h.Queries.GetMemoryJobEvidenceSource(r.Context(), db.GetMemoryJobEvidenceSourceParams{
+				WorkspaceID: p.WorkspaceID, TaskID: taskID, MessageID: source.MessageID, SourceTaskID: source.TaskID,
+			})
+			if err == nil {
+				if evidence.SourceKind == "issue" {
+					in.Sources[index].IssueID = uuidToString(evidence.SourceID)
+				}
+				if evidence.SourceKind == "chat" {
+					in.Sources[index].ChatSessionID = uuidToString(evidence.SourceID)
+				}
+				continue
+			}
+		}
 		if source.MessageID != "" && source.TaskID == "" {
 			writeError(w, 400, "message source requires a task")
 			return
@@ -433,6 +458,35 @@ func (h *Handler) ProjectMemorySources(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if j.InteractionID.Valid {
+		valid, err := h.Queries.MemoryJobSourceExists(r.Context(), db.MemoryJobSourceExistsParams{InteractionID: j.InteractionID, ProjectID: j.ProjectID})
+		if err != nil || !valid {
+			writeError(w, 409, "memory source changed or was removed")
+			return
+		}
+		if raw := r.URL.Query().Get("message_id"); raw != "" {
+			id, ok := parseUUIDOrBadRequest(w, raw, "message id")
+			if !ok {
+				return
+			}
+			body, err := h.Queries.GetMemoryEvidenceByID(r.Context(), db.GetMemoryEvidenceByIDParams{InteractionID: j.InteractionID, EventID: id, UntilAt: j.SourceEndAt})
+			if err != nil {
+				writeError(w, 404, "source message not found")
+				return
+			}
+			writeJSON(w, 200, map[string]any{"detail": projectmemory.EvidenceDetail(body)})
+			return
+		}
+		progress, err := h.Queries.GetMemoryInteractionProgress(r.Context(), j.InteractionID)
+		if err != nil {
+			writeError(w, 500, "failed to read memory context")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"request": j.Request, "evidence": json.RawMessage(j.SourcePayload),
+			"previous_summary": j.PreviousSummary, "has_more": j.HasMore, "source_kind": progress.SourceKind,
+			"source_id": uuidToString(progress.SourceID), "messages": []any{}, "related_tasks": []any{}, "next_after": nil})
+		return
+	}
 	response := map[string]any{"request": j.Request, "cutoff": j.CreatedAt.Time.Format(time.RFC3339), "source_task_id": uuidToPtr(j.SourceTaskID), "messages": []any{}, "related_tasks": []any{}, "interaction": nil, "next_after": nil}
 	if j.SourceTaskID.Valid {
 		source, err := h.Queries.GetAgentTask(r.Context(), j.SourceTaskID)
@@ -514,9 +568,53 @@ func (h *Handler) FinishProjectMemory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "running memory task required")
 		return
 	}
-	row, err := h.Queries.SubmitMemoryJob(r.Context(), j.TaskID)
+	var body struct {
+		Summary string `json:"summary"`
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 12000)).Decode(&body); err != nil {
+			writeError(w, 400, "invalid summary")
+			return
+		}
+	}
+	if len(body.Summary) > 8000 {
+		writeError(w, 400, "summary too long")
+		return
+	}
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, 500, "failed to finish memory")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	q := h.Queries.WithTx(tx)
+	ws, err := q.MemoryWorkspaceLock(r.Context(), j.WorkspaceID)
+	if err != nil {
+		writeError(w, 500, "failed to finish memory")
+		return
+	}
+	if j.Request == "" && !projectmemory.AutomaticEnabled(ws.Settings) {
+		writeError(w, 409, "automatic extraction disabled")
+		return
+	}
+	if j.InteractionID.Valid {
+		valid, e := q.MemoryJobSourceExists(r.Context(), db.MemoryJobSourceExistsParams{InteractionID: j.InteractionID, ProjectID: j.ProjectID})
+		if e != nil || !valid {
+			writeError(w, 409, "memory source changed or was removed")
+			return
+		}
+	}
+	row, err := q.SubmitMemoryJob(r.Context(), j.TaskID)
 	if err != nil {
 		writeError(w, 409, "memory job already submitted or not running")
+		return
+	}
+	err = q.CompleteMemoryInteraction(r.Context(), db.CompleteMemoryInteractionParams{JobID: j.ID, ContextSummary: redact.Text(body.Summary)})
+	if err == nil {
+		err = tx.Commit(r.Context())
+	}
+	if err != nil {
+		writeError(w, 500, "failed to finish memory")
 		return
 	}
 	writeJSON(w, 200, row)
@@ -584,4 +682,21 @@ func (h *Handler) memoryTaskProject(ctx context.Context, t db.AgentTaskQueue) pg
 		}
 	}
 	return pgtype.UUID{}
+}
+
+func (h *Handler) RetryProjectMemory(w http.ResponseWriter, r *http.Request) {
+	if isMachineCredentialActor(r) {
+		writeError(w, 403, "member required")
+		return
+	}
+	j, ok := h.memoryJobForRequest(w, r)
+	if !ok {
+		return
+	}
+	row, err := h.Queries.RetryMemoryJob(r.Context(), db.RetryMemoryJobParams{ID: j.ID, WorkspaceID: j.WorkspaceID})
+	if err != nil {
+		writeError(w, 409, "only failed memory reviews can be retried")
+		return
+	}
+	writeJSON(w, 202, row)
 }

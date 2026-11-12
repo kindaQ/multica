@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -36,7 +37,7 @@ func TestChatMemoryScopeAndEligibility(t *testing.T) {
 		{name: "extraction disabled", status: "completed", disabled: true},
 		{name: "memory review excluded", status: "completed", review: true},
 		{name: "workflow check excluded", status: "completed", workflow: true},
-		{name: "unassigned issue excluded", status: "completed", noChat: true},
+		{name: "unassigned issue", status: "completed", noChat: true, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := `{}`
@@ -64,7 +65,14 @@ func TestChatMemoryScopeAndEligibility(t *testing.T) {
 				cols["trigger_evidence_kind"] = "workflow_check"
 			}
 			id := fx.Task(t, brain, cols)
-			t.Cleanup(func() { fx.Exec(t, "DELETE FROM project_memory_job WHERE source_task_id=$1", id) })
+			sourceID := cols["chat_session_id"]
+			if tc.noChat {
+				sourceID = cols["issue_id"]
+			}
+			t.Cleanup(func() {
+				fx.Exec(t, "DELETE FROM project_memory_job WHERE interaction_id IN (SELECT id FROM memory_interaction WHERE source_id=$1)", sourceID)
+				fx.Exec(t, "DELETE FROM memory_interaction WHERE source_id=$1", sourceID)
+			})
 			task, err := q.GetAgentTask(ctx, parseUUID(id))
 			if err != nil {
 				t.Fatal(err)
@@ -74,6 +82,13 @@ func TestChatMemoryScopeAndEligibility(t *testing.T) {
 			}
 			var count int
 			fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE source_task_id=$1", id).Scan(&count)
+			if count != 0 {
+				t.Fatal("terminal task created a job")
+			}
+			if err = testHandler.TaskService.ScanIdleMemories(ctx); err != nil {
+				t.Fatal(err)
+			}
+			fx.QueryRow(t, "SELECT count(*) FROM project_memory_job j JOIN memory_interaction m ON m.id=j.interaction_id WHERE m.source_id=$1", sourceID).Scan(&count)
 			if !tc.want {
 				if count != 0 {
 					t.Fatalf("unexpected memory jobs: %d", count)
@@ -84,7 +99,7 @@ func TestChatMemoryScopeAndEligibility(t *testing.T) {
 				t.Fatalf("expected one deduplicated review, got %d", count)
 			}
 			var gotWorkspace, gotProject pgtype.UUID
-			fx.QueryRow(t, "SELECT workspace_id,project_id FROM project_memory_job WHERE source_task_id=$1", id).Scan(&gotWorkspace, &gotProject)
+			fx.QueryRow(t, "SELECT j.workspace_id,j.project_id FROM project_memory_job j JOIN memory_interaction m ON m.id=j.interaction_id WHERE m.source_id=$1", sourceID).Scan(&gotWorkspace, &gotProject)
 			if gotWorkspace != parseUUID(ws) || gotProject.Valid != tc.project || (tc.project && gotProject != parseUUID(project)) {
 				t.Fatalf("unexpected review scope: workspace=%v project=%v", gotWorkspace, gotProject)
 			}
@@ -115,6 +130,10 @@ func TestUnassignedChatMemoryLifecycle(t *testing.T) {
 	if err = service.SettleTerminalTaskState(ctx, q, task); err != nil {
 		t.Fatal(err)
 	}
+	ageMemoryEvidence(t, fx, ws)
+	if err = svc.ScanIdleMemories(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err = svc.TickProjectMemory(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +142,7 @@ func TestUnassignedChatMemoryLifecycle(t *testing.T) {
 		t.Fatalf("shared review missing: %v %+v", err, jobs)
 	}
 	job := jobs[0]
-	if job.State != "running" || !job.TaskID.Valid || job.SourceTaskID != parseUUID(source) {
+	if job.State != "running" || !job.TaskID.Valid {
 		t.Fatalf("review not dispatched: %+v", job)
 	}
 	review, err := q.GetAgentTask(ctx, job.TaskID)
@@ -142,13 +161,21 @@ func TestUnassignedChatMemoryLifecycle(t *testing.T) {
 		return r
 	}
 	var evidence struct {
-		Interaction json.RawMessage `json:"interaction"`
+		Evidence json.RawMessage `json:"evidence"`
 	}
 	testutil.Call(t, testHandler.SharedMemory(testHandler.ProjectMemorySources), request("GET", "/jobs/"+uuidToString(job.ID)+"/sources", nil)).Want(200).JSON(&evidence)
-	if !strings.Contains(string(evidence.Interaction), "signed-in browser") {
-		t.Fatalf("chat evidence missing: %s", evidence.Interaction)
+	if !strings.Contains(string(evidence.Evidence), "signed-in browser") {
+		t.Fatalf("chat evidence missing: %s", evidence.Evidence)
 	}
-	body := projectmemory.Write{Key: "browser", Title: "Browser testing", Content: "Use the signed-in browser through MCP for testing.", State: "active", Sources: []projectmemory.Source{{TaskID: source, MessageID: message}}}
+	var detail map[string]any
+	testutil.Call(t, testHandler.SharedMemory(testHandler.ProjectMemorySources), request("GET", "/jobs/"+uuidToString(job.ID)+"/sources?message_id="+message, nil)).Want(200).JSON(&detail)
+	if !strings.Contains(fmt.Sprint(detail), "signed-in browser") {
+		t.Fatal("source details missing")
+	}
+	foreignChat := fx.ChatSession(t, brain)
+	foreignMessage := fx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": foreignChat, "role": "user", "content": "Private other conversation"})
+	testutil.Call(t, testHandler.SharedMemory(testHandler.ProjectMemorySources), request("GET", "/jobs/"+uuidToString(job.ID)+"/sources?message_id="+foreignMessage, nil)).Want(404)
+	body := projectmemory.Write{Key: "browser", Title: "Browser testing", Content: "Use the signed-in browser through MCP for testing.", State: "active", Sources: []projectmemory.Source{{MessageID: message}}}
 	var entry projectmemory.Entry
 	testutil.Call(t, testHandler.SharedMemory(testHandler.SaveProjectMemory), request("POST", "", body)).Want(200).JSON(&entry)
 	if entry.Scope != "workspace" || entry.Curated || len(entry.Sources) != 1 || entry.Sources[0].ChatSessionID != chat {

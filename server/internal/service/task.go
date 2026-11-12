@@ -6433,11 +6433,6 @@ func SettleTerminalTaskState(ctx context.Context, q *db.Queries, tasks ...db.Age
 	taskIDs := make([]pgtype.UUID, 0, len(tasks))
 	for _, task := range tasks {
 		taskIDs = append(taskIDs, task.ID)
-		if task.Status == "completed" || task.Status == "failed" || (task.Status == "cancelled" && task.StartedAt.Valid) {
-			if err := q.RecordTaskMemoryJob(ctx, task.ID); err != nil {
-				return fmt.Errorf("record memory event: %w", err)
-			}
-		}
 	}
 	if _, err := q.SettleTerminalTaskSupplements(ctx, taskIDs); err != nil {
 		return fmt.Errorf("settle terminal task supplements: %w", err)

@@ -411,6 +411,13 @@ func (h *Handler) UpdateWorkspace(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			if value, sent := incoming["memory_idle_hours"]; sent {
+				hours, valid := value.(float64)
+				if !valid || hours < 1 || hours > 48 || hours != float64(int(hours)) {
+					writeError(w, 400, "memory_idle_hours must be an integer between 1 and 48")
+					return
+				}
+			}
 			// Only an old client's flip of the retired PR switch needs the
 			// stored value; see reconcilePRMergeSettings.
 			var stored map[string]any

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { parseWithFallback } from "./schema";
-import { EMPTY_PROJECT_MEMORIES, ProjectMemoryCountSchema, ProjectMemoriesSchema, ProjectMemorySchema } from "./memory-schemas";
+import { MemoryJobSchema, EMPTY_PROJECT_MEMORIES, ProjectMemoryCountSchema, ProjectMemoriesSchema, ProjectMemorySchema } from "./memory-schemas";
 
 describe("project memory API boundary", () => {
   it("accepts zero counts and rejects missing or malformed counts", () => {
@@ -31,4 +31,12 @@ it("parses shared entries and tolerates missing or unknown scope", () => {
   expect(ProjectMemorySchema.parse({ ...entry, scope: "workspace" }).scope).toBe("workspace");
   expect(ProjectMemorySchema.parse(entry).scope).toBeUndefined();
   expect(ProjectMemorySchema.parse({ ...entry, scope: "future" }).scope).toBe("project");
+});
+
+it("accepts idle jobs and tolerates malformed optional scheduling fields", () => {
+ const job = MemoryJobSchema.parse({ id: "job", state: "waiting_idle", available_at: null, source_title: 42 });
+ expect(job.state).toBe("waiting_idle");
+ expect(job.available_at).toBe("");
+ expect(job.source_title).toBe("");
+ expect(MemoryJobSchema.parse({id:"job",state:"future"}).state).toBe("pending");
 });

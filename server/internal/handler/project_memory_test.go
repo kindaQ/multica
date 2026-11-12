@@ -57,8 +57,19 @@ func TestProjectMemoryLifecycle(t *testing.T) {
 	}
 	var count int
 	fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE source_task_id=$1", source).Scan(&count)
+	if count != 0 {
+		t.Fatalf("task completion created a review: %d", count)
+	}
+	ageMemoryEvidence(t, fx, ws)
+	if err = svc.ScanIdleMemories(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.ScanIdleMemories(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fx.QueryRow(t, "SELECT count(*) FROM project_memory_job WHERE workspace_id=$1", ws).Scan(&count)
 	if count != 1 {
-		t.Fatalf("event dedup: %d", count)
+		t.Fatalf("interaction coalescing: %d", count)
 	}
 	param := func(r *http.Request, name, value string) *http.Request {
 		return withURLParams(r, "id", pid, name, value)
@@ -162,7 +173,7 @@ func TestProjectMemoryLifecycle(t *testing.T) {
 	}
 	var auto db.ListProjectMemoryJobsRow
 	for _, j := range jobs {
-		if j.SourceTaskID.Valid {
+		if j.Request == "" {
 			auto = j
 		}
 	}
@@ -195,7 +206,11 @@ func TestProjectMemoryLifecycle(t *testing.T) {
 	if err != nil || snap.Revision != 3 || len(snap.Entries) != 0 || strings.Contains(snap.Summary, "Browser testing") {
 		t.Fatalf("deleted memory injected: %v %+v", err, snap)
 	}
-	// An unfinished review is retried, with a durable ceiling and a fresh task identity.
+	// An unfinished review reuses its prepared material with a fresh task identity.
+	prepared, err := q.GetMemoryJob(ctx, db.GetMemoryJobParams{WorkspaceID: parseUUID(ws), ID: auto.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
 	previous := auto.TaskID
 	for attempt := 1; attempt <= 3; attempt++ {
 		fx.Exec(t, "UPDATE agent_task_queue SET status='failed',error='test review interruption' WHERE id=$1", previous)
@@ -223,10 +238,18 @@ func TestProjectMemoryLifecycle(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
+		if string(job.SourcePayload) != string(prepared.SourcePayload) || job.SourceEndAt != prepared.SourceEndAt || job.SourceEndID != prepared.SourceEndID {
+			t.Fatal("retry changed its evidence batch")
+		}
 		if job.TaskID == previous || job.State != "running" {
 			t.Fatalf("retry did not get a fresh task: %+v", job)
 		}
 		previous = job.TaskID
+	}
+	var retried db.ProjectMemoryJob
+	testutil.Call(t, testHandler.RetryProjectMemory, param(request("POST", base+"/jobs/"+uuidToString(auto.ID)+"/retry", nil), "jobId", uuidToString(auto.ID))).Want(202).JSON(&retried)
+	if retried.State != "waiting_idle" || retried.Attempts != 0 || retried.TaskID.Valid || string(retried.SourcePayload) != string(prepared.SourcePayload) {
+		t.Fatalf("manual retry: %+v", retried)
 	}
 	foreignProject := fx.Project(t, "Other project")
 	foreignRequest := newRequest("POST", "/api/projects/"+foreignProject+"/memories", entryBody)

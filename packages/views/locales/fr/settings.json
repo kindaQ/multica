@@ -804,7 +804,7 @@
       "enabled": "Extraire automatiquement les souvenirs",
       "state_on": "Activée",
       "state_off": "Désactivée",
-      "active_description": "Analyse automatiquement les expériences après chaque exécution dans tous les projets et conversations de cet espace de travail.",
+      "active_description": "Analyse après la période d’inactivité choisie. Vérification toutes les 10 minutes.",
       "description": "L’extraction automatique est désactivée. Les mémoires existantes et l’ajout manuel restent disponibles.",
       "clear": "Effacer toutes les mémoires",
       "confirm_title": "Effacer tous les souvenirs ?",
@@ -819,7 +819,9 @@
       "clear_failed": "Impossible d’effacer les souvenirs. Réessayez.",
       "save_failed": "Impossible d’enregistrer les paramètres de mémoire.",
       "shared_title": "Souvenirs partagés de l’espace de travail",
-      "manage_shared": "Gérer les souvenirs partagés"
+      "manage_shared": "Gérer les souvenirs partagés",
+      "idle_label": "Après inactivité",
+      "idle_hours": "{{count}} heures"
     }
   },
   "delete_workspace_dialog": {

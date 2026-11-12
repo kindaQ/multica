@@ -1,12 +1,13 @@
 "use client";
 
+import type { api } from "@multica/core/api";
 import { useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { BookOpenText, Plus, Search } from "lucide-react";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { useCurrentMember } from "@multica/core/permissions";
-import { projectDetailOptions, projectListOptions, projectMemoryCountOptions, projectMemoriesOptions } from "@multica/core/projects";
+import { useProjectMemoryMutations, projectDetailOptions, projectListOptions, projectMemoryCountOptions, projectMemoriesOptions } from "@multica/core/projects";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { cn } from "@multica/ui/lib/utils";
@@ -29,6 +30,8 @@ export function SharedMemoryPage() {
   const globalOnly = searchParams.get("scope") === "global";
   return <MemoryPageContent key={`${wsId}:${globalOnly}`} globalOnly={globalOnly} />;
 }
+
+type MemoryJob = Awaited<ReturnType<typeof api.listProjectMemories>>["jobs"][number];
 
 type Scope = { id: string; label: string; projectId?: string };
 
@@ -54,7 +57,7 @@ function MemoryPageContent({ projectId, globalOnly = false }: { projectId?: stri
   const total = projects.isSuccess && counts.every((query) => query.isSuccess)
     ? counts.reduce((sum, query) => sum + (query.data?.count ?? 0), 0) : undefined;
   const title = projectId ? project.data?.title ?? t(($) => $.memory.title) : globalOnly ? t(($) => $.memory.global_title) : t(($) => $.memory.all);
-  const selectedScopes = all ? scopes.filter((_, index) => counts[index]?.data?.count !== 0)
+  const selectedScopes = all ? scopes
     : scopes.filter((scope) => scope.id === selected);
   // A direct project visit remains usable while the project directory loads.
   if (project.data && !selectedScopes.some((scope) => scope.id === project.data.id)) {
@@ -123,7 +126,7 @@ function MemoryScopeResults({ scopes, search, all, directoryReady }: { scopes: S
     {scopes.map((scope, index) => {
       const query = queries[index]!;
       const offset = offsets[scope.id] ?? 0;
-      const job = query.data?.jobs[0];
+
       return <section key={scope.id} aria-label={scope.label} className="space-y-4">
         {query.isPending && <p role="status">{scope.label} · {t(($) => $.memory.loading)}</p>}
         {query.isError && <div role="alert" className="space-y-2"><p>{scope.label} · {t(($) => $.memory.load_failed)}</p><Button variant="outline" size="sm" onClick={() => void query.refetch()}>{t(($) => $.memory.retry)}</Button></div>}
@@ -133,11 +136,28 @@ function MemoryScopeResults({ scopes, search, all, directoryReady }: { scopes: S
           <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffsets({ ...offsets, [scope.id]: Math.max(0, offset - 100) })}>{t(($) => $.memory.previous)}</Button>
           <Button variant="outline" size="sm" disabled={!query.data?.has_more} onClick={() => setOffsets({ ...offsets, [scope.id]: offset + 100 })}>{t(($) => $.memory.next)}</Button>
         </div>}
-        {!all && <div className="flex flex-wrap items-center gap-3 text-label text-muted-foreground">
-          {job && <p role="status">{t(($) => $.memory.latest_job)}: {t(($) => $.memory.jobs[job.state])}{job.error && <span className="block text-destructive">{job.error}</span>}</p>}
+        <div className="flex flex-wrap items-center gap-3 text-label text-muted-foreground">
+          <MemoryReviewStatus jobs={query.data?.jobs ?? []} scope={scope} />
           {query.data?.manager_id && <AppLink className="underline" href={paths.agentDetail(query.data.manager_id)}>{t(($) => $.memory.manager)}</AppLink>}
-        </div>}
+        </div>
       </section>;
     })}
+  </div>;
+}
+
+function MemoryReviewStatus({jobs,scope}:{jobs:MemoryJob[];scope:Scope}) {
+  const {t}=useT("projects");
+  const wsId=useWorkspaceId();
+  const {retry}=useProjectMemoryMutations(wsId,scope.projectId);
+  if (!jobs.length) return null;
+  return <div className="w-full space-y-2">
+    <p className="font-medium">{scope.label} · {t(($)=>$.memory.latest_job)}</p>
+    {jobs.slice(0,5).map((job)=><div key={job.id} className="flex flex-wrap items-center gap-2">
+      <span>{job.source_title}</span><span role="status">{t(($)=>$.memory.jobs[job.state])}</span>
+      {job.state==="waiting_idle" && job.available_at && <time dateTime={job.available_at}>{new Date(job.available_at).toLocaleString()}</time>}
+      {job.error && <span className="text-destructive">{job.error}</span>}
+      {job.state==="failed" && <Button size="sm" variant="outline" disabled={retry.isPending} onClick={()=>retry.mutate(job.id)}>{t(($)=>$.memory.retry)}</Button>}
+    </div>)}
+    {retry.isError && <p role="alert" className="text-destructive">{retry.error.message}</p>}
   </div>;
 }

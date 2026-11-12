@@ -223,7 +223,8 @@
       "submitted": "Submitted",
       "completed": "Completed",
       "failed": "Failed",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "waiting_idle": "Waiting for idle"
     },
     "inherited": "Execution settings are inherited from Brain",
     "version": "v{{revision}}",
@@ -260,7 +261,7 @@
       "priority_title": "When instructions differ",
       "priority": "Current user instructions take priority, followed by project conventions, then global conventions. Disabled or deleted memories are excluded from future loading.",
       "extraction_title": "Automatic extraction",
-      "extraction": "The switch controls experience review after runs finish. Existing memories still load when it is off, and you can still add and edit memories manually."
+      "extraction": "Automatic extraction reviews idle Issues and chats every 10 minutes, after 3 hours by default. Existing memories remain available when disabled; manual additions and editing remain available."
     },
     "auto_disabled": "Automatic extraction is off. Existing memories remain available, and you can still add memories manually."
   }

@@ -1770,6 +1770,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/shared-memories/requests", h.SharedMemory(h.RequestProjectMemory))
 					r.Get("/shared-memories/jobs/{jobId}/sources", h.SharedMemory(h.ProjectMemorySources))
 					r.Post("/shared-memories/jobs/{jobId}/finish", h.SharedMemory(h.FinishProjectMemory))
+					r.Post("/shared-memories/jobs/{jobId}/retry", h.SharedMemory(h.RetryProjectMemory))
 					// One short-lived hosted surface launch. Member-visible
 					// because opening an issue is what asks for it; executable
 					// bytes stay off the authenticated app/API origin.
@@ -2187,6 +2188,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/memories/requests", h.RequestProjectMemory)
 					r.Get("/memories/jobs/{jobId}/sources", h.ProjectMemorySources)
 					r.Post("/memories/jobs/{jobId}/finish", h.FinishProjectMemory)
+					r.Post("/memories/jobs/{jobId}/retry", h.RetryProjectMemory)
 					r.Get("/resources", h.ListProjectResources)
 					r.Post("/resources", h.CreateProjectResource)
 					r.Put("/resources/{resourceId}", h.UpdateProjectResource)

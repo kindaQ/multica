@@ -73,3 +73,11 @@ it("retains the final confirmation after failure and supports retry", async () =
   fireEvent.click(screen.getByRole("button", { name: "Clear all memories" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
 });
+it("defaults to three idle hours and saves the selected duration", async () => {
+  vi.mocked(api.updateWorkspace).mockResolvedValue({ ...workspace, settings: { other: true, memory_idle_hours: 6 } });
+  mount();
+  const select = screen.getByRole("combobox");
+  expect(select).toHaveValue("3");
+  fireEvent.change(select, { target: { value: "6" } });
+  await waitFor(() => expect(api.updateWorkspace).toHaveBeenCalledWith("ws", { settings: { other: true, memory_idle_hours: 6 } }));
+});

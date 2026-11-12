@@ -3,13 +3,13 @@
 | Evidence or operation | Authoritative interface |
 | --- | --- |
 | Current job request and source cutoff | `multica memory sources <project-id> <job-id>` |
-| User corrections and final outcome | The returned interaction comments, chat messages, task context and task result |
-| Tool inputs and outputs | Source messages; use `--task <related-task-id>` and `--after <sequence>` |
+| User corrections and final outcome | The returned `evidence` and `previous_summary` |
+| Tool inputs and outputs | The bounded `evidence` batch; request details with `--message <message-id>` |
 | Existing knowledge and deletion records | `multica memory list <project-id> --include-deleted --offset <offset>` |
 | Full entry and current revision | `multica memory get <project-id> <memory-id>` |
 | Accepted write | `multica memory save <project-id> --file <json-file> [--id <memory-id>]` |
 | Deletion record | `multica memory delete <project-id> <memory-id> --revision <revision>` |
-| Successful review receipt | `multica memory finish <project-id> <job-id>` |
+| Successful review receipt | `multica memory finish <project-id> <job-id> --summary "<continuation context>"` |
 
 Messages may be incomplete or truncated; never describe missing evidence as
 verified. Source IDs must identify material actually read. Describe business
@@ -34,6 +34,6 @@ Project list previews: `ListProjects` batches `GetProjectMemoryPreviews` and ret
 
 Workspace shared memory: `/api/workspaces/{id}/shared-memories`; CLI `multica memory <operation> <workspace-id> --workspace`. Workspace jobs use the same sources/finish API under this path. The memory service combines both scopes into a bounded snapshot, including workspace and project revision numbers; project keys override matching shared keys. Shared entries use a NULL project_id and a workspace-scoped unique key. Work → Memories opens `/{workspace}/memories` for all scopes; `?scope=global` selects workspace memories and `/{workspace}/projects/{id}/memories` selects project memories. The page uses the scope list/count endpoints, full-content cards, inline editing, and the Add memory request form. Automatic extraction and two-confirmation clearing are managed here. Workspace clearing removes both scopes and advances their revisions.
 
-Automatic chat reviews: `SettleTerminalTaskState` calls `RecordTaskMemoryJob` when a run completes, fails, or is cancelled after starting. Chats with a project use project scope; chats without a project use workspace scope (`project_id = NULL`), including Feishu sessions created through the channel engine. The automatic extraction setting applies to both scopes. `ProjectMemorySources` supplies the source chat messages and related task records through the existing workspace sources endpoint. Qualifying reusable knowledge from unassigned chats is saved as shared memory without an additional workspace-wide request; business applicability remains explicit.
+Automatic extraction: `IdleMemoryScanJob` calls `ScanIdleMemories` every 10 minutes. Each Issue or chat becomes eligible after 3 hours of inactivity by default; the Memories page allows changing the idle duration. Pending or running source tasks postpone extraction. The workspace runs one memory manager task at a time, with manual requests prioritized. `memory_interaction.sql` derives activity from persisted user messages, Issue content and terminal tasks, including Feishu chats. Project-associated interactions use project scope; unassigned interactions use shared scope. `prepareIdleMemoryJob` reads the next chronological batch after successful extraction progress, adds the previous summary and applies `SelectEvidence`: user input and final answers first, approximately 16,000 tokens total and 2,000 per tool output. Images/audio become placeholders and credentials are redacted. `sources --message <message-id>` retrieves bounded details. `finish --summary <text>` advances progress, including no-op reviews. Failed attempts reuse the prepared batch; three failed attempts expose manual retry. Deleted sources cancel reviews. Disabling automatic extraction or clearing memories establishes the starting point for future automatic work.
 
 Direct additions: `MemoryRequestForm` uses `newMemoryWrite` to derive a title and bounded index fields from the full user content, then calls the existing project/shared memory save mutation. The server marks member writes as curated and active entries participate in recall immediately. The separate manager submission action creates a review request. Both actions preserve input on failure and disable the form while pending.

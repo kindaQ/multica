@@ -44,41 +44,6 @@ AND state <> 'deleted' AND (NOT curated OR @allow_curated::boolean) RETURNING *;
 -- name: RecordProjectMemoryRevision :exec
 INSERT INTO project_memory_revision (memory_id, revision, snapshot) VALUES (@memory_id, @revision, @snapshot);
 
--- name: RecordTaskMemoryJob :exec
-WITH source_task AS (
- SELECT t.id, t.issue_id, t.chat_session_id, t.autopilot_run_id,
-        a.workspace_id, COALESCE(t.originator_user_id, a.owner_id) AS requested_by
- FROM agent_task_queue t JOIN agent a ON a.id = t.agent_id
- JOIN workspace w ON w.id = a.workspace_id
- WHERE t.id = @task_id
- AND (w.settings->'project_memory_enabled') IS DISTINCT FROM 'false'::jsonb
- AND COALESCE(t.context->>'type','') <> 'memory_consolidation'
- AND COALESCE(t.trigger_evidence_kind,'') <> 'workflow_check'
- AND COALESCE(a.system_key,'') <> 'project_memory_manager'
- AND COALESCE(t.originator_user_id, a.owner_id) IS NOT NULL
-), project_scope AS (
- SELECT p.workspace_id, p.id AS project_id, t.id AS source_task_id, t.requested_by
-  FROM source_task t
-  LEFT JOIN issue i ON i.id = t.issue_id
-  LEFT JOIN chat_session c ON c.id = t.chat_session_id
-  LEFT JOIN autopilot_run ar ON ar.id = t.autopilot_run_id
-  LEFT JOIN autopilot ap ON ap.id = ar.autopilot_id
-  JOIN project p ON p.id = COALESCE(i.project_id, c.project_id, ap.project_id)
-  WHERE p.workspace_id = t.workspace_id
-  FOR KEY SHARE OF p
-), chat_scope AS (
- SELECT c.workspace_id, NULL::uuid AS project_id, t.id AS source_task_id, t.requested_by
-  FROM source_task t JOIN chat_session c ON c.id = t.chat_session_id
-  WHERE c.workspace_id = t.workspace_id AND c.project_id IS NULL
-  AND t.issue_id IS NULL AND t.autopilot_run_id IS NULL
-  FOR KEY SHARE OF c
-)
-INSERT INTO project_memory_job (workspace_id, project_id, source_task_id, requested_by)
-SELECT workspace_id, project_id, source_task_id, requested_by FROM project_scope
-UNION ALL
-SELECT workspace_id, project_id, source_task_id, requested_by FROM chat_scope
-ON CONFLICT (source_task_id) WHERE source_task_id IS NOT NULL DO NOTHING;
-
 -- name: CreateManualMemoryJob :one
 INSERT INTO project_memory_job (workspace_id, project_id, requested_by, request)
 VALUES (@workspace_id, sqlc.narg(project_id), @requested_by, @request) RETURNING *;
@@ -95,7 +60,12 @@ SELECT pending.* FROM (
 ) pending ORDER BY (pending.request <> '') DESC, pending.created_at LIMIT 50;
 
 -- name: ListProjectMemoryJobs :many
-SELECT j.*, t.status AS task_status FROM project_memory_job j LEFT JOIN agent_task_queue t ON t.id = j.task_id
+SELECT j.id,j.workspace_id,j.project_id,j.source_task_id,j.requested_by,j.request,j.task_id,j.state,j.attempts,j.available_at,j.created_at,j.updated_at,j.error,t.status AS task_status,
+ COALESCE(i.title,c.title,'')::text AS source_title
+FROM project_memory_job j LEFT JOIN agent_task_queue t ON t.id=j.task_id
+LEFT JOIN memory_interaction m ON m.id=j.interaction_id
+LEFT JOIN issue i ON m.source_kind='issue' AND i.id=m.source_id
+LEFT JOIN chat_session c ON m.source_kind='chat' AND c.id=m.source_id
 WHERE j.workspace_id = @workspace_id AND j.project_id IS NOT DISTINCT FROM sqlc.narg(project_id) ORDER BY j.created_at DESC LIMIT 30;
 
 -- name: GetMemoryJob :one
@@ -174,6 +144,7 @@ FROM agent_task_queue t LEFT JOIN issue i ON i.id=t.issue_id WHERE t.id= @task_i
 
 -- name: DeleteWorkspaceMemoryData :exec
 WITH histories AS (DELETE FROM project_memory_revision WHERE memory_id IN (SELECT m.id FROM project_memory m WHERE m.workspace_id = @workspace_id)),
+interactions AS (DELETE FROM memory_interaction WHERE workspace_id = @workspace_id),
 jobs AS (DELETE FROM project_memory_job WHERE project_memory_job.workspace_id = @workspace_id)
 DELETE FROM project_memory WHERE project_memory.workspace_id = @workspace_id;
 
@@ -197,7 +168,7 @@ AND (@include_manual::boolean OR id IN (
 
 -- name: CancelAutomaticMemoryJobs :exec
 UPDATE project_memory_job SET state = 'cancelled', error = '', updated_at = now()
-WHERE workspace_id = @workspace_id AND request = '' AND state IN ('pending','running','submitted');
+WHERE workspace_id = @workspace_id AND request = '' AND state IN ('waiting_idle','pending','running','submitted','failed');
 
 -- name: BumpWorkspaceMemoryRevisions :exec
 WITH shared AS (UPDATE workspace SET memory_revision = memory_revision + 1 WHERE id = @workspace_id)

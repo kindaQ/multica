@@ -17,9 +17,14 @@ export function useWorkspaceMemoryMutations(workspace: Workspace) {
     },
     onSettled: () => qc.invalidateQueries({ queryKey: workspaceKeys.list() }),
   });
+  const idleHours = useMutation({
+    mutationFn: (hours: number) => api.updateWorkspace(workspace.id, { settings: { ...workspace.settings, memory_idle_hours: hours } }),
+    onSuccess: (updated) => qc.setQueryData(workspaceKeys.list(), (old: Workspace[] | undefined) => old?.map((item) => item.id === updated.id ? updated : item)),
+    onSettled: () => qc.invalidateQueries({ queryKey: workspaceKeys.list() }),
+  });
   const clear = useMutation({
     mutationFn: () => api.clearWorkspaceMemories(workspace.id),
     onSuccess: () => qc.invalidateQueries({ queryKey: projectKeys.all(workspace.id) }),
   });
-  return { toggle, clear };
+  return { toggle, idleHours, clear };
 }

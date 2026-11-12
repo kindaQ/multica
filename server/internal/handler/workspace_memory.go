@@ -18,9 +18,18 @@ func (h *Handler) updateWorkspaceMemorySettings(ctx context.Context, params db.U
 	}
 	defer tx.Rollback(ctx)
 	q := h.Queries.WithTx(tx)
+	before, err := q.MemoryWorkspaceLock(ctx, params.ID)
+	if err != nil {
+		return db.Workspace{}, err
+	}
 	ws, err := q.UpdateWorkspace(ctx, params)
 	if err != nil {
 		return ws, err
+	}
+	if projectmemory.AutomaticEnabled(before.Settings) != projectmemory.AutomaticEnabled(ws.Settings) {
+		if err = q.ResetAutomaticMemoryStart(ctx, ws.ID); err != nil {
+			return ws, err
+		}
 	}
 	var cancelled []db.AgentTaskQueue
 	if !projectmemory.AutomaticEnabled(ws.Settings) {
@@ -65,6 +74,9 @@ func (h *Handler) ClearWorkspaceMemories(w http.ResponseWriter, r *http.Request)
 	cancelled, err := q.CancelWorkspaceMemoryTasks(ctx, db.CancelWorkspaceMemoryTasksParams{WorkspaceID: member.WorkspaceID, IncludeManual: true})
 	if err == nil {
 		err = service.SettleTerminalTaskState(ctx, q, cancelled...)
+	}
+	if err == nil {
+		err = q.ResetAutomaticMemoryStart(ctx, member.WorkspaceID)
 	}
 	if err == nil {
 		err = q.DeleteWorkspaceMemoryData(ctx, member.WorkspaceID)

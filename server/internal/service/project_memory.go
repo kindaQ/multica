@@ -120,6 +120,11 @@ func (s *TaskService) TickProjectMemory(ctx context.Context) error {
 				return nil
 			}
 
+			ready, e := prepareIdleMemoryJob(ctx, q, locked, ws.Settings)
+			if e != nil || !ready {
+				return e
+			}
+
 			if job.ProjectID.Valid {
 				if _, e := q.LockMemoryProject(ctx, db.LockMemoryProjectParams{WorkspaceID: job.WorkspaceID, ProjectID: job.ProjectID}); e != nil {
 					return e

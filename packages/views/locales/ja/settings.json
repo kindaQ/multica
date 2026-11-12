@@ -805,7 +805,7 @@
       "enabled": "記憶を自動抽出",
       "state_on": "オン",
       "state_off": "オフ",
-      "active_description": "このワークスペースのすべてのプロジェクトとチャットで、実行終了後に経験を自動整理します。",
+      "active_description": "設定した待機時間後に会話を整理します。10分ごとに確認します。",
       "description": "自動抽出はオフです。既存のメモリと手動追加は引き続き利用できます。",
       "clear": "すべての記憶を削除",
       "confirm_title": "すべての記憶を削除しますか？",
@@ -820,7 +820,9 @@
       "clear_failed": "記憶を削除できません。再試行してください。",
       "save_failed": "記憶の設定を保存できません。",
       "shared_title": "ワークスペースの共有記憶",
-      "manage_shared": "共有記憶を管理"
+      "manage_shared": "共有記憶を管理",
+      "idle_label": "待機後に整理",
+      "idle_hours": "{{count}} 時間"
     }
   },
   "delete_workspace_dialog": {

@@ -15,7 +15,7 @@ type ControlProps = { workspace: Workspace; canManage: boolean };
 
 export function MemoryAutoExtractionSwitch({ workspace, canManage }: ControlProps) {
   const { t } = useT("settings");
-  const { toggle } = useWorkspaceMemoryMutations(workspace);
+  const { toggle, idleHours } = useWorkspaceMemoryMutations(workspace);
   const id = useId();
   const enabled = workspace.settings.project_memory_enabled !== false;
   return <div className={cn("flex h-9 min-w-0 items-center gap-3 rounded-md border px-3", enabled ? "border-brand/25 bg-brand/10" : "border-border bg-muted/50")}
@@ -23,9 +23,18 @@ export function MemoryAutoExtractionSwitch({ workspace, canManage }: ControlProp
     <Sparkles className={cn("hidden size-4 shrink-0 sm:block", enabled ? "text-brand" : "text-muted-foreground")} aria-hidden="true" />
     <label htmlFor={id} className="min-w-0 truncate text-label font-semibold">{t(($) => $.workspace.memory.enabled)}</label>
     <span aria-live="polite" className={cn("shrink-0 text-label font-medium", enabled ? "text-brand" : "text-muted-foreground")}>{enabled ? t(($) => $.workspace.memory.state_on) : t(($) => $.workspace.memory.state_off)}</span>
-    <Switch id={id} className="ml-2 origin-right scale-125 data-checked:bg-brand" checked={enabled} disabled={!canManage || toggle.isPending}
+    <Switch id={id} className="ml-2 origin-right scale-125 data-checked:bg-brand" checked={enabled} disabled={!canManage || toggle.isPending || idleHours.isPending}
       aria-busy={toggle.isPending} aria-label={t(($) => $.workspace.memory.enabled)}
       onCheckedChange={(enabled) => toggle.mutate(enabled, { onError: () => toast.error(t(($) => $.workspace.memory.save_failed)) })} />
+    <label className="flex shrink-0 items-center gap-1 text-label">
+      <span className="hidden lg:inline">{t(($) => $.workspace.memory.idle_label)}</span>
+      <select aria-label={t(($) => $.workspace.memory.idle_label)} value={Number(workspace.settings.memory_idle_hours) || 3}
+        disabled={!canManage || toggle.isPending || idleHours.isPending}
+        className="h-7 max-w-24 rounded border border-input bg-background px-1 text-label focus-visible:outline-2 focus-visible:outline-ring"
+        onChange={(event) => idleHours.mutate(Number(event.target.value), { onError: () => toast.error(t(($) => $.workspace.memory.save_failed)) })}>
+        {[1,2,3,6,12,24,48].map((hours) => <option key={hours} value={hours}>{t(($) => $.workspace.memory.idle_hours, {count:hours})}</option>)}
+      </select>
+    </label>
   </div>;
 }
 

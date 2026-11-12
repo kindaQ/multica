@@ -805,7 +805,7 @@
       "enabled": "自动抽取记忆",
       "state_on": "已开启",
       "state_off": "已关闭",
-      "active_description": "适用于当前工作区的所有项目和聊天，每次运行结束后自动整理经验。",
+      "active_description": "会话或任务空闲达到设定时长后自动整理，每 10 分钟检查一次。",
       "description": "关闭后停止自动整理经验，已有记忆和手动添加仍可使用。",
       "clear": "清理全部记忆",
       "confirm_title": "清理全部记忆？",
@@ -820,7 +820,9 @@
       "clear_failed": "无法清理记忆，请重试。",
       "save_failed": "无法保存记忆设置。",
       "shared_title": "工作区共享记忆",
-      "manage_shared": "管理共享记忆"
+      "manage_shared": "管理共享记忆",
+      "idle_label": "空闲后整理",
+      "idle_hours": "{{count}} 小时"
     }
   },
   "delete_workspace_dialog": {
