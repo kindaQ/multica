@@ -260,6 +260,25 @@
       "extraction_title": "自动抽取开关",
       "extraction": "系统每 10 分钟检查一次，默认在任务或聊天空闲 3 小时后整理经验。关闭后，已有记忆仍会加载，也可以手动添加和编辑。"
     },
-    "auto_disabled": "自动抽取已关闭。已有记忆仍可使用，也可手动增加记忆。"
+    "auto_disabled": "自动抽取已关闭。已有记忆仍可使用，也可手动增加记忆。",
+    "run_details": "查看运行详情",
+    "no_changes": "本次内容无需保存为长期记忆",
+    "result_in_run": "查看运行详情了解整理结果",
+    "scheduled_for": "预计整理时间",
+    "retry_conversation": "重新整理该会话",
+    "retry_request": "重新提交该请求",
+    "retry_source_hint": "重试会使用原请求及其关联的会话内容。",
+    "source_kinds": {
+      "issue": "任务",
+      "chat": "聊天",
+      "manual": "人工请求",
+      "autopilot": "自动化",
+      "unknown": "历史整理任务"
+    },
+    "change_counts": {
+      "created": "新增 {{count}} 条记忆",
+      "updated": "更新 {{count}} 条记忆",
+      "deleted": "删除 {{count}} 条记忆"
+    }
   }
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentTaskSchema } from "./schemas";
 
 export const ProjectMemoryCountSchema = z.object({
   count: z.number().int().nonnegative(),
@@ -20,6 +21,12 @@ export const MemoryJobSchema = z.object({
   id: z.string(), state: z.enum(["waiting_idle", "pending", "running", "submitted", "completed", "failed", "cancelled"]).catch("pending"),
   available_at: z.string().catch(""), source_title: z.string().catch(""),
   error: z.string().default(""), created_at: z.string().default(""), task_id: z.string().nullable().default(null),
+  source_kind: z.enum(["issue", "chat", "manual", "autopilot", "unknown"]).catch("unknown").optional(),
+  executed_at: z.string().catch("").optional(),
+  result_text: z.string().catch("").optional(),
+  result_available: z.boolean().catch(false).optional(),
+  changes: z.array(z.object({ memory_id: z.string(), title: z.string(), action: z.enum(["created", "updated", "deleted"]) })).catch([]).optional(),
+  run: AgentTaskSchema.pick({ id: true, agent_id: true, runtime_id: true, issue_id: true, priority: true, dispatched_at: true, started_at: true, completed_at: true, result: true, error: true, created_at: true }).extend({ status: z.enum(["queued", "dispatched", "waiting_local_directory", "deferred", "running", "completed", "failed", "cancelled"]).catch("cancelled") }).nullish().catch(null),
 });
 export type MemoryJob = z.infer<typeof MemoryJobSchema>;
 export const ProjectMemoriesSchema = z.object({

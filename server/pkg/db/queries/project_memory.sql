@@ -42,7 +42,7 @@ WHERE workspace_id = @workspace_id AND project_id IS NOT DISTINCT FROM sqlc.narg
 AND state <> 'deleted' AND (NOT curated OR @allow_curated::boolean) RETURNING *;
 
 -- name: RecordProjectMemoryRevision :exec
-INSERT INTO project_memory_revision (memory_id, revision, snapshot) VALUES (@memory_id, @revision, @snapshot);
+INSERT INTO project_memory_revision (memory_id, revision, snapshot, task_id) VALUES (@memory_id, @revision, @snapshot, sqlc.narg(task_id));
 
 -- name: CreateManualMemoryJob :one
 INSERT INTO project_memory_job (workspace_id, project_id, requested_by, request)
@@ -61,12 +61,24 @@ SELECT pending.* FROM (
 
 -- name: ListProjectMemoryJobs :many
 SELECT j.id,j.workspace_id,j.project_id,j.source_task_id,j.requested_by,j.request,j.task_id,j.state,j.attempts,j.available_at,j.created_at,j.updated_at,j.error,t.status AS task_status,
- COALESCE(i.title,c.title,'')::text AS source_title
+ COALESCE(i.title,c.title,NULLIF(left(j.request,120),''),'')::text AS source_title,
+ CASE WHEN j.request<>'' THEN 'manual' WHEN i.id IS NOT NULL THEN 'issue' WHEN c.id IS NOT NULL THEN 'chat' ELSE COALESCE(m.source_kind,'unknown') END::text AS source_kind,
+ COALESCE(t.completed_at,t.started_at,t.created_at,j.created_at)::timestamptz AS executed_at,
+ COALESCE(t.result->>'output','')::text AS result_text,
+ j.result_available,
+ CASE WHEN t.id IS NULL THEN NULL ELSE jsonb_build_object('id',t.id,'agent_id',t.agent_id,'runtime_id',t.runtime_id,
+ 'status',t.status,'created_at',t.created_at,'started_at',t.started_at,'completed_at',t.completed_at,
+ 'result',t.result,'error',t.error) END AS run,
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('memory_id',x.memory_id,'title',x.snapshot->>'title','action',
+ CASE WHEN x.snapshot->>'state'='deleted' THEN 'deleted' WHEN x.first_revision=1 THEN 'created' ELSE 'updated' END) ORDER BY x.memory_id)
+ FROM (SELECT DISTINCT ON (r.memory_id) r.memory_id,r.snapshot,min(r.revision) OVER (PARTITION BY r.memory_id) AS first_revision
+ FROM project_memory_revision r WHERE r.task_id=j.task_id ORDER BY r.memory_id,r.revision DESC) x),'[]'::jsonb) AS changes
 FROM project_memory_job j LEFT JOIN agent_task_queue t ON t.id=j.task_id
 LEFT JOIN memory_interaction m ON m.id=j.interaction_id
-LEFT JOIN issue i ON m.source_kind='issue' AND i.id=m.source_id
-LEFT JOIN chat_session c ON m.source_kind='chat' AND c.id=m.source_id
-WHERE j.workspace_id = @workspace_id AND j.project_id IS NOT DISTINCT FROM sqlc.narg(project_id) ORDER BY j.created_at DESC LIMIT 30;
+LEFT JOIN agent_task_queue source ON source.id=j.source_task_id
+LEFT JOIN issue i ON i.workspace_id=j.workspace_id AND i.id=COALESCE(CASE WHEN m.source_kind='issue' THEN m.source_id END,source.issue_id)
+LEFT JOIN chat_session c ON c.workspace_id=j.workspace_id AND c.id=COALESCE(CASE WHEN m.source_kind='chat' THEN m.source_id END,source.chat_session_id)
+WHERE j.workspace_id = @workspace_id AND j.project_id IS NOT DISTINCT FROM sqlc.narg(project_id) ORDER BY COALESCE(t.created_at,j.created_at) DESC,j.id DESC LIMIT 30;
 
 -- name: GetMemoryJob :one
 SELECT * FROM project_memory_job WHERE workspace_id = @workspace_id AND id = @id;
@@ -75,7 +87,7 @@ SELECT * FROM project_memory_job WHERE workspace_id = @workspace_id AND id = @id
 SELECT * FROM project_memory_job WHERE id = @id FOR UPDATE;
 
 -- name: AssignMemoryJob :exec
-UPDATE project_memory_job SET task_id = @task_id, attempts = attempts + 1, state = 'running', updated_at = now(), error = '' WHERE id = @id;
+UPDATE project_memory_job SET task_id = @task_id, attempts = attempts + 1, state = 'running', result_available = true, updated_at = now(), error = '' WHERE id = @id;
 
 -- name: SubmitMemoryJob :one
 UPDATE project_memory_job SET state = 'submitted', updated_at = now() WHERE task_id = @task_id AND state = 'running' RETURNING *;

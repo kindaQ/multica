@@ -263,6 +263,25 @@
       "extraction_title": "Automatic extraction",
       "extraction": "Automatic extraction reviews idle Issues and chats every 10 minutes, after 3 hours by default. Existing memories remain available when disabled; manual additions and editing remain available."
     },
-    "auto_disabled": "Automatic extraction is off. Existing memories remain available, and you can still add memories manually."
+    "auto_disabled": "Automatic extraction is off. Existing memories remain available, and you can still add memories manually.",
+    "run_details": "View run details",
+    "no_changes": "This content does not need to be saved as long-term memory.",
+    "result_in_run": "View run details for the review outcome.",
+    "scheduled_for": "Scheduled for",
+    "retry_conversation": "Review this conversation again",
+    "retry_request": "Retry this request",
+    "retry_source_hint": "Retry uses the original request and associated conversation content.",
+    "source_kinds": {
+      "issue": "Issue",
+      "chat": "Chat",
+      "manual": "Manual request",
+      "autopilot": "Automation",
+      "unknown": "Earlier review"
+    },
+    "change_counts": {
+      "created": "Memories added: {{count}}",
+      "updated": "Memories updated: {{count}}",
+      "deleted": "Memories deleted: {{count}}"
+    }
   }
 }

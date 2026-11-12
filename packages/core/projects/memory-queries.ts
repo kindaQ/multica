@@ -9,6 +9,9 @@ export function projectMemoryCountOptions(wsId: string, projectId?: string) {
     queryKey: [...memoryKey(wsId, projectId), "count"],
     queryFn: () => projectId ? api.countProjectMemories(projectId) : api.countSharedMemories(wsId),
     refetchInterval: 15_000,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
   });
 }
 export function projectMemoriesOptions(wsId: string, projectId?: string, search = "", offset = 0) {
@@ -16,6 +19,9 @@ export function projectMemoriesOptions(wsId: string, projectId?: string, search 
     queryKey: [...memoryKey(wsId, projectId), search, offset],
     queryFn: () => projectId ? api.listProjectMemories(projectId, search, offset) : api.listSharedMemories(wsId, search, offset),
     refetchInterval: 15_000,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
   });
 }
 export function useProjectMemoryMutations(wsId: string, projectId?: string) {

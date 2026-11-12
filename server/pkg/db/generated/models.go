@@ -1554,6 +1554,7 @@ type ProjectMemoryJob struct {
 	SourceEndAt     pgtype.Timestamptz `json:"source_end_at"`
 	SourceEndID     pgtype.UUID        `json:"source_end_id"`
 	HasMore         bool               `json:"has_more"`
+	ResultAvailable bool               `json:"result_available"`
 }
 
 type ProjectMemoryRevision struct {
@@ -1561,6 +1562,7 @@ type ProjectMemoryRevision struct {
 	Revision  int64              `json:"revision"`
 	Snapshot  []byte             `json:"snapshot"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	TaskID    pgtype.UUID        `json:"task_id"`
 }
 
 type ProjectResource struct {

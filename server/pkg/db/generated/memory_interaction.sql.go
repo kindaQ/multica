@@ -406,7 +406,7 @@ func (q *Queries) ResetAutomaticMemoryStart(ctx context.Context, workspaceID pgt
 const retryMemoryJob = `-- name: RetryMemoryJob :one
 UPDATE project_memory_job SET state=CASE WHEN interaction_id IS NULL THEN 'pending' ELSE 'waiting_idle' END,
  attempts=0,error='',available_at=now(),task_id=NULL
-WHERE id= $1 AND workspace_id= $2 AND state='failed' RETURNING id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error, interaction_id, source_payload, previous_summary, source_end_at, source_end_id, has_more
+WHERE id= $1 AND workspace_id= $2 AND state='failed' RETURNING id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error, interaction_id, source_payload, previous_summary, source_end_at, source_end_id, has_more, result_available
 `
 
 type RetryMemoryJobParams struct {
@@ -437,6 +437,7 @@ func (q *Queries) RetryMemoryJob(ctx context.Context, arg RetryMemoryJobParams) 
 		&i.SourceEndAt,
 		&i.SourceEndID,
 		&i.HasMore,
+		&i.ResultAvailable,
 	)
 	return i, err
 }

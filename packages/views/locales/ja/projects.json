@@ -260,6 +260,25 @@
       "extraction_title": "自動抽出",
       "extraction": "10 分ごとに確認し、標準ではタスクやチャットが 3 時間操作されない場合に経験を整理します。無効時も既存の記憶の読み込み、手動追加、編集ができます。"
     },
-    "auto_disabled": "自動抽出はオフです。既存のメモリは引き続き利用でき、手動で追加することもできます。"
+    "auto_disabled": "自動抽出はオフです。既存のメモリは引き続き利用でき、手動で追加することもできます。",
+    "run_details": "実行の詳細を見る",
+    "no_changes": "今回の内容を長期メモリに保存する必要はありません。",
+    "result_in_run": "整理結果は実行の詳細で確認できます。",
+    "scheduled_for": "整理予定日時",
+    "retry_conversation": "この会話を再整理",
+    "retry_request": "このリクエストを再試行",
+    "retry_source_hint": "再試行では元のリクエストと関連する会話の内容を使用します。",
+    "source_kinds": {
+      "issue": "タスク",
+      "chat": "チャット",
+      "manual": "手動リクエスト",
+      "autopilot": "自動化",
+      "unknown": "過去の整理"
+    },
+    "change_counts": {
+      "created": "{{count}} 件のメモリを追加",
+      "updated": "{{count}} 件のメモリを更新",
+      "deleted": "{{count}} 件のメモリを削除"
+    }
   }
 }

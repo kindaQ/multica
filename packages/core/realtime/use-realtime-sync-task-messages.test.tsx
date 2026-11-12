@@ -36,7 +36,7 @@ function createMockWs(handlers: Handlers): WSClient {
       handlers.set(event, handler);
       return () => handlers.delete(event);
     }),
-    onAny: vi.fn(() => () => {}),
+    onAny: vi.fn((handler) => { handlers.set("any", handler); return () => handlers.delete("any"); }),
     onReconnect: vi.fn(() => () => {}),
   } as unknown as WSClient;
 }
@@ -98,6 +98,17 @@ describe("useRealtimeSync — task:message fanout guards (MUL-6396)", () => {
     if (!handler) throw new Error("task:message handler was not registered");
     return handler;
   }
+
+  it("invalidates memory entries and counts on a carrier-free review completion", () => {
+    const keys = [["projects", "ws-1", "shared-memories", "", 0], ["projects", "ws-1", "shared-memories", "count"], ["projects", "ws-1", "detail", "p", "memories", "", 0]];
+    for (const key of keys) qc.setQueryData(key, { count: 0 });
+    qc.setQueryData(["projects", "other-workspace", "shared-memories", "count"], { count: 1 });
+    mount();
+    handlers.get("any")?.({ type: "task:completed", payload: { task_id: HELD_TASK } });
+    vi.advanceTimersByTime(1000);
+    for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(["projects", "other-workspace", "shared-memories", "count"])?.isInvalidated).toBe(false);
+  });
 
   /** Simulates a mounted view rendering this task's timeline. */
   function holdTimeline(taskId: string) {

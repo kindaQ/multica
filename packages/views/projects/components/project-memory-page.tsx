@@ -1,7 +1,8 @@
 "use client";
 
 import type { api } from "@multica/core/api";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { taskMessagesOptions } from "@multica/core/chat/queries";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { BookOpenText, Plus, Search } from "lucide-react";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -14,6 +15,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { AppLink, useNavigation } from "../../navigation";
 import { PageHeader } from "../../layout/page-header";
 import { useT } from "../../i18n";
+import { AgentTranscriptDialog, buildTimeline } from "../../common/task-transcript";
 import { MemoryCard } from "./project-memory-card";
 import { MemoryRequestForm } from "./memory-request-form";
 import { MemoryLoadingHelp } from "./memory-loading-help";
@@ -64,6 +66,7 @@ function MemoryPageContent({ projectId, globalOnly = false }: { projectId?: stri
     selectedScopes.push({ id: project.data.id, projectId: project.data.id, label: project.data.title });
   }
   const blocked = !!projectId && !project.data;
+  const managerQuery = useQuery({ ...projectMemoriesOptions(wsId, project.data?.id ?? projectId), enabled: !blocked });
   const scopeLink = (scope: Scope | undefined, count: number | undefined) => {
     const id = scope?.id ?? "all";
     return <AppLink
@@ -82,6 +85,7 @@ function MemoryPageContent({ projectId, globalOnly = false }: { projectId?: stri
         <h1 className="mr-2 flex shrink-0 items-center gap-2 text-body font-medium"><BookOpenText className="size-4" />{t(($) => $.memory.page_title)}</h1>
         {workspace && <MemoryAutoExtractionSwitch workspace={workspace} canManage={canManage} />}
       </div>
+      {managerQuery.data?.manager_id && <AppLink className="shrink-0 text-label text-muted-foreground underline" href={paths.agentDetail(managerQuery.data.manager_id)}>{t(($) => $.memory.manager)}</AppLink>}
       <MemoryLoadingHelp />
     </PageHeader>
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
@@ -117,7 +121,6 @@ function MemoryPageContent({ projectId, globalOnly = false }: { projectId?: stri
 function MemoryScopeResults({ scopes, search, all, directoryReady }: { scopes: Scope[]; search: string; all: boolean; directoryReady: boolean }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
-  const paths = useWorkspacePaths();
   const [offsets, setOffsets] = useState<Record<string, number>>({});
   const queries = useQueries({ queries: scopes.map((scope) => projectMemoriesOptions(wsId, scope.projectId, search, offsets[scope.id] ?? 0)) });
   const empty = directoryReady && queries.every((query) => query.isSuccess && query.data.entries.length === 0);
@@ -126,6 +129,7 @@ function MemoryScopeResults({ scopes, search, all, directoryReady }: { scopes: S
     {scopes.map((scope, index) => {
       const query = queries[index]!;
       const offset = offsets[scope.id] ?? 0;
+      if (query.isSuccess && !query.data.entries.length && !query.data.jobs.length && offset === 0) return null;
 
       return <section key={scope.id} aria-label={scope.label} className="space-y-4">
         {query.isPending && <p role="status">{scope.label} · {t(($) => $.memory.loading)}</p>}
@@ -138,26 +142,61 @@ function MemoryScopeResults({ scopes, search, all, directoryReady }: { scopes: S
         </div>}
         <div className="flex flex-wrap items-center gap-3 text-label text-muted-foreground">
           <MemoryReviewStatus jobs={query.data?.jobs ?? []} scope={scope} />
-          {query.data?.manager_id && <AppLink className="underline" href={paths.agentDetail(query.data.manager_id)}>{t(($) => $.memory.manager)}</AppLink>}
         </div>
       </section>;
     })}
   </div>;
 }
 
-function MemoryReviewStatus({jobs,scope}:{jobs:MemoryJob[];scope:Scope}) {
-  const {t}=useT("projects");
-  const wsId=useWorkspaceId();
-  const {retry}=useProjectMemoryMutations(wsId,scope.projectId);
+function MemoryReviewStatus({ jobs, scope }: { jobs: MemoryJob[]; scope: Scope }) {
+  const { t } = useT("projects");
+  const wsId = useWorkspaceId();
+  const { retry } = useProjectMemoryMutations(wsId, scope.projectId);
   if (!jobs.length) return null;
-  return <div className="w-full space-y-2">
-    <p className="font-medium">{scope.label} · {t(($)=>$.memory.latest_job)}</p>
-    {jobs.slice(0,5).map((job)=><div key={job.id} className="flex flex-wrap items-center gap-2">
-      <span>{job.source_title}</span><span role="status">{t(($)=>$.memory.jobs[job.state])}</span>
-      {job.state==="waiting_idle" && job.available_at && <time dateTime={job.available_at}>{new Date(job.available_at).toLocaleString()}</time>}
-      {job.error && <span className="text-destructive">{job.error}</span>}
-      {job.state==="failed" && <Button size="sm" variant="outline" disabled={retry.isPending} onClick={()=>retry.mutate(job.id)}>{t(($)=>$.memory.retry)}</Button>}
-    </div>)}
+  return <div className="w-full space-y-3">
+    <h3 className="font-medium">{scope.label} · {t(($) => $.memory.latest_job)}</h3>
+    <ul className="space-y-3">
+      {jobs.slice(0, 5).map((job) => <MemoryReviewRow key={job.id} job={job} retrying={retry.isPending} onRetry={() => retry.mutate(job.id)} />)}
+    </ul>
     {retry.isError && <p role="alert" className="text-destructive">{retry.error.message}</p>}
   </div>;
+}
+
+function MemoryReviewRow({ job, retrying, onRetry }: { job: MemoryJob; retrying: boolean; onRetry: () => void }) {
+  const { t } = useT("projects");
+  const [open, setOpen] = useState(false);
+  const transcript = useQuery({ ...taskMessagesOptions(job.task_id ?? ""), enabled: open && !!job.task_id, staleTime: 0 });
+  const items = useMemo(() => buildTimeline(transcript.data ?? []), [transcript.data]);
+  const changes = job.changes ?? [];
+  const time = job.executed_at || job.created_at;
+  const validTime = time && Number.isFinite(Date.parse(time));
+  const finished = job.state === "completed" || job.state === "submitted";
+  const actions = ["created", "updated", "deleted"] as const;
+  return <li className="space-y-2 rounded-lg border p-3 text-label">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="break-words font-medium text-foreground">{t(($) => $.memory.source_kinds[job.source_kind ?? "unknown"])}{job.source_title && ` · ${job.source_title}`}</p>
+        {validTime && <time className="text-caption text-muted-foreground" dateTime={time}>{new Date(time).toLocaleString()}</time>}
+      </div>
+      {job.run && <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>{t(($) => $.memory.run_details)}</Button>}
+    </div>
+    {!finished && <p role="status">{t(($) => $.memory.jobs[job.state])}</p>}
+    {actions.map((action) => {
+      const items = changes.filter((change) => change.action === action);
+      return items.length > 0 && <div key={action}>
+        <p className="font-medium text-foreground">{t(($) => $.memory.change_counts[action], { count: items.length })}</p>
+        <ul className="list-inside list-disc break-words">{items.map((item) => <li key={item.memory_id}>{item.title}</li>)}</ul>
+      </div>;
+    })}
+    {finished && job.result_available === true && changes.length === 0 && <p>{t(($) => $.memory.no_changes)}</p>}
+    {finished && job.result_available !== true && <p className="line-clamp-3 whitespace-pre-wrap break-words">{job.result_text || t(($) => $.memory.result_in_run)}</p>}
+    {job.state === "waiting_idle" && job.available_at && Number.isFinite(Date.parse(job.available_at)) && <p>{t(($) => $.memory.scheduled_for)} <time dateTime={job.available_at}>{new Date(job.available_at).toLocaleString()}</time></p>}
+    {job.error && <p className="break-words text-destructive">{job.error}</p>}
+    {job.state === "failed" && <div className="space-y-2">
+      <p className="text-caption">{t(($) => $.memory.retry_source_hint)}</p>
+      <Button size="sm" variant="outline" disabled={retrying} onClick={onRetry}>{t(($) => job.source_kind === "manual" ? $.memory.retry_request : $.memory.retry_conversation)}</Button>
+    </div>}
+    {job.run && open && <AgentTranscriptDialog task={job.run} items={items} agentName={t(($) => $.memory.manager)} open={open} onOpenChange={setOpen} isLive={job.state === "running"}
+      contentState={transcript.isPending ? <p role="status">{t(($) => $.memory.loading)}</p> : transcript.isError ? <div role="alert"><p>{t(($) => $.memory.load_failed)}</p><Button variant="outline" onClick={() => void transcript.refetch()}>{t(($) => $.memory.retry)}</Button></div> : undefined} />}
+  </li>;
 }

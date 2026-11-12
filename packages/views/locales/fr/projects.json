@@ -263,6 +263,25 @@
       "extraction_title": "Extraction automatique",
       "extraction": "L’extraction vérifie les tâches et discussions toutes les 10 minutes, après 3 heures d’inactivité par défaut. Les souvenirs existants, l’ajout manuel et la modification restent disponibles après désactivation."
     },
-    "auto_disabled": "L’extraction automatique est désactivée. Les mémoires existantes restent disponibles et l’ajout manuel reste possible."
+    "auto_disabled": "L’extraction automatique est désactivée. Les mémoires existantes restent disponibles et l’ajout manuel reste possible.",
+    "run_details": "Voir les détails",
+    "no_changes": "Ce contenu ne nécessite pas de mémoire à long terme.",
+    "result_in_run": "Consultez les détails pour voir le résultat.",
+    "scheduled_for": "Prévu pour",
+    "retry_conversation": "Réexaminer cette conversation",
+    "retry_request": "Relancer cette demande",
+    "retry_source_hint": "La relance utilise la demande initiale et le contenu de la conversation associée.",
+    "source_kinds": {
+      "issue": "Tâche",
+      "chat": "Discussion",
+      "manual": "Demande manuelle",
+      "autopilot": "Automatisation",
+      "unknown": "Examen antérieur"
+    },
+    "change_counts": {
+      "created": "{{count}} mémoires ajoutées",
+      "updated": "{{count}} mémoires mises à jour",
+      "deleted": "{{count}} mémoires supprimées"
+    }
   }
 }

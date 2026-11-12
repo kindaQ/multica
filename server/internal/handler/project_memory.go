@@ -319,7 +319,7 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snapshot, _ := json.Marshal(service.MemoryEntry(row))
-	if err = q.RecordProjectMemoryRevision(r.Context(), db.RecordProjectMemoryRevisionParams{MemoryID: row.ID, Revision: row.Revision, Snapshot: snapshot}); err == nil {
+	if err = q.RecordProjectMemoryRevision(r.Context(), db.RecordProjectMemoryRevisionParams{MemoryID: row.ID, Revision: row.Revision, Snapshot: snapshot, TaskID: memoryRevisionTask(r)}); err == nil {
 		err = q.BumpProjectMemoryRevision(r.Context(), db.BumpProjectMemoryRevisionParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID})
 	}
 	if err == nil {
@@ -374,7 +374,7 @@ func (h *Handler) DeleteProjectMemory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snapshot, _ := json.Marshal(service.MemoryEntry(row))
-	err = q.RecordProjectMemoryRevision(r.Context(), db.RecordProjectMemoryRevisionParams{MemoryID: row.ID, Revision: row.Revision, Snapshot: snapshot})
+	err = q.RecordProjectMemoryRevision(r.Context(), db.RecordProjectMemoryRevisionParams{MemoryID: row.ID, Revision: row.Revision, Snapshot: snapshot, TaskID: memoryRevisionTask(r)})
 	if err == nil {
 		err = q.BumpProjectMemoryRevision(r.Context(), db.BumpProjectMemoryRevisionParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID})
 	}
@@ -387,6 +387,16 @@ func (h *Handler) DeleteProjectMemory(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(204)
 }
+
+// Called only after memoryWriter validates the authenticated task identity.
+func memoryRevisionTask(r *http.Request) pgtype.UUID {
+	if r.Header.Get("X-Actor-Source") == "task_token" {
+		id, _ := memoryUUID(r.Header.Get("X-Task-ID"))
+		return id
+	}
+	return pgtype.UUID{}
+}
+
 func (h *Handler) RequestProjectMemory(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.loadMemoryScope(w, r)
 	if !ok {

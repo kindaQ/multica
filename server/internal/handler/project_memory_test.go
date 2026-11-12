@@ -178,8 +178,14 @@ func TestProjectMemoryLifecycle(t *testing.T) {
 		}
 	}
 	for _, j := range jobs {
-		if j.ID == manual.ID && j.State != "completed" {
-			t.Fatalf("receipt was not settled: %+v", j)
+		if j.ID == manual.ID {
+			if j.State != "completed" || !j.ResultAvailable {
+				t.Fatalf("receipt was not settled: %+v", j)
+			}
+			changes, _ := json.Marshal(j.Changes)
+			if string(changes) != "[]" {
+				t.Fatalf("human writes attributed to review: %s", changes)
+			}
 		}
 	}
 	if auto.State != "running" {

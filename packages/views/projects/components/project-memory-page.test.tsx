@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { api } from "@multica/core/api";
+import { AgentTaskSchema } from "@multica/core/api/schemas";
 import enProjects from "../../locales/en/projects.json";
 import enCommon from "../../locales/en/common.json";
 import enSettings from "../../locales/en/settings.json";
@@ -11,8 +12,9 @@ import { ProjectMemoryPage, SharedMemoryPage } from "./project-memory-page";
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => ({ role: "admin" }) }));
 vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => ({ id: "ws", name: "Team", settings: {} }), useWorkspacePaths: () => ({ memories: () => "/ws/memories", projectMemories: (id: string) => `/ws/projects/${id}/memories`, agentDetail: (id: string) => `/ws/agents/${id}`, projects: () => "/ws/projects", projectDetail: (id: string) => `/ws/projects/${id}` }) }));
+vi.mock("../../common/task-transcript", () => ({ buildTimeline: (messages: unknown[]) => messages, AgentTranscriptDialog: ({ task, items }: { task: { id: string }; items: unknown[] }) => <div role="dialog">Run {task.id} · {items.length} steps</div> }));
 vi.mock("../../navigation", () => ({ useNavigation: () => ({ searchParams: new URLSearchParams() }), AppLink: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
-vi.mock("@multica/core/api", () => ({ api: { listProjects: vi.fn(), countSharedMemories: vi.fn(), updateWorkspace: vi.fn(), clearWorkspaceMemories: vi.fn(), listSharedMemories: vi.fn(), saveSharedMemory: vi.fn(), deleteSharedMemory: vi.fn(), requestSharedMemory: vi.fn(), getProject: vi.fn(), countProjectMemories: vi.fn(), listProjectMemories: vi.fn(), saveProjectMemory: vi.fn(), deleteProjectMemory: vi.fn(), requestProjectMemory: vi.fn() } }));
+vi.mock("@multica/core/api", () => ({ api: { listTaskMessages: vi.fn(), retryMemoryJob: vi.fn(), listProjects: vi.fn(), countSharedMemories: vi.fn(), updateWorkspace: vi.fn(), clearWorkspaceMemories: vi.fn(), listSharedMemories: vi.fn(), saveSharedMemory: vi.fn(), deleteSharedMemory: vi.fn(), requestSharedMemory: vi.fn(), getProject: vi.fn(), countProjectMemories: vi.fn(), listProjectMemories: vi.fn(), saveProjectMemory: vi.fn(), deleteProjectMemory: vi.fn(), requestProjectMemory: vi.fn() } }));
 const entry = { id: "m", key: "browser", title: "Browser testing", summary: "Use authenticated browser", content: "Use MCP", revision: 3, state: "active", applicability: "testing", keywords: "browser", curated: true, sources: [], updated_at: "" };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -192,4 +194,49 @@ it("searches both scopes and paginates the selected project", async () => {
   fireEvent.change(screen.getByLabelText("Search memories"), { target: { value: "database" } });
   expect(await screen.findByText("Procedure database")).toBeInTheDocument();
   expect(api.listProjectMemories).toHaveBeenCalledWith("project", "database", 0);
+});
+
+type Review = Awaited<ReturnType<typeof api.listSharedMemories>>["jobs"][number];
+const review = (data: Partial<Review>): Review => ({ id: "review", state: "completed", task_id: "run", created_at: "2026-11-11T08:42:50Z", executed_at: "2026-11-12T05:38:00Z", available_at: "", error: "", source_kind: "chat", source_title: "Browser testing chat", run: { ...AgentTaskSchema.parse({ id: "run" }), status: "completed" }, ...data });
+
+it("shows one manager link for all scopes and displays actual changes", async () => {
+  vi.mocked(api.listSharedMemories).mockResolvedValue({ entries: [], revision: 0, jobs: [review({ result_available: true, changes: [{ memory_id: "new", title: "Use the signed-in browser", action: "created" }] })], manager_id: "manager", has_more: false });
+  mount(true);
+  expect(await screen.findByText("Memories added: 1")).toBeInTheDocument();
+  expect(screen.getByText("Use the signed-in browser")).toBeInTheDocument();
+  expect(screen.getByText("Chat · Browser testing chat")).toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: "Memory Manager" })).toHaveLength(1);
+  expect(document.querySelector('time[datetime="2026-11-12T05:38:00Z"]')).toBeInTheDocument();
+  vi.mocked(api.listTaskMessages).mockResolvedValue([]);
+  fireEvent.click(screen.getByRole("button", { name: "View run details" }));
+  expect(await screen.findByRole("dialog")).toHaveTextContent("Run run");
+  await waitFor(() => expect(api.listTaskMessages).toHaveBeenCalledWith("run"));
+});
+
+it("distinguishes a no-op review from an older result and explains retries", async () => {
+  vi.mocked(api.listSharedMemories).mockResolvedValue({ entries: [], revision: 0, jobs: [
+    review({ id: "noop", result_available: true, changes: [] }),
+    review({ id: "old", result_available: false, result_text: "Reviewed the original browser instructions." }),
+    review({ id: "failed", state: "failed", error: "Runtime disconnected" }),
+  ], manager_id: "manager", has_more: false });
+  vi.mocked(api.retryMemoryJob).mockResolvedValue(review({ id: "failed", state: "pending" }));
+  mount(true);
+  expect(await screen.findByText("This content does not need to be saved as long-term memory.")).toBeInTheDocument();
+  expect(screen.getByText("Reviewed the original browser instructions.")).toBeInTheDocument();
+  expect(screen.getByText("Retry uses the original request and associated conversation content.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Review this conversation again" }));
+  await waitFor(() => expect(api.retryMemoryJob).toHaveBeenCalledWith("ws", "failed", undefined));
+});
+
+it("refreshes entries and counts when returning with a fresh cached page", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const view = () => <QueryClientProvider client={client}><I18nProvider locale="en" resources={{ en: { projects: enProjects, common: enCommon, settings: enSettings } }}><SharedMemoryPage /></I18nProvider></QueryClientProvider>;
+  const first = render(view());
+  expect(await screen.findByText("Use MCP")).toBeInTheDocument();
+  first.unmount();
+  vi.mocked(api.listSharedMemories).mockResolvedValue({ entries: [{ ...entry, id: "new", content: "Newly extracted procedure", state: "active" }], revision: 1, jobs: [], manager_id: "manager", has_more: false });
+  vi.mocked(api.countSharedMemories).mockResolvedValue({ count: 1 });
+  render(view());
+  expect(await screen.findByText("Newly extracted procedure")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("link", { name: /Global memories\s*1/ })).toBeInTheDocument());
 });

@@ -961,6 +961,9 @@ export function useRealtimeSync(
         // catches every agent's list — the per-agent detail key sits
         // under agentTasks/<wsId>/<agentId>.
         qc.invalidateQueries({ queryKey: agentTasksKeys.all(wsId) });
+        // Memory reviews run without an issue or chat carrier. Their lifecycle
+        // updates both the review result and the memory lists/counts.
+        qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
         // Per-issue task list (issue-detail Execution log). Prefix match
         // across all issues — keeps the contract "any task: event makes
         // every list-of-tasks query stale" so cache stays fresh even

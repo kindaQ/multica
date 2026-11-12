@@ -40,3 +40,14 @@ it("accepts idle jobs and tolerates malformed optional scheduling fields", () =>
  expect(job.source_title).toBe("");
  expect(MemoryJobSchema.parse({id:"job",state:"future"}).state).toBe("pending");
 });
+
+
+it("tolerates malformed review metadata without inventing a no-op outcome", () => {
+  const job = MemoryJobSchema.parse({ id: "j", result_available: "yes", changes: [{ action: "unknown" }], run: { id: 123 }, executed_at: null, source_kind: "new_kind" });
+  expect(job.result_available).toBe(false);
+  expect(job.changes).toEqual([]);
+  expect(job.run).toBeNull();
+  expect(job.executed_at).toBe("");
+  expect(job.source_kind).toBe("unknown");
+  expect(MemoryJobSchema.parse({ id: "old" }).result_available).toBeUndefined();
+});

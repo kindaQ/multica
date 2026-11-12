@@ -12,7 +12,7 @@ import (
 )
 
 const assignMemoryJob = `-- name: AssignMemoryJob :exec
-UPDATE project_memory_job SET task_id = $1, attempts = attempts + 1, state = 'running', updated_at = now(), error = '' WHERE id = $2
+UPDATE project_memory_job SET task_id = $1, attempts = attempts + 1, state = 'running', result_available = true, updated_at = now(), error = '' WHERE id = $2
 `
 
 type AssignMemoryJobParams struct {
@@ -177,7 +177,7 @@ func (q *Queries) CountProjectMemories(ctx context.Context, arg CountProjectMemo
 
 const createManualMemoryJob = `-- name: CreateManualMemoryJob :one
 INSERT INTO project_memory_job (workspace_id, project_id, requested_by, request)
-VALUES ($1, $2, $3, $4) RETURNING id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error, interaction_id, source_payload, previous_summary, source_end_at, source_end_id, has_more
+VALUES ($1, $2, $3, $4) RETURNING id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error, interaction_id, source_payload, previous_summary, source_end_at, source_end_id, has_more, result_available
 `
 
 type CreateManualMemoryJobParams struct {
@@ -215,6 +215,7 @@ func (q *Queries) CreateManualMemoryJob(ctx context.Context, arg CreateManualMem
 		&i.SourceEndAt,
 		&i.SourceEndID,
 		&i.HasMore,
+		&i.ResultAvailable,
 	)
 	return i, err
 }
@@ -458,7 +459,7 @@ func (q *Queries) GetMemoryInteraction(ctx context.Context, arg GetMemoryInterac
 }
 
 const getMemoryJob = `-- name: GetMemoryJob :one
-SELECT id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error, interaction_id, source_payload, previous_summary, source_end_at, source_end_id, has_more FROM project_memory_job WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error, interaction_id, source_payload, previous_summary, source_end_at, source_end_id, has_more, result_available FROM project_memory_job WHERE workspace_id = $1 AND id = $2
 `
 
 type GetMemoryJobParams struct {
@@ -489,6 +490,7 @@ func (q *Queries) GetMemoryJob(ctx context.Context, arg GetMemoryJobParams) (Pro
 		&i.SourceEndAt,
 		&i.SourceEndID,
 		&i.HasMore,
+		&i.ResultAvailable,
 	)
 	return i, err
 }
@@ -704,8 +706,8 @@ func (q *Queries) ListMemoryWorkspaces(ctx context.Context) ([]pgtype.UUID, erro
 }
 
 const listPendingMemoryJobs = `-- name: ListPendingMemoryJobs :many
-SELECT pending.id, pending.workspace_id, pending.project_id, pending.source_task_id, pending.requested_by, pending.request, pending.task_id, pending.state, pending.attempts, pending.available_at, pending.created_at, pending.updated_at, pending.error, pending.interaction_id, pending.source_payload, pending.previous_summary, pending.source_end_at, pending.source_end_id, pending.has_more FROM (
- SELECT DISTINCT ON (j.workspace_id) j.id, j.workspace_id, j.project_id, j.source_task_id, j.requested_by, j.request, j.task_id, j.state, j.attempts, j.available_at, j.created_at, j.updated_at, j.error, j.interaction_id, j.source_payload, j.previous_summary, j.source_end_at, j.source_end_id, j.has_more FROM project_memory_job j
+SELECT pending.id, pending.workspace_id, pending.project_id, pending.source_task_id, pending.requested_by, pending.request, pending.task_id, pending.state, pending.attempts, pending.available_at, pending.created_at, pending.updated_at, pending.error, pending.interaction_id, pending.source_payload, pending.previous_summary, pending.source_end_at, pending.source_end_id, pending.has_more, pending.result_available FROM (
+ SELECT DISTINCT ON (j.workspace_id) j.id, j.workspace_id, j.project_id, j.source_task_id, j.requested_by, j.request, j.task_id, j.state, j.attempts, j.available_at, j.created_at, j.updated_at, j.error, j.interaction_id, j.source_payload, j.previous_summary, j.source_end_at, j.source_end_id, j.has_more, j.result_available FROM project_memory_job j
  JOIN agent a ON a.workspace_id = j.workspace_id AND a.system_key = 'project_memory_manager' AND a.archived_at IS NULL AND a.runtime_id IS NOT NULL
  JOIN workspace w ON w.id = j.workspace_id
  WHERE j.state = 'pending' AND j.available_at <= now()
@@ -744,6 +746,7 @@ func (q *Queries) ListPendingMemoryJobs(ctx context.Context) ([]ProjectMemoryJob
 			&i.SourceEndAt,
 			&i.SourceEndID,
 			&i.HasMore,
+			&i.ResultAvailable,
 		); err != nil {
 			return nil, err
 		}
@@ -817,12 +820,24 @@ func (q *Queries) ListProjectMemories(ctx context.Context, arg ListProjectMemori
 
 const listProjectMemoryJobs = `-- name: ListProjectMemoryJobs :many
 SELECT j.id,j.workspace_id,j.project_id,j.source_task_id,j.requested_by,j.request,j.task_id,j.state,j.attempts,j.available_at,j.created_at,j.updated_at,j.error,t.status AS task_status,
- COALESCE(i.title,c.title,'')::text AS source_title
+ COALESCE(i.title,c.title,NULLIF(left(j.request,120),''),'')::text AS source_title,
+ CASE WHEN j.request<>'' THEN 'manual' WHEN i.id IS NOT NULL THEN 'issue' WHEN c.id IS NOT NULL THEN 'chat' ELSE COALESCE(m.source_kind,'unknown') END::text AS source_kind,
+ COALESCE(t.completed_at,t.started_at,t.created_at,j.created_at)::timestamptz AS executed_at,
+ COALESCE(t.result->>'output','')::text AS result_text,
+ j.result_available,
+ CASE WHEN t.id IS NULL THEN NULL ELSE jsonb_build_object('id',t.id,'agent_id',t.agent_id,'runtime_id',t.runtime_id,
+ 'status',t.status,'created_at',t.created_at,'started_at',t.started_at,'completed_at',t.completed_at,
+ 'result',t.result,'error',t.error) END AS run,
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('memory_id',x.memory_id,'title',x.snapshot->>'title','action',
+ CASE WHEN x.snapshot->>'state'='deleted' THEN 'deleted' WHEN x.first_revision=1 THEN 'created' ELSE 'updated' END) ORDER BY x.memory_id)
+ FROM (SELECT DISTINCT ON (r.memory_id) r.memory_id,r.snapshot,min(r.revision) OVER (PARTITION BY r.memory_id) AS first_revision
+ FROM project_memory_revision r WHERE r.task_id=j.task_id ORDER BY r.memory_id,r.revision DESC) x),'[]'::jsonb) AS changes
 FROM project_memory_job j LEFT JOIN agent_task_queue t ON t.id=j.task_id
 LEFT JOIN memory_interaction m ON m.id=j.interaction_id
-LEFT JOIN issue i ON m.source_kind='issue' AND i.id=m.source_id
-LEFT JOIN chat_session c ON m.source_kind='chat' AND c.id=m.source_id
-WHERE j.workspace_id = $1 AND j.project_id IS NOT DISTINCT FROM $2 ORDER BY j.created_at DESC LIMIT 30
+LEFT JOIN agent_task_queue source ON source.id=j.source_task_id
+LEFT JOIN issue i ON i.workspace_id=j.workspace_id AND i.id=COALESCE(CASE WHEN m.source_kind='issue' THEN m.source_id END,source.issue_id)
+LEFT JOIN chat_session c ON c.workspace_id=j.workspace_id AND c.id=COALESCE(CASE WHEN m.source_kind='chat' THEN m.source_id END,source.chat_session_id)
+WHERE j.workspace_id = $1 AND j.project_id IS NOT DISTINCT FROM $2 ORDER BY COALESCE(t.created_at,j.created_at) DESC,j.id DESC LIMIT 30
 `
 
 type ListProjectMemoryJobsParams struct {
@@ -831,21 +846,27 @@ type ListProjectMemoryJobsParams struct {
 }
 
 type ListProjectMemoryJobsRow struct {
-	ID           pgtype.UUID        `json:"id"`
-	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
-	ProjectID    pgtype.UUID        `json:"project_id"`
-	SourceTaskID pgtype.UUID        `json:"source_task_id"`
-	RequestedBy  pgtype.UUID        `json:"requested_by"`
-	Request      string             `json:"request"`
-	TaskID       pgtype.UUID        `json:"task_id"`
-	State        string             `json:"state"`
-	Attempts     int32              `json:"attempts"`
-	AvailableAt  pgtype.Timestamptz `json:"available_at"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	Error        string             `json:"error"`
-	TaskStatus   pgtype.Text        `json:"task_status"`
-	SourceTitle  string             `json:"source_title"`
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	ProjectID       pgtype.UUID        `json:"project_id"`
+	SourceTaskID    pgtype.UUID        `json:"source_task_id"`
+	RequestedBy     pgtype.UUID        `json:"requested_by"`
+	Request         string             `json:"request"`
+	TaskID          pgtype.UUID        `json:"task_id"`
+	State           string             `json:"state"`
+	Attempts        int32              `json:"attempts"`
+	AvailableAt     pgtype.Timestamptz `json:"available_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	Error           string             `json:"error"`
+	TaskStatus      pgtype.Text        `json:"task_status"`
+	SourceTitle     string             `json:"source_title"`
+	SourceKind      string             `json:"source_kind"`
+	ExecutedAt      pgtype.Timestamptz `json:"executed_at"`
+	ResultText      string             `json:"result_text"`
+	ResultAvailable bool               `json:"result_available"`
+	Run             interface{}        `json:"run"`
+	Changes         interface{}        `json:"changes"`
 }
 
 func (q *Queries) ListProjectMemoryJobs(ctx context.Context, arg ListProjectMemoryJobsParams) ([]ListProjectMemoryJobsRow, error) {
@@ -873,6 +894,12 @@ func (q *Queries) ListProjectMemoryJobs(ctx context.Context, arg ListProjectMemo
 			&i.Error,
 			&i.TaskStatus,
 			&i.SourceTitle,
+			&i.SourceKind,
+			&i.ExecutedAt,
+			&i.ResultText,
+			&i.ResultAvailable,
+			&i.Run,
+			&i.Changes,
 		); err != nil {
 			return nil, err
 		}
@@ -885,7 +912,7 @@ func (q *Queries) ListProjectMemoryJobs(ctx context.Context, arg ListProjectMemo
 }
 
 const lockMemoryJob = `-- name: LockMemoryJob :one
-SELECT id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error, interaction_id, source_payload, previous_summary, source_end_at, source_end_id, has_more FROM project_memory_job WHERE id = $1 FOR UPDATE
+SELECT id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error, interaction_id, source_payload, previous_summary, source_end_at, source_end_id, has_more, result_available FROM project_memory_job WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockMemoryJob(ctx context.Context, id pgtype.UUID) (ProjectMemoryJob, error) {
@@ -911,6 +938,7 @@ func (q *Queries) LockMemoryJob(ctx context.Context, id pgtype.UUID) (ProjectMem
 		&i.SourceEndAt,
 		&i.SourceEndID,
 		&i.HasMore,
+		&i.ResultAvailable,
 	)
 	return i, err
 }
@@ -1081,17 +1109,23 @@ func (q *Queries) ReconcileMemoryJobs(ctx context.Context) error {
 }
 
 const recordProjectMemoryRevision = `-- name: RecordProjectMemoryRevision :exec
-INSERT INTO project_memory_revision (memory_id, revision, snapshot) VALUES ($1, $2, $3)
+INSERT INTO project_memory_revision (memory_id, revision, snapshot, task_id) VALUES ($1, $2, $3, $4)
 `
 
 type RecordProjectMemoryRevisionParams struct {
 	MemoryID pgtype.UUID `json:"memory_id"`
 	Revision int64       `json:"revision"`
 	Snapshot []byte      `json:"snapshot"`
+	TaskID   pgtype.UUID `json:"task_id"`
 }
 
 func (q *Queries) RecordProjectMemoryRevision(ctx context.Context, arg RecordProjectMemoryRevisionParams) error {
-	_, err := q.db.Exec(ctx, recordProjectMemoryRevision, arg.MemoryID, arg.Revision, arg.Snapshot)
+	_, err := q.db.Exec(ctx, recordProjectMemoryRevision,
+		arg.MemoryID,
+		arg.Revision,
+		arg.Snapshot,
+		arg.TaskID,
+	)
 	return err
 }
 
@@ -1222,7 +1256,7 @@ func (q *Queries) SaveProjectMemory(ctx context.Context, arg SaveProjectMemoryPa
 }
 
 const submitMemoryJob = `-- name: SubmitMemoryJob :one
-UPDATE project_memory_job SET state = 'submitted', updated_at = now() WHERE task_id = $1 AND state = 'running' RETURNING id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error, interaction_id, source_payload, previous_summary, source_end_at, source_end_id, has_more
+UPDATE project_memory_job SET state = 'submitted', updated_at = now() WHERE task_id = $1 AND state = 'running' RETURNING id, workspace_id, project_id, source_task_id, requested_by, request, task_id, state, attempts, available_at, created_at, updated_at, error, interaction_id, source_payload, previous_summary, source_end_at, source_end_id, has_more, result_available
 `
 
 func (q *Queries) SubmitMemoryJob(ctx context.Context, taskID pgtype.UUID) (ProjectMemoryJob, error) {
@@ -1248,6 +1282,7 @@ func (q *Queries) SubmitMemoryJob(ctx context.Context, taskID pgtype.UUID) (Proj
 		&i.SourceEndAt,
 		&i.SourceEndID,
 		&i.HasMore,
+		&i.ResultAvailable,
 	)
 	return i, err
 }
