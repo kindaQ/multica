@@ -282,6 +282,9 @@
       "created": "{{count}} mémoires ajoutées",
       "updated": "{{count}} mémoires mises à jour",
       "deleted": "{{count}} mémoires supprimées"
-    }
+    },
+    "review_history": "Historique des examens",
+    "history_empty": "Aucun examen pour le moment",
+    "history_more": "Afficher plus"
   }
 }

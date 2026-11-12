@@ -279,6 +279,9 @@
       "created": "{{count}} 件のメモリを追加",
       "updated": "{{count}} 件のメモリを更新",
       "deleted": "{{count}} 件のメモリを削除"
-    }
+    },
+    "review_history": "整理履歴",
+    "history_empty": "整理履歴はまだありません",
+    "history_more": "さらに表示"
   }
 }

@@ -282,6 +282,9 @@
       "created": "Memories added: {{count}}",
       "updated": "Memories updated: {{count}}",
       "deleted": "Memories deleted: {{count}}"
-    }
+    },
+    "review_history": "Review history",
+    "history_empty": "No review history yet",
+    "history_more": "Show more"
   }
 }

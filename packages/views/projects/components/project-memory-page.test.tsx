@@ -202,6 +202,10 @@ const review = (data: Partial<Review>): Review => ({ id: "review", state: "compl
 it("shows one manager link for all scopes and displays actual changes", async () => {
   vi.mocked(api.listSharedMemories).mockResolvedValue({ entries: [], revision: 0, jobs: [review({ result_available: true, changes: [{ memory_id: "new", title: "Use the signed-in browser", action: "created" }] })], manager_id: "manager", has_more: false });
   mount(true);
+  const history = await screen.findByRole("button", { name: "Review history" });
+  expect(history).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("Memories added: 1")).not.toBeInTheDocument();
+  fireEvent.click(history);
   expect(await screen.findByText("Memories added: 1")).toBeInTheDocument();
   expect(screen.getByText("Use the signed-in browser")).toBeInTheDocument();
   expect(screen.getByText("Chat · Browser testing chat")).toBeInTheDocument();
@@ -221,6 +225,7 @@ it("distinguishes a no-op review from an older result and explains retries", asy
   ], manager_id: "manager", has_more: false });
   vi.mocked(api.retryMemoryJob).mockResolvedValue(review({ id: "failed", state: "pending" }));
   mount(true);
+  fireEvent.click(await screen.findByRole("button", { name: "Review history" }));
   expect(await screen.findByText("This content does not need to be saved as long-term memory.")).toBeInTheDocument();
   expect(screen.getByText("Reviewed the original browser instructions.")).toBeInTheDocument();
   expect(screen.getByText("Retry uses the original request and associated conversation content.")).toBeInTheDocument();
@@ -239,4 +244,24 @@ it("refreshes entries and counts when returning with a fresh cached page", async
   render(view());
   expect(await screen.findByText("Newly extracted procedure")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole("link", { name: /Global memories\s*1/ })).toBeInTheDocument());
+});
+
+it("combines scopes chronologically and retries in the originating project", async () => {
+  vi.mocked(api.listSharedMemories).mockResolvedValue({ entries: [], revision: 0, jobs: [review({ id: "global-old", source_title: "Earlier global review" })], manager_id: "manager", has_more: false });
+  vi.mocked(api.listProjectMemories).mockResolvedValue({ entries: [], revision: 0, jobs: [review({ id: "project-new", source_title: "Recent project review", executed_at: "2026-11-13T05:38:00Z", state: "failed", error: "Runtime unavailable" })], manager_id: "manager", has_more: false });
+  vi.mocked(api.retryMemoryJob).mockResolvedValue(review({ id: "project-new", state: "pending" }));
+  mount(true);
+  await screen.findByText("No memories found");
+  expect(screen.queryByText("Chat · Earlier global review")).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Review history" })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Review history" }));
+  const history = await screen.findByRole("region", { name: "Review history" });
+  const rows = within(history).getAllByRole("listitem");
+  expect(rows[0]).toHaveTextContent("Recent project review");
+  expect(rows[0]).toHaveTextContent("Example");
+  expect(rows[1]).toHaveTextContent("Earlier global review");
+  fireEvent.click(within(history).getByRole("button", { name: "Review this conversation again" }));
+  await waitFor(() => expect(api.retryMemoryJob).toHaveBeenCalledWith("ws", "project-new", "project"));
+  fireEvent.click(screen.getByRole("button", { name: "Review history" }));
+  expect(screen.queryByRole("region", { name: "Review history" })).not.toBeInTheDocument();
 });

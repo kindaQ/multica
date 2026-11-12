@@ -279,6 +279,9 @@
       "created": "新增 {{count}} 条记忆",
       "updated": "更新 {{count}} 条记忆",
       "deleted": "删除 {{count}} 条记忆"
-    }
+    },
+    "review_history": "整理历史",
+    "history_empty": "暂无整理历史",
+    "history_more": "显示更多"
   }
 }
