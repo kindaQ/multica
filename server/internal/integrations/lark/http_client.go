@@ -114,7 +114,7 @@ type HTTPClientConfig struct {
 	// defaultRequestTimeout.
 	HTTPClient *http.Client
 
-	// ResourceHTTPClient is used only for message resource downloads. It
+	// ResourceHTTPClient is used for message resource uploads and downloads. It
 	// deliberately does not share HTTPClient's shorter timeout: image/video
 	// resource transfers are bounded by ResourceDownloadTimeout instead.
 	ResourceHTTPClient *http.Client
@@ -400,6 +400,9 @@ func (c *httpAPIClient) SendTextMessage(ctx context.Context, p SendTextParams) (
 		return "", fmt.Errorf("lark http client: encode text content: %w", err)
 	}
 	path, body := outboundMessageRequest(p.ChatID, p.OpenID, "text", string(contentBytes), p.ReplyTarget)
+	if p.UUID != "" {
+		body["uuid"] = p.UUID
+	}
 	var resp struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
@@ -433,6 +436,9 @@ func (c *httpAPIClient) SendPostMessage(ctx context.Context, p SendPostParams) (
 		return "", err
 	}
 	path, body := outboundMessageRequest(p.ChatID, p.OpenID, "post", p.PostJSON, p.ReplyTarget)
+	if p.UUID != "" {
+		body["uuid"] = p.UUID
+	}
 	var resp struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
@@ -492,6 +498,9 @@ func (c *httpAPIClient) SendMarkdownCard(ctx context.Context, p SendMarkdownCard
 		return "", fmt.Errorf("lark http client: encode markdown card: %w", err)
 	}
 	path, body := outboundMessageRequest(p.ChatID, p.OpenID, "interactive", string(cardBytes), p.ReplyTarget)
+	if p.UUID != "" {
+		body["uuid"] = p.UUID
+	}
 	var resp struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`

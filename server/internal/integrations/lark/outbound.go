@@ -2,6 +2,7 @@ package lark
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -151,6 +152,7 @@ type PatcherQueries interface {
 	GetChannelTaskDelivery(ctx context.Context, taskID pgtype.UUID) (db.ChannelTaskDelivery, error)
 	GetChatSession(ctx context.Context, id pgtype.UUID) (db.ChatSession, error)
 	GetAgent(ctx context.Context, id pgtype.UUID) (db.Agent, error)
+	ListAttachmentsByComment(context.Context, db.ListAttachmentsByCommentParams) ([]db.Attachment, error)
 	GetLarkInstallation(ctx context.Context, id pgtype.UUID) (Installation, error)
 	GetLarkChatSessionBindingBySession(ctx context.Context, chatSessionID pgtype.UUID) (ChatSessionBinding, error)
 	GetLarkOutboundCardByTask(ctx context.Context, taskID pgtype.UUID) (OutboundCardMessage, error)
@@ -163,7 +165,7 @@ type PatcherQueries interface {
 // its embedded generated queries.
 type deliveryQueries interface {
 	GetOrCreateChannelDelivery(context.Context, db.GetOrCreateChannelDeliveryParams) (db.GetOrCreateChannelDeliveryRow, error)
-	CommentHasDeliveryMessage(context.Context, pgtype.UUID) (bool, error)
+	CommentHasProactiveDeliveryMessage(context.Context, pgtype.UUID) (bool, error)
 	ListChannelDeliveriesByTask(context.Context, pgtype.UUID) ([]db.ChannelDelivery, error)
 	CreateChannelDeliveryMessage(context.Context, db.CreateChannelDeliveryMessageParams) (db.ChannelDeliveryMessage, error)
 	MarkChannelDeliveryMessageSent(context.Context, db.MarkChannelDeliveryMessageSentParams) (int64, error)
@@ -186,6 +188,7 @@ type CredentialsResolver interface {
 // PatcherConfig tunes the outbound Patcher. Defaults via withDefaults;
 // tests typically override Renderer / Now / Logger.
 type PatcherConfig struct {
+	AttachmentStorage AttachmentStorage
 	// Renderer drives the error card template used on the EventTaskFailed
 	// path. The success path (EventChatDone) bypasses the renderer
 	// entirely — it sends the raw assistant reply as a plain text IM
@@ -208,33 +211,16 @@ func (c PatcherConfig) withDefaults() PatcherConfig {
 	return c
 }
 
-// Patcher reacts to task-lifecycle events on the event bus and forwards
-// chat replies to Lark as plain text IM messages. It is the outbound
-// side of §4.5 — but the original "thinking → streaming → final card"
-// lifecycle was reduced to a single plain-text reply on EventChatDone
-// after Bohan reported the card chrome made replies feel like system
-// notifications. The error path is the one survivor of card rendering:
-// failed runs surface as a short error card on EventTaskFailed because
-// the visual distinction from a normal reply is genuinely useful.
-//
-// Scope:
-//
-//   - Only tasks whose chat_session has a lark_chat_session_binding
-//     produce outbound. Tasks born from the web UI or autopilot pass
-//     through unchanged.
-//
-//   - Each EventChatDone yields one Lark text message; there is no
-//     streaming, no throttling, no DB row to track card-state.
-//
-//   - Multi-replica safety is inherited from the inbound WS lease: at
-//     most one replica holds the installation lease at a time, the
-//     event bus is per-process, so exactly one Patcher reacts per run.
+// Patcher forwards routed chat replies and issue comments to Feishu.
+// Comment attachments use rich-text posts and threaded file messages; each
+// outgoing message retains its source comment for quoted replies and retries.
 type Patcher struct {
 	queries         PatcherQueries
 	credentials     CredentialsResolver
 	client          APIClient
 	typingIndicator *TypingIndicatorManager
 	cfg             PatcherConfig
+	commentSlots    chan struct{}
 }
 
 // NewPatcher constructs a Patcher bound to its dependencies. The
@@ -242,10 +228,11 @@ type Patcher struct {
 func NewPatcher(queries PatcherQueries, credentials CredentialsResolver, client APIClient, cfg PatcherConfig) *Patcher {
 	cfg = cfg.withDefaults()
 	return &Patcher{
-		queries:     queries,
-		credentials: credentials,
-		client:      client,
-		cfg:         cfg,
+		queries:      queries,
+		credentials:  credentials,
+		client:       client,
+		cfg:          cfg,
+		commentSlots: make(chan struct{}, 4),
 	}
 }
 
@@ -257,53 +244,14 @@ func (p *Patcher) SetTypingIndicatorManager(m *TypingIndicatorManager) {
 	p.typingIndicator = m
 }
 
-// Register subscribes the patcher to the task-lifecycle events it
-// cares about on the supplied bus. Idempotent only if you call it
-// against a fresh bus; call sites should invoke it exactly once
-// during server boot (after the bus + patcher are constructed and
-// before HTTP traffic starts).
-//
-// Subscriptions are deliberately minimal:
-//
-//   - EventChatDone — the agent finished replying. The Patcher sends
-//     the reply as a plain text IM message (Lark's `msg_type=text`),
-//     not as an interactive card. The earlier card-based design (with
-//     thinking → running → final patches) made every reply look like
-//     a system notification nested in card chrome; flipping to plain
-//     text makes free-form chat feel native.
-//
-//   - EventTaskFailed — the run failed; surface a short error card
-//     so the failure is visually distinct from a successful reply.
-//
-//   - EventTaskCancelled — the run ended without an answer. Nothing is
-//     sent for it; the subscription exists so the Typing reaction comes
-//     off. A cancellation publishes no chat-done and no task-failed, so
-//     without this the badge sits on the user's message for good.
-//     task:cancelled is broadcast once per cancelled row by CancelTask,
-//     the queued follow-up cancel behind it, the agent- and issue-level
-//     bulk cancels, the runtime and member revocations, and deleting the
-//     chat session. The delete is the one that used to publish nothing:
-//     BroadcastCancelledTasks resolved each task's workspace through its
-//     chat_session, the same row its transaction had just deleted, and an
-//     event with no workspace is dropped before it reaches the bus. It now
-//     takes the workspace from its caller. Archiving an agent also publishes
-//     task:cancelled for chat tasks after commit, clearing their reactions
-//     through this subscription. Clear marks in-flight adds as ended so a
-//     late Add removes its own reaction when the HTTP call returns.
-//
-// We deliberately do NOT subscribe to EventTaskQueued / EventTaskRunning
-// (no thinking-card lifecycle anymore — adds noise without value) or to
-// EventTaskCompleted (chat tasks always emit EventChatDone first, which
-// is what we care about; non-chat tasks have no Lark binding anyway and
-// would early-return). Leaving EventTaskCompleted unsubscribed also
-// avoids the prior "Done." overwrite regression where the no-content
-// EventTaskCompleted payload would wipe the real reply.
+// Register subscribes once during server boot. Comment transfers run outside
+// the synchronous bus so uploading files does not delay comment creation.
 func (p *Patcher) Register(bus *events.Bus) {
 	bus.Subscribe("task:live_input_receipt", p.handleEvent)
 	bus.Subscribe(protocol.EventTaskFailed, p.handleEvent)
 	bus.Subscribe(protocol.EventTaskCancelled, p.handleEvent)
 	bus.Subscribe(protocol.EventTaskCompleted, p.handleEvent)
-	bus.Subscribe(protocol.EventCommentCreated, p.handleEvent)
+	bus.Subscribe(protocol.EventCommentCreated, func(e events.Event) { go p.deliverComment(e) })
 	bus.Subscribe(protocol.EventReactionAdded, p.handleEvent)
 	bus.Subscribe(protocol.EventChatDone, p.handleEvent)
 }
@@ -588,9 +536,9 @@ func (p *Patcher) processIssueComment(ctx context.Context, e events.Event) error
 	// and sends that content to the channel itself. The comment event that
 	// follows would have the receipt send it a second time.
 	if dq, ok := p.queries.(deliveryQueries); ok {
-		delivered, err := dq.CommentHasDeliveryMessage(ctx, comment.id)
+		delivered, err := dq.CommentHasProactiveDeliveryMessage(ctx, comment.id)
 		if err != nil {
-			slog.Warn("lark: check comment delivery failed", "comment_id", comment.id.String, "error", err)
+			return fmt.Errorf("check proactive comment delivery: %w", err)
 		} else if delivered {
 			return nil
 		}
@@ -613,7 +561,7 @@ func (p *Patcher) processIssueComment(ctx context.Context, e events.Event) error
 		if delivery.Status == "sent" && delivery.TerminalReason.Valid && delivery.TerminalReason.String == "reaction" {
 			continue
 		}
-		if err := p.sendDeliveryMessage(ctx, dq, delivery, comment.id, "comment:"+uuidString(comment.id), comment.content, p.deliveryFooter(ctx, delivery)); err != nil {
+		if err := p.sendCommentAttachments(ctx, dq, delivery, comment); err != nil {
 			return err
 		}
 	}
@@ -701,7 +649,7 @@ func commentDeliveryPayload(payload any) (deliveryComment, bool) {
 	out.authorType = stringValue(comment["author_type"])
 	out.commentType = stringValue(comment["type"])
 	out.content = stringValue(comment["content"])
-	return out, out.id.Valid && out.content != ""
+	return out, out.id.Valid
 }
 
 // payloadToMap renders a payload in its JSON shape.
@@ -744,69 +692,73 @@ func stringValue(v any) string {
 // it addresses. A row written before chat_type existed leaves it empty, which
 // reads as "not eligible" and keeps those deliveries on their old path.
 func (p *Patcher) sendDeliveryMessage(ctx context.Context, dq deliveryQueries, delivery db.ChannelDelivery, commentID pgtype.UUID, key, content, footer string) error {
-	message, err := dq.CreateChannelDeliveryMessage(ctx, db.CreateChannelDeliveryMessageParams{
-		DeliveryID: delivery.ID, SourceCommentID: commentID, IdempotencyKey: key,
-	})
-	if err != nil {
-		return fmt.Errorf("create delivery message: %w", err)
-	}
-	if message.Status == "sent" {
-		return nil
-	}
-	inst, err := p.queries.GetLarkInstallation(ctx, delivery.InstallationID)
-	if err != nil {
-		return fmt.Errorf("load delivery installation: %w", err)
-	}
-	if InstallationStatus(inst.Status) != InstallationActive {
-		return nil
-	}
 	if footer != "" {
 		content = appendMessageFooter(content, footer)
 	}
+	_, err := p.sendDeliveryPart(ctx, dq, delivery, commentID, key, 0, nil, p.textDeliverySender(ctx, delivery, key, content))
+	return err
+}
+
+func (p *Patcher) textDeliverySender(ctx context.Context, delivery db.ChannelDelivery, key, content string) func(InstallationCredentials, ReplyTarget) (string, error) {
+	return func(creds InstallationCredentials, target ReplyTarget) (string, error) {
+		if containsMarkdown(content) {
+			return p.client.SendMarkdownCard(ctx, SendMarkdownCardParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), Markdown: content, ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
+		}
+		return p.client.SendTextMessage(ctx, SendTextParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), Text: content, ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
+	}
+}
+
+func (p *Patcher) sendDeliveryPart(ctx context.Context, dq deliveryQueries, delivery db.ChannelDelivery, commentID pgtype.UUID, key string, ordinal int32, replyTarget *ReplyTarget, sender func(InstallationCredentials, ReplyTarget) (string, error)) (string, error) {
+	message, err := dq.CreateChannelDeliveryMessage(ctx, db.CreateChannelDeliveryMessageParams{
+		DeliveryID: delivery.ID, SourceCommentID: commentID, IdempotencyKey: key, Ordinal: ordinal,
+	})
+	if err != nil {
+		return "", fmt.Errorf("create delivery message: %w", err)
+	}
+	if message.Status == "sent" {
+		return message.ChannelMessageID.String, nil
+	}
+	inst, err := p.queries.GetLarkInstallation(ctx, delivery.InstallationID)
+	if err != nil {
+		return "", fmt.Errorf("load delivery installation: %w", err)
+	}
+	if InstallationStatus(inst.Status) != InstallationActive {
+		return "", errors.New("delivery installation is inactive")
+	}
 	creds, err := p.installationCredentials(inst)
 	if err != nil {
-		return err
+		return "", err
 	}
-	// An issue-scoped topic wins over the binding's last-trigger thread: the
-	// whole point of the setting is that replies stay with their issue even
-	// after the user moves on in the main window. The binding-derived target
-	// remains the fallback for every workspace that is opted out.
-	issueParams := issueThreadParams{
-		WorkspaceID:    delivery.WorkspaceID,
-		InstallationID: delivery.InstallationID,
-		IssueID:        delivery.IssueID,
-		ChatID:         delivery.DestinationChatID.String,
-		ChatType:       delivery.ChatType.String,
-	}
-	// The cleanup is armed from the issue target alone. Wiring it to `target`
-	// would delete the issue's topic whenever the fallback target is the one
-	// that went away, re-opening a second topic for the same issue on the next
-	// reply.
-	issueTarget, dropAnchor := p.issueTopicTarget(ctx, issueParams, ChatID(delivery.DestinationChatID.String), creds)
-	target := issueTarget
-	if target.MessageID == "" && delivery.DestinationMessageID.Valid && delivery.DestinationThreadID.Valid {
-		target = ReplyTarget{MessageID: delivery.DestinationMessageID.String, InThread: true}
+	var target ReplyTarget
+	var dropAnchor func()
+	if replyTarget != nil {
+		target = *replyTarget
+	} else {
+		issueParams := issueThreadParams{
+			WorkspaceID: delivery.WorkspaceID, InstallationID: delivery.InstallationID,
+			IssueID: delivery.IssueID, ChatID: delivery.DestinationChatID.String, ChatType: delivery.ChatType.String,
+		}
+		target, dropAnchor = p.issueTopicTarget(ctx, issueParams, ChatID(delivery.DestinationChatID.String), creds)
+		if target.MessageID == "" && delivery.DestinationMessageID.Valid && delivery.DestinationThreadID.Valid {
+			target = ReplyTarget{MessageID: delivery.DestinationMessageID.String, InThread: true}
+		}
 	}
 	var sentID string
 	send := func(t ReplyTarget) error {
-		if containsMarkdown(content) {
-			sentID, err = p.client.SendMarkdownCard(ctx, SendMarkdownCardParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), Markdown: content, ReplyTarget: t})
-		} else {
-			sentID, err = p.client.SendTextMessage(ctx, SendTextParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), Text: content, ReplyTarget: t})
-		}
+		sentID, err = sender(creds, t)
 		return err
 	}
 	if err := sendWithThreadFallback(p.cfg.Logger, "send routed delivery", target, send, dropAnchor); err != nil {
-		_, _ = dq.MarkChannelDeliveryMessageFailed(ctx, db.MarkChannelDeliveryMessageFailedParams{ID: message.ID, LastError: textOrNull("send_failed")})
-		return err
+		_, _ = dq.MarkChannelDeliveryMessageFailed(ctx, db.MarkChannelDeliveryMessageFailedParams{ID: message.ID, LastError: textOrNull(truncate(err.Error(), 512))})
+		return "", err
 	}
 	if sentID == "" {
-		return errors.New("lark delivery send returned an empty message id")
+		return "", errors.New("lark delivery send returned an empty message id")
 	}
 	if _, err := dq.MarkChannelDeliveryMessageSent(ctx, db.MarkChannelDeliveryMessageSentParams{ID: message.ID, ChannelMessageID: textOrNull(sentID)}); err != nil {
-		return fmt.Errorf("persist delivery message id: %w", err)
+		return "", fmt.Errorf("persist delivery message id: %w", err)
 	}
-	return nil
+	return sentID, nil
 }
 
 func (p *Patcher) deliveryFooter(ctx context.Context, delivery db.ChannelDelivery) string {
@@ -1234,4 +1186,43 @@ func errorMessageFromPayload(payload any) string {
 		}
 	}
 	return ""
+}
+
+// deliverComment keeps media transfers off the synchronous event bus. Receipts
+// persist per part, so each bounded retry resumes only unfinished messages.
+func (p *Patcher) deliverComment(e events.Event) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	select {
+	case p.commentSlots <- struct{}{}:
+		defer func() { <-p.commentSlots }()
+	case <-ctx.Done():
+		p.cfg.Logger.Warn("lark: comment delivery capacity exhausted", "task_id", e.TaskID)
+		return
+	}
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		err = p.processIssueComment(ctx, e)
+		if err == nil {
+			return
+		}
+		if attempt == 2 {
+			break
+		}
+		timer := time.NewTimer(time.Duration(attempt+1) * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+		case <-timer.C:
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	p.cfg.Logger.Warn("lark: comment delivery failed", "task_id", e.TaskID, "error", err)
+}
+
+func deliveryRequestUUID(delivery db.ChannelDelivery, key string) string {
+	sum := sha256.Sum256([]byte(uuidString(delivery.ID) + ":" + key))
+	return fmt.Sprintf("%x", sum[:16])
 }

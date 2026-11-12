@@ -13,3 +13,7 @@
 
 - `server/internal/integrations/lark/outbound.go`: forwards task comments to Feishu and excludes comments whose first token is `/note`, case-insensitively.
 - `server/internal/integrations/lark/outbound_test.go`: verifies internal notes remain local while ordinary replies are delivered.
+- `server/internal/integrations/lark/outbound_attachments.go`: combines supported images with the comment in a rich-text post, sends files into its topic, and associates every message with the original comment.
+- `server/internal/integrations/lark/http_media.go`: uploads image/file resources using the destination Bot and sends file messages.
+- `server/internal/integrations/lark/outbound_attachments_test.go` and `http_media_test.go`: verify mixed attachments, partial retries, quoted-file routing, multipart uploads and authentication refresh.
+- `server/pkg/db/queries/channel.sql`: distinguishes proactive notifications from automatic comment parts so partial retries skip only successful parts.

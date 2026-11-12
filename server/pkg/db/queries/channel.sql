@@ -1869,8 +1869,8 @@ SELECT EXISTS (
       AND m.status = 'sent'
 ) AS was_sent;
 
--- name: CommentHasDeliveryMessage :one
--- Whether a comment was already handed to a channel delivery.
+-- name: CommentHasProactiveDeliveryMessage :one
+-- Whether a comment was already handed to a proactive channel delivery.
 --
 -- A proactive push persists the pushed content as the task's issue comment
 -- AND sends that content to the channel itself. The comment event that
@@ -1883,6 +1883,7 @@ SELECT EXISTS (
     SELECT 1
     FROM channel_delivery_message m
     WHERE m.source_comment_id = @source_comment_id
+      AND m.idempotency_key LIKE 'proactive:%'
 ) AS has_delivery;
 
 -- name: DeleteChannelDeliveryDataByInstallation :exec

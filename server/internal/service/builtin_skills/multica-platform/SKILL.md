@@ -46,6 +46,12 @@ These hold across every reference and are not repeated there.
 does not trigger agents or automatically return to Feishu. Use an ordinary reply
 or the notification tool for content intended for the user.
 
+Ordinary Issue replies automatically forwarded to Feishu include their linked
+attachments: supported images appear with the text, and files follow in the
+same topic. Replies quoting any of these messages return to the original
+comment. Attach files to the comment using `--attachment`; local paths in the
+comment body do not upload files.
+
 **Read before you write.** Start with the read-only commands the reference you
 opened names — most domains have a `list` and a `get` that take `--output json`
 and have no side effects. Run those before any mutation. When a command's shape

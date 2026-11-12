@@ -255,9 +255,9 @@ func (f *fakeIssueDeliveryQueries) ListChannelDeliveriesByTask(context.Context, 
 	return append([]db.ChannelDelivery(nil), f.deliveries...), nil
 }
 
-// CommentHasDeliveryMessage reports whether a channel delivery already
+// CommentHasProactiveDeliveryMessage reports whether a channel delivery already
 // carried this comment, so the receipt path knows to skip it.
-func (f *fakeIssueDeliveryQueries) CommentHasDeliveryMessage(context.Context, pgtype.UUID) (bool, error) {
+func (f *fakeIssueDeliveryQueries) CommentHasProactiveDeliveryMessage(context.Context, pgtype.UUID) (bool, error) {
 	return f.commentDelivered, nil
 }
 
@@ -1713,4 +1713,8 @@ func TestPatcherStillRepliesInOrdinaryGroupWithoutTrigger(t *testing.T) {
 	if got := api.textSent[0].Text; got != appendMessageFooter("plain reply", "from TestAgent") {
 		t.Errorf("text = %q, want the body unchanged", got)
 	}
+}
+
+func (f *fakePatcherQueries) ListAttachmentsByComment(context.Context, db.ListAttachmentsByCommentParams) ([]db.Attachment, error) {
+	return nil, nil
 }

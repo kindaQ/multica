@@ -662,15 +662,16 @@ func (q *Queries) CloseChannelReplyDeliveryTurn(ctx context.Context, arg CloseCh
 	return i, err
 }
 
-const commentHasDeliveryMessage = `-- name: CommentHasDeliveryMessage :one
+const commentHasProactiveDeliveryMessage = `-- name: CommentHasProactiveDeliveryMessage :one
 SELECT EXISTS (
     SELECT 1
     FROM channel_delivery_message m
     WHERE m.source_comment_id = $1
+      AND m.idempotency_key LIKE 'proactive:%'
 ) AS has_delivery
 `
 
-// Whether a comment was already handed to a channel delivery.
+// Whether a comment was already handed to a proactive channel delivery.
 //
 // A proactive push persists the pushed content as the task's issue comment
 // AND sends that content to the channel itself. The comment event that
@@ -679,8 +680,8 @@ SELECT EXISTS (
 //
 // The row exists from before the message goes out, so this answers "was this
 // comment handed to a delivery" without waiting for the send to complete.
-func (q *Queries) CommentHasDeliveryMessage(ctx context.Context, sourceCommentID pgtype.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, commentHasDeliveryMessage, sourceCommentID)
+func (q *Queries) CommentHasProactiveDeliveryMessage(ctx context.Context, sourceCommentID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, commentHasProactiveDeliveryMessage, sourceCommentID)
 	var has_delivery bool
 	err := row.Scan(&has_delivery)
 	return has_delivery, err

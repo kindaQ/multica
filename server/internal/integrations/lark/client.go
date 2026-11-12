@@ -304,6 +304,7 @@ type PatchCardParams struct {
 // Text is sent verbatim to Lark; the client handles JSON encoding of
 // the `{"text": "..."}` content envelope Lark requires.
 type SendTextParams struct {
+	UUID           string // Stable request identity for safe transport retries.
 	InstallationID InstallationCredentials
 	ChatID         ChatID
 	OpenID         OpenID
@@ -318,6 +319,7 @@ type SendTextParams struct {
 // Markdown is forwarded to Lark verbatim; the client builds the
 // schema-2.0 card envelope around it.
 type SendMarkdownCardParams struct {
+	UUID           string // Stable request identity for safe transport retries.
 	InstallationID InstallationCredentials
 	ChatID         ChatID
 	OpenID         OpenID
@@ -338,6 +340,7 @@ type SendMarkdownCardParams struct {
 // the locale-wrapped content object accepted by msg_type=post, for example
 // {"zh_cn":{"title":"...","content":[...]}}.
 type SendPostParams struct {
+	UUID           string // Stable request identity for safe transport retries.
 	InstallationID InstallationCredentials
 	ChatID         ChatID
 	OpenID         OpenID
