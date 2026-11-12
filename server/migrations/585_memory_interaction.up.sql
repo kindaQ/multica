@@ -6,7 +6,7 @@ CREATE TABLE memory_interaction (
  processed_id UUID NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
  context_summary TEXT NOT NULL DEFAULT ''
 );
-ALTER TABLE workspace ADD COLUMN memory_auto_after TIMESTAMPTZ NOT NULL DEFAULT 'epoch';
+ALTER TABLE workspace ADD COLUMN memory_auto_after TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE project_memory_job ADD COLUMN interaction_id UUID;
 ALTER TABLE project_memory_job ADD COLUMN source_payload JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE project_memory_job ADD COLUMN previous_summary TEXT NOT NULL DEFAULT '';

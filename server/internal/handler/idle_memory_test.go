@@ -14,6 +14,8 @@ import (
 
 func ageMemoryEvidence(t *testing.T, fx *testutil.Fixture, ws string) {
 	t.Helper()
+	fx.Exec(t, "UPDATE workspace SET memory_auto_after='epoch' WHERE id=$1", ws)
+	fx.Exec(t, "UPDATE memory_interaction SET processed_at='epoch' WHERE workspace_id=$1 AND processed_id='00000000-0000-0000-0000-000000000000'", ws)
 	fx.Exec(t, "UPDATE issue SET updated_at=now()-interval '4 hours' WHERE workspace_id=$1", ws)
 	fx.Exec(t, "UPDATE comment SET updated_at=now()-interval '4 hours' WHERE issue_id IN (SELECT id FROM issue WHERE workspace_id=$1)", ws)
 	fx.Exec(t, "UPDATE chat_message SET created_at=now()-interval '4 hours' WHERE chat_session_id IN (SELECT id FROM chat_session WHERE workspace_id=$1)", ws)
@@ -141,6 +143,7 @@ func TestMemoryEvidenceBatchLimit(t *testing.T) {
 	runtime := fx.Runtime(t, "Runtime")
 	brain := fx.Agent(t, "Brain", runtime)
 	chat := fx.ChatSession(t, brain)
+	fx.Exec(t, "UPDATE workspace SET memory_auto_after=now()-interval '5 hours' WHERE id=$1", ws)
 	at := time.Now().Add(-4 * time.Hour)
 	for i := 0; i < 105; i++ {
 		fx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": chat, "role": "user", "content": fmt.Sprintf("Preference %d", i), "created_at": at})
@@ -188,5 +191,32 @@ func TestMemoryEvidenceBatchLimit(t *testing.T) {
 	_ = json.Unmarshal(job.SourcePayload, &evidence)
 	if len(evidence) != 5 || job.HasMore {
 		t.Fatalf("same-time remainder: %d more=%v", len(evidence), job.HasMore)
+	}
+}
+
+func TestAutomaticMemoryActivationStartsWithNewEvidence(t *testing.T) {
+	ctx := context.Background()
+	ws := dbfx.Workspace(t, "Memory activation", "memory-activation-"+time.Now().Format("150405.000000000"))
+	fx := testutil.New(dbfx.Pool, ws, testUserID)
+	runtime := fx.Runtime(t, "Runtime")
+	brain := fx.Agent(t, "Brain", runtime)
+	chat := fx.ChatSession(t, brain)
+	fx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": chat, "role": "user", "content": "Historical exchange", "created_at": time.Now().Add(-24 * time.Hour)})
+	q, svc := testHandler.Queries, testHandler.TaskService
+	t.Cleanup(func() { _ = q.DeleteWorkspaceMemoryData(ctx, parseUUID(ws)) })
+	if err := svc.ScanIdleMemories(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := q.ListProjectMemoryJobs(ctx, db.ListProjectMemoryJobsParams{WorkspaceID: parseUUID(ws)})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("historical evidence queued: %v %+v", err, rows)
+	}
+	fx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": chat, "role": "user", "content": "New user preference"})
+	if err := svc.ScanIdleMemories(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = q.ListProjectMemoryJobs(ctx, db.ListProjectMemoryJobsParams{WorkspaceID: parseUUID(ws)})
+	if err != nil || len(rows) != 1 || rows[0].State != "waiting_idle" {
+		t.Fatalf("new evidence missing: %v %+v", err, rows)
 	}
 }
