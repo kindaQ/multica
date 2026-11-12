@@ -42,6 +42,10 @@ pick by domain and skip the rest.
 
 These hold across every reference and are not repeated there.
 
+**Internal notes stay in the Issue.** A comment beginning with the `/note` command
+does not trigger agents or automatically return to Feishu. Use an ordinary reply
+or the notification tool for content intended for the user.
+
 **Read before you write.** Start with the read-only commands the reference you
 opened names — most domains have a `list` and a `get` that take `--output json`
 and have no side effects. Run those before any mutation. When a command's shape

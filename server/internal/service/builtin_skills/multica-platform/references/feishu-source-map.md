@@ -8,3 +8,8 @@
 
 - `server/internal/handler/squad.go` and `squad_lark.go`: associate an existing personal Bot during squad creation or leader changes and publish the association after commit.
 - `server/internal/handler/squad_lark_test.go`: verifies both operation orders, immediate member access, ownership permissions and preserved bindings.
+
+## Issue replies
+
+- `server/internal/integrations/lark/outbound.go`: forwards task comments to Feishu and excludes comments whose first token is `/note`, case-insensitively.
+- `server/internal/integrations/lark/outbound_test.go`: verifies internal notes remain local while ordinary replies are delivered.

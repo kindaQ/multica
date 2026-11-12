@@ -391,6 +391,38 @@ func TestProcessIssueCommentSkipsAlreadyDeliveredComment(t *testing.T) {
 			t.Fatalf("messages = %d, want no second copy of the comment", len(api.textSent)+len(api.mdCardSent))
 		}
 	})
+
+	for _, tc := range []struct {
+		name    string
+		content string
+		want    int
+	}{
+		{"internal note", "/note saved approval", 0},
+		{"bare note", "/note", 0},
+		{"uppercase with leading whitespace", " \t\r\n/NOTE saved approval", 0},
+		{"multiline note", "/note\nsaved approval", 0},
+		{"unicode separator", "/note\u3000saved approval", 0},
+		{"ordinary reply", "The work is complete", 1},
+		{"plural word", "/notes are available", 1},
+		{"embedded token", "Use /note for internal progress", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, api := newPatcher(false)
+			api.textSendReturn = "om_reply"
+			api.mdCardReturn = "om_reply"
+			e := event
+			e.Payload = map[string]any{"comment": commentStructPayload{
+				ID: uuidString(commentID), AuthorType: "agent", Content: tc.content,
+				Type: "comment", SourceTaskID: &taskIDText,
+			}}
+			if err := p.processEvent(context.Background(), e); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(api.textSent) + len(api.mdCardSent); got != tc.want {
+				t.Fatalf("messages = %d, want %d for %q", got, tc.want, tc.content)
+			}
+		})
+	}
 }
 
 func TestPatcherMirrorsNoReplyReactionToFeishuWithoutTerminalText(t *testing.T) {
