@@ -21,10 +21,6 @@ type NotificationStorage interface {
 	Upload(context.Context, string, []byte, string, string) (string, error)
 }
 
-type uploadedImageDownloader interface {
-	DownloadUploadedImage(context.Context, InstallationCredentials, string) (DownloadedResource, error)
-}
-
 // postCommentContent omits image placeholders; the comment renders attached images.
 // All locales' images are preserved, with repeated keys stored once.
 func postCommentContent(raw json.RawMessage) (string, []string, error) {
@@ -76,7 +72,7 @@ func postCommentContent(raw json.RawMessage) (string, []string, error) {
 	return strings.TrimSpace(flattenPostContent(string(encoded))), keys, nil
 }
 
-func (s *DeliveryService) persistPostImages(ctx context.Context, creds InstallationCredentials, p ProactivePushParams, commentID pgtype.UUID) error {
+func (s *DeliveryService) persistPostImages(ctx context.Context, creds InstallationCredentials, p ProactivePushParams, commentID pgtype.UUID, messageID string) error {
 	content, keys, err := postCommentContent(p.Post)
 	if err != nil {
 		return err
@@ -84,10 +80,10 @@ func (s *DeliveryService) persistPostImages(ctx context.Context, creds Installat
 	if len(keys) == 0 {
 		return nil
 	}
-	downloader, ok := s.client.(uploadedImageDownloader)
-	if !ok || s.storage == nil {
+	if s.storage == nil {
 		return errors.New("notification image storage is unavailable")
 	}
+	changed := false
 	for _, key := range keys {
 		id := pgtype.UUID{Bytes: uuid.NewSHA1(uuid.UUID(commentID.Bytes), []byte(key)), Valid: true}
 		existing, err := s.q.GetAttachment(ctx, db.GetAttachmentParams{ID: id, WorkspaceID: p.WorkspaceID})
@@ -100,7 +96,7 @@ func (s *DeliveryService) persistPostImages(ctx context.Context, creds Installat
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		image, err := downloader.DownloadUploadedImage(ctx, creds, key)
+		image, err := s.client.DownloadMessageResource(ctx, creds, DownloadResourceParams{MessageID: messageID, FileKey: key, Type: "image"})
 		if err != nil {
 			return fmt.Errorf("download notification image: %w", err)
 		}
@@ -121,6 +117,10 @@ func (s *DeliveryService) persistPostImages(ctx context.Context, creds Installat
 		if err != nil {
 			return err
 		}
+		changed = true
+	}
+	if !changed {
+		return nil
 	}
 	_, err = s.q.UpdateComment(ctx, db.UpdateCommentParams{ID: commentID, Content: content})
 	return err

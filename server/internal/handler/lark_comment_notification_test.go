@@ -297,7 +297,10 @@ func (s *notificationTestStorage) KeyFromURL(link string) string {
 func (s *notificationTestStorage) GetReader(_ context.Context, key string) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(s.data[key])), nil
 }
-func (c *commentNotificationClient) DownloadUploadedImage(_ context.Context, _ lark.InstallationCredentials, _ string) (lark.DownloadedResource, error) {
+func (c *commentNotificationClient) DownloadMessageResource(_ context.Context, _ lark.InstallationCredentials, p lark.DownloadResourceParams) (lark.DownloadedResource, error) {
+	if p.MessageID == "" || p.FileKey == "" || p.Type != "image" {
+		return lark.DownloadedResource{}, errors.New("missing sent message resource")
+	}
 	c.downloads++
 	if c.failDownload {
 		c.failDownload = false
@@ -327,9 +330,12 @@ func TestProactivePostPersistsImagesAndRetriesWithoutNewComments(t *testing.T) {
 	client.failDownload = true
 	body := map[string]any{"issue_id": f.issue, "idempotency_key": "post-" + f.task, "post": map[string]any{"zh_cn": map[string]any{"content": [][]map[string]string{{{"tag": "text", "text": "图片结果"}}, {{"tag": "img", "image_key": "img_one"}}, {{"tag": "img", "image_key": "img_one"}}}}}}
 	callCommentNotification(t, h, f, body, 502)
-	if client.sends != 0 {
-		t.Fatal("sent before image was saved")
+	if client.sends != 1 {
+		t.Fatal("image persistence must use the sent message")
 	}
+	var pendingComment string
+	dbfx.QueryRow(t, "SELECT id::text FROM comment WHERE issue_id=$1", f.issue).Scan(&pendingComment)
+	callCommentNotification(t, h, f, map[string]any{"issue_id": f.issue, "comment_id": pendingComment}, 502)
 	result := callCommentNotification(t, h, f, body, 200)
 	if result["duplicate"] == true {
 		t.Fatal("failed attempt marked duplicate")

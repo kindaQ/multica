@@ -18,5 +18,5 @@
 - `server/internal/integrations/lark/outbound_attachments_test.go` and `http_media_test.go`: verify mixed attachments, partial retries, quoted-file routing, multipart uploads and authentication refresh.
 - `server/pkg/db/queries/channel.sql`: distinguishes proactive notifications from automatic comment parts so partial retries skip only successful parts.
 
-- `server/internal/integrations/lark/proactive_attachments.go`: saves proactive post images on their Issue comment before sending and checks all message parts before treating retries as complete.
+- `server/internal/integrations/lark/proactive_attachments.go`: saves proactive post images from the sent message on their Issue comment and checks all message parts before treating retries as complete.
 - `server/internal/handler/lark_comment_notification_test.go`: verifies proactive image persistence, supplements with images/files, concurrent deduplication, and partial-send recovery.

@@ -319,6 +319,9 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 	if delivery.WorkspaceID != p.WorkspaceID || delivery.IssueID != p.IssueID || (!p.CommentID.Valid && delivery.AgentID != p.AgentID) {
 		return ProactivePushResult{}, errors.New("notification key belongs to another target")
 	}
+	if p.CommentID.Valid && delivery.TerminalReason.String == "attachment_failed" {
+		return ProactivePushResult{}, fmt.Errorf("%w: retry the original rich-text notification to finish saving its images", ErrNotificationDeliveryFailed)
+	}
 	key := "proactive:" + p.IdempotencyKey
 	if p.CommentID.Valid && delivery.Kind != "proactive_push" {
 		key = "comment:" + uuidString(p.CommentID)
@@ -353,12 +356,6 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 	if inst.TenantKey.Valid {
 		creds.TenantKey = inst.TenantKey.String
 	}
-	if hasPost && sourceCommentID.Valid && message.Status != "sent" {
-		if err := s.persistPostImages(ctx, creds, p, sourceCommentID); err != nil {
-			_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "failed", TerminalReason: textOrNull("attachment_failed")})
-			return ProactivePushResult{}, fmt.Errorf("%w: %v", ErrNotificationDeliveryFailed, err)
-		}
-	}
 	var attachments []db.Attachment
 	if sourceCommentID.Valid {
 		attachments, err = s.q.ListAttachmentsByComment(ctx, db.ListAttachmentsByCommentParams{CommentID: sourceCommentID, WorkspaceID: p.WorkspaceID})
@@ -366,7 +363,7 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 			return ProactivePushResult{}, err
 		}
 	}
-	duplicate := notificationPartsSent(messages, key, attachments)
+	duplicate := delivery.Status == "sent" && notificationPartsSent(messages, key, attachments)
 	// Preserve the destination selected for proactive messages, including owner DMs.
 	if delivery.Kind == "proactive_push" {
 		delivery.DestinationChatID = textOrNull(string(target.chatID))
@@ -379,6 +376,12 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 	if err != nil {
 		_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "failed", TerminalReason: textOrNull("send_failed")})
 		return ProactivePushResult{}, fmt.Errorf("%w: %v", ErrNotificationDeliveryFailed, err)
+	}
+	if hasPost && sourceCommentID.Valid {
+		if err := s.persistPostImages(ctx, creds, p, sourceCommentID, messageID); err != nil {
+			_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "failed", TerminalReason: textOrNull("attachment_failed")})
+			return ProactivePushResult{}, fmt.Errorf("%w: %v", ErrNotificationDeliveryFailed, err)
+		}
 	}
 	_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "sent", TerminalReason: textOrNull("sent")})
 	return ProactivePushResult{InstallationID: inst.ID, DeliveryID: delivery.ID, MessageID: messageID, Duplicate: duplicate}, nil

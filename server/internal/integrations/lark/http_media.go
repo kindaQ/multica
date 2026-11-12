@@ -11,8 +11,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
-	"net/url"
-	"strings"
 )
 
 // UploadMessageMedia uploads with the destination installation's credentials.
@@ -141,35 +139,4 @@ func (c *httpAPIClient) SendFileMessage(ctx context.Context, p SendFileParams) (
 		return "", &APIError{Op: "send file message", Code: result.Code, Msg: result.Msg}
 	}
 	return result.Data.MessageID, nil
-}
-
-// DownloadUploadedImage retrieves an image uploaded by the destination bot.
-func (c *httpAPIClient) DownloadUploadedImage(ctx context.Context, creds InstallationCredentials, key string) (DownloadedResource, error) {
-	if strings.TrimSpace(key) == "" {
-		return DownloadedResource{}, errors.New("missing image_key")
-	}
-	for attempt := 0; attempt < 2; attempt++ {
-		token, err := c.tenantAccessToken(ctx, creds)
-		if err != nil {
-			return DownloadedResource{}, err
-		}
-		stream, err := c.downloadMessageResourceStreamOnce(ctx, creds, "/open-apis/im/v1/images/"+url.PathEscape(key), token)
-		if err != nil {
-			if attempt == 0 && isTokenError(larkErrorCode(err)) {
-				c.invalidateToken(creds.AppID)
-				continue
-			}
-			return DownloadedResource{}, err
-		}
-		data, readErr := io.ReadAll(io.LimitReader(stream.Body, maxOutboundImageBytes+1))
-		stream.Body.Close()
-		if readErr != nil {
-			return DownloadedResource{}, readErr
-		}
-		if len(data) == 0 || len(data) > maxOutboundImageBytes {
-			return DownloadedResource{}, errors.New("invalid notification image size")
-		}
-		return DownloadedResource{Data: data, ContentType: stream.ContentType, SizeBytes: int64(len(data))}, nil
-	}
-	return DownloadedResource{}, errors.New("image download authentication failed")
 }
