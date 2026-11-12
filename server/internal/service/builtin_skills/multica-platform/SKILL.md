@@ -46,11 +46,14 @@ These hold across every reference and are not repeated there.
 does not trigger agents or automatically return to Feishu. Use an ordinary reply
 or the notification tool for content intended for the user.
 
-Ordinary Issue replies automatically forwarded to Feishu include their linked
-attachments: supported images appear with the text, and files follow in the
+Automatic Issue replies and notifications sent with `--comment-id` include
+the original comment’s linked attachments: supported images appear with the text, and files follow in the
 same topic. Replies quoting any of these messages return to the original
 comment. Attach files to the comment using `--attachment`; local paths in the
-comment body do not upload files.
+comment body do not upload files. Proactive rich-text notifications also save
+their images as attachments on the generated Issue comment. A failed image
+transfer fails the notification; retry with the same key or comment ID to
+continue without duplicating successful messages.
 
 **Read before you write.** Start with the read-only commands the reference you
 opened names — most domains have a `list` and a `get` that take `--output json`

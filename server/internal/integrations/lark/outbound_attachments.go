@@ -35,6 +35,7 @@ type SendFileParams struct {
 	UUID           string
 	InstallationID InstallationCredentials
 	ChatID         ChatID
+	OpenID         OpenID
 	FileKey        string
 	ReplyTarget    ReplyTarget
 }
@@ -92,22 +93,23 @@ func (p *Patcher) sendCommentAttachments(ctx context.Context, dq deliveryQueries
 	if err != nil {
 		return fmt.Errorf("list comment attachments: %w", err)
 	}
-	if comment.content == "" && len(attachments) == 0 {
-		return nil
-	}
-	key := "comment:" + uuidString(comment.id)
-	footer := p.deliveryFooter(ctx, delivery)
-	if len(attachments) == 0 {
-		return p.sendDeliveryMessage(ctx, dq, delivery, comment.id, key, comment.content, footer)
+	_, err = p.sendCommentParts(ctx, dq, delivery, comment, attachments, "comment:"+uuidString(comment.id), p.deliveryFooter(ctx, delivery), nil)
+	return err
+}
+
+// sendCommentParts is shared by automatic replies, supplements and proactive pushes.
+func (p *Patcher) sendCommentParts(ctx context.Context, dq deliveryQueries, delivery db.ChannelDelivery, comment deliveryComment, attachments []db.Attachment, key, footer string, post json.RawMessage) (string, error) {
+	if comment.content == "" && len(attachments) == 0 && len(post) == 0 {
+		return "", nil
 	}
 	sender, ok := p.client.(AttachmentMessageSender)
-	if !ok {
-		return errors.New("comment attachment sender is unavailable")
+	if !ok && len(attachments) > 0 {
+		return "", errors.New("comment attachment sender is unavailable")
 	}
 	var images, files []db.Attachment
 	for _, a := range attachments {
 		if a.WorkspaceID != delivery.WorkspaceID || a.IssueID != delivery.IssueID || a.CommentID != comment.id || a.SourceContextID.Valid {
-			return errors.New("comment attachment owner does not match delivery")
+			return "", errors.New("comment attachment owner does not match delivery")
 		}
 		if inlineCommentImage(a) {
 			images = append(images, a)
@@ -120,7 +122,15 @@ func (p *Patcher) sendCommentAttachments(ctx context.Context, dq deliveryQueries
 		content = appendMessageFooter(content, footer)
 	}
 	bodySender := p.textDeliverySender(ctx, delivery, key, content)
-	if len(images) > 0 {
+	if len(post) > 0 {
+		postSender, ok := p.client.(PostMessageSender)
+		if !ok {
+			return "", errors.New("post sender is unavailable")
+		}
+		bodySender = func(creds InstallationCredentials, target ReplyTarget) (string, error) {
+			return postSender.SendPostMessage(ctx, SendPostParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), OpenID: OpenID(delivery.DestinationChannelUserID.String), PostJSON: string(post), ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
+		}
+	} else if len(images) > 0 {
 		// Reuse successful uploads if sending into a deleted topic needs a retry.
 		imageKeys := make([]string, len(images))
 		bodySender = func(creds InstallationCredentials, target ReplyTarget) (string, error) {
@@ -142,12 +152,12 @@ func (p *Patcher) sendCommentAttachments(ctx context.Context, dq deliveryQueries
 			if err != nil {
 				return "", err
 			}
-			return sender.SendPostMessage(ctx, SendPostParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), PostJSON: string(post), ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
+			return sender.SendPostMessage(ctx, SendPostParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), OpenID: OpenID(delivery.DestinationChannelUserID.String), PostJSON: string(post), ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
 		}
 	}
 	bodyID, err := p.sendDeliveryPart(ctx, dq, delivery, comment.id, key, 0, nil, bodySender)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// File replies belong to the body message's topic, including when the
 	// original conversation did not yet have a thread.
@@ -164,11 +174,11 @@ func (p *Patcher) sendCommentAttachments(ctx context.Context, dq deliveryQueries
 				}
 				fileKey = uploaded
 			}
-			return sender.SendFileMessage(ctx, SendFileParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), FileKey: fileKey, ReplyTarget: reply, UUID: deliveryRequestUUID(delivery, partKey)})
+			return sender.SendFileMessage(ctx, SendFileParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), OpenID: OpenID(delivery.DestinationChannelUserID.String), FileKey: fileKey, ReplyTarget: reply, UUID: deliveryRequestUUID(delivery, partKey)})
 		})
 		if err != nil {
 			failures = append(failures, fmt.Errorf("send attachment %s: %w", a.Filename, err))
 		}
 	}
-	return errors.Join(failures...)
+	return bodyID, errors.Join(failures...)
 }

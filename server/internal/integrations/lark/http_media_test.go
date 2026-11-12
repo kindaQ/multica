@@ -99,3 +99,26 @@ func TestUploadMessageMediaRejectsInvalidResource(t *testing.T) {
 		})
 	}
 }
+
+func TestDownloadUploadedImageRefreshesToken(t *testing.T) {
+	f := newLarkFake(t)
+	f.stubToken("token", 7200)
+	calls := 0
+	f.mux.HandleFunc("/open-apis/im/v1/images/img_test", func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer token" {
+			t.Error("wrong image request")
+		}
+		if calls == 1 {
+			writeJSON(w, map[string]any{"code": codeTenantTokenInvalid, "msg": "expired"})
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte("image-data"))
+	})
+	client := NewHTTPAPIClient(HTTPClientConfig{BaseURL: f.URL()}).(uploadedImageDownloader)
+	image, err := client.DownloadUploadedImage(context.Background(), InstallationCredentials{AppID: "app", AppSecret: "secret"}, "img_test")
+	if err != nil || string(image.Data) != "image-data" || calls != 2 {
+		t.Fatalf("image=%v err=%v calls=%d", image, err, calls)
+	}
+}

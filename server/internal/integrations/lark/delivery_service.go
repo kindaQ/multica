@@ -59,15 +59,34 @@ type DeliveryService struct {
 	install   *InstallationService
 	client    APIClient
 	txStarter deliveryTxStarter
+	storage   NotificationStorage
 }
 
-func NewDeliveryService(q *db.Queries, store *ChannelStore, install *InstallationService, client APIClient, txStarter deliveryTxStarter) *DeliveryService {
-	return &DeliveryService{q: q, store: store, install: install, client: client, txStarter: txStarter}
+func NewDeliveryService(q *db.Queries, store *ChannelStore, install *InstallationService, client APIClient, txStarter deliveryTxStarter, storage NotificationStorage) *DeliveryService {
+	return &DeliveryService{q: q, store: store, install: install, client: client, txStarter: txStarter, storage: storage}
 }
 
 func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (ProactivePushResult, error) {
 	if !p.CommentID.Valid {
-		return s.push(ctx, p)
+		if s == nil || s.txStarter == nil {
+			return ProactivePushResult{}, errors.New("notification transaction service is unavailable")
+		}
+		tx, err := s.txStarter.Begin(ctx)
+		if err != nil {
+			return ProactivePushResult{}, err
+		}
+		defer tx.Rollback(ctx)
+		if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", uuidString(p.WorkspaceID)+":"+p.IdempotencyKey); err != nil {
+			return ProactivePushResult{}, err
+		}
+		copy := *s
+		copy.q = s.q.WithTx(tx)
+		copy.store = NewChannelStore(copy.q)
+		result, sendErr := copy.push(ctx, p)
+		if err = tx.Commit(ctx); err != nil {
+			return ProactivePushResult{}, fmt.Errorf("%w: commit notification: %v", ErrNotificationDeliveryFailed, err)
+		}
+		return result, sendErr
 	}
 	if s == nil || s.txStarter == nil {
 		return ProactivePushResult{}, errors.New("notification transaction service is unavailable")
@@ -82,6 +101,7 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 	defer tx.Rollback(ctx)
 	copy := *s
 	copy.q = s.q.WithTx(tx)
+	copy.store = NewChannelStore(copy.q)
 	comment, err := copy.q.GetCommentForNotificationUpdate(ctx, db.GetCommentForNotificationUpdateParams{ID: p.CommentID, WorkspaceID: p.WorkspaceID})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return ProactivePushResult{}, fmt.Errorf("%w: load comment: %v", ErrNotificationDeliveryFailed, err)
@@ -108,7 +128,7 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 	p.IdempotencyKey = strings.TrimSpace(p.IdempotencyKey)
 	hasContent := p.Content != ""
 	hasPost := len(p.Post) > 0
-	if hasContent == hasPost {
+	if !p.CommentID.Valid && hasContent == hasPost {
 		return ProactivePushResult{}, errors.New("exactly one of content or post is required")
 	}
 	if p.IdempotencyKey == "" || !p.WorkspaceID.Valid || !p.AgentID.Valid {
@@ -195,7 +215,6 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 		}
 	}
 	footer := proactiveMessageFooter(agent.Name, issueIdentifier)
-	outboundContent := p.Content
 	outboundPost := p.Post
 	if hasPost {
 		outboundPost, err = appendFooterToPost(p.Post, footer)
@@ -205,8 +224,6 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 		if len(outboundPost) > 20*1024 {
 			return ProactivePushResult{}, errors.New("Feishu post exceeds 20KB")
 		}
-	} else {
-		outboundContent = appendMessageFooter(p.Content, footer)
 	}
 	binding, err := s.q.GetChannelUserBindingForMulticaUser(ctx, db.GetChannelUserBindingForMulticaUserParams{
 		InstallationID: inst.ID, MulticaUserID: inst.InstallerUserID,
@@ -299,13 +316,20 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 	if err != nil {
 		return ProactivePushResult{}, fmt.Errorf("list proactive messages: %w", err)
 	}
+	if delivery.WorkspaceID != p.WorkspaceID || delivery.IssueID != p.IssueID || (!p.CommentID.Valid && delivery.AgentID != p.AgentID) {
+		return ProactivePushResult{}, errors.New("notification key belongs to another target")
+	}
+	key := "proactive:" + p.IdempotencyKey
+	if p.CommentID.Valid && delivery.Kind != "proactive_push" {
+		key = "comment:" + uuidString(p.CommentID)
+	}
 	for _, message := range messages {
-		if message.Status == "sent" && message.ChannelMessageID.Valid && (!p.CommentID.Valid || message.SourceCommentID == p.CommentID) {
-			return ProactivePushResult{InstallationID: inst.ID, DeliveryID: delivery.ID, MessageID: message.ChannelMessageID.String, Duplicate: true}, nil
+		if !sourceCommentID.Valid && message.SourceCommentID.Valid {
+			sourceCommentID = message.SourceCommentID
 		}
 	}
 	message, err := s.q.CreateChannelDeliveryMessage(ctx, db.CreateChannelDeliveryMessageParams{
-		DeliveryID: delivery.ID, SourceCommentID: sourceCommentID, IdempotencyKey: "proactive:" + p.IdempotencyKey,
+		DeliveryID: delivery.ID, SourceCommentID: sourceCommentID, IdempotencyKey: key,
 	})
 	if err != nil {
 		return ProactivePushResult{}, fmt.Errorf("create proactive message: %w", err)
@@ -329,37 +353,35 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 	if inst.TenantKey.Valid {
 		creds.TenantKey = inst.TenantKey.String
 	}
-	var messageID string
-	if hasPost {
-		sender, ok := s.client.(PostMessageSender)
-		if !ok {
-			return ProactivePushResult{}, errors.New("feishu client does not support rich-text posts")
+	if hasPost && sourceCommentID.Valid && message.Status != "sent" {
+		if err := s.persistPostImages(ctx, creds, p, sourceCommentID); err != nil {
+			_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "failed", TerminalReason: textOrNull("attachment_failed")})
+			return ProactivePushResult{}, fmt.Errorf("%w: %v", ErrNotificationDeliveryFailed, err)
 		}
-		messageID, err = sender.SendPostMessage(ctx, SendPostParams{
-			InstallationID: creds, OpenID: OpenID(binding.ChannelUserID),
-			ChatID: target.chatID, PostJSON: string(outboundPost), ReplyTarget: target.replyTarget(),
-		})
-	} else if containsMarkdown(outboundContent) {
-		messageID, err = s.client.SendMarkdownCard(ctx, SendMarkdownCardParams{
-			InstallationID: creds, OpenID: OpenID(binding.ChannelUserID),
-			ChatID: target.chatID, Markdown: outboundContent, ReplyTarget: target.replyTarget(),
-		})
-	} else {
-		messageID, err = s.client.SendTextMessage(ctx, SendTextParams{
-			InstallationID: creds, OpenID: OpenID(binding.ChannelUserID),
-			ChatID: target.chatID, Text: outboundContent, ReplyTarget: target.replyTarget(),
-		})
 	}
+	var attachments []db.Attachment
+	if sourceCommentID.Valid {
+		attachments, err = s.q.ListAttachmentsByComment(ctx, db.ListAttachmentsByCommentParams{CommentID: sourceCommentID, WorkspaceID: p.WorkspaceID})
+		if err != nil {
+			return ProactivePushResult{}, err
+		}
+	}
+	duplicate := notificationPartsSent(messages, key, attachments)
+	// Preserve the destination selected for proactive messages, including owner DMs.
+	if delivery.Kind == "proactive_push" {
+		delivery.DestinationChatID = textOrNull(string(target.chatID))
+		delivery.DestinationChannelUserID = textOrNull(binding.ChannelUserID)
+		delivery.DestinationMessageID = textOrNull(target.root)
+		delivery.DestinationThreadID = textOrNull(target.root)
+	}
+	patcher := NewPatcher(NewChannelStore(s.q), s.install, s.client, PatcherConfig{AttachmentStorage: s.storage})
+	messageID, err := patcher.sendCommentParts(ctx, s.q, delivery, deliveryComment{id: sourceCommentID, content: p.Content}, attachments, key, footer, outboundPost)
 	if err != nil {
-		_, _ = s.q.MarkChannelDeliveryMessageFailed(ctx, db.MarkChannelDeliveryMessageFailedParams{ID: message.ID, LastError: textOrNull("send_failed")})
 		_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "failed", TerminalReason: textOrNull("send_failed")})
 		return ProactivePushResult{}, fmt.Errorf("%w: %v", ErrNotificationDeliveryFailed, err)
 	}
-	if _, err := s.q.MarkChannelDeliveryMessageSent(ctx, db.MarkChannelDeliveryMessageSentParams{ID: message.ID, ChannelMessageID: textOrNull(messageID)}); err != nil {
-		return ProactivePushResult{}, fmt.Errorf("%w: persist message id: %v", ErrNotificationDeliveryFailed, err)
-	}
 	_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "sent", TerminalReason: textOrNull("sent")})
-	return ProactivePushResult{InstallationID: inst.ID, DeliveryID: delivery.ID, MessageID: messageID}, nil
+	return ProactivePushResult{InstallationID: inst.ID, DeliveryID: delivery.ID, MessageID: messageID, Duplicate: duplicate}, nil
 }
 
 // proactiveTopicTarget is where a proactive push lands.

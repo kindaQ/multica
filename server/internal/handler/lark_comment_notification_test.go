@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"strings"
 	"sync"
 	"testing"
 
@@ -14,11 +17,16 @@ import (
 
 type commentNotificationClient struct {
 	lark.APIClient
-	sends int
-	fail  bool
-	body  string
-	chat  lark.ChatID
-	reply lark.ReplyTarget
+	sends        int
+	fail         bool
+	body         string
+	chat         lark.ChatID
+	reply        lark.ReplyTarget
+	store        *notificationTestStorage
+	downloads    int
+	failDownload bool
+	files        int
+	failFile     bool
 }
 
 func (c *commentNotificationClient) send(body string) (string, error) {
@@ -60,9 +68,9 @@ func commentNotificationFixture(t *testing.T) (silentExitFixture, *Handler, *com
 	}
 	dbfx.Cleanup(t, "DELETE FROM channel_installation WHERE id=$1", inst.ID)
 	dbfx.Insert(t, "channel_user_binding", testutil.Cols{"workspace_id": testWorkspaceID, "multica_user_id": testUserID, "installation_id": inst.ID, "channel_type": "feishu", "channel_user_id": "test-user"})
-	client := &commentNotificationClient{}
+	client := &commentNotificationClient{store: &notificationTestStorage{data: map[string][]byte{}}}
 	h := *testHandler
-	h.LarkDelivery = lark.NewDeliveryService(testHandler.Queries, lark.NewChannelStore(testHandler.Queries), install, client, testPool)
+	h.LarkDelivery = lark.NewDeliveryService(testHandler.Queries, lark.NewChannelStore(testHandler.Queries), install, client, testPool, client.store)
 	return f, &h, client
 }
 
@@ -274,5 +282,99 @@ func TestProactiveNotificationUsesRecipientIssueConversation(t *testing.T) {
 				t.Fatalf("notification entered an ineligible conversation: chat=%s reply=%+v", client.chat, client.reply)
 			}
 		})
+	}
+}
+
+type notificationTestStorage struct{ data map[string][]byte }
+
+func (s *notificationTestStorage) Upload(_ context.Context, key string, data []byte, _, _ string) (string, error) {
+	s.data[key] = data
+	return "https://storage/" + key, nil
+}
+func (s *notificationTestStorage) KeyFromURL(link string) string {
+	return strings.TrimPrefix(link, "https://storage/")
+}
+func (s *notificationTestStorage) GetReader(_ context.Context, key string) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader(s.data[key])), nil
+}
+func (c *commentNotificationClient) DownloadUploadedImage(_ context.Context, _ lark.InstallationCredentials, _ string) (lark.DownloadedResource, error) {
+	c.downloads++
+	if c.failDownload {
+		c.failDownload = false
+		return lark.DownloadedResource{}, errors.New("image download failed")
+	}
+	return lark.DownloadedResource{Data: []byte("\x89PNG\r\n\x1a\nimage-data"), ContentType: "image/png"}, nil
+}
+func (c *commentNotificationClient) UploadMessageMedia(_ context.Context, p lark.UploadMediaParams) (string, error) {
+	return "key_" + p.Filename, nil
+}
+func (c *commentNotificationClient) SendPostMessage(_ context.Context, p lark.SendPostParams) (string, error) {
+	c.chat, c.reply = p.ChatID, p.ReplyTarget
+	return c.send(p.PostJSON)
+}
+func (c *commentNotificationClient) SendFileMessage(_ context.Context, p lark.SendFileParams) (string, error) {
+	c.files++
+	if c.failFile {
+		c.failFile = false
+		return "", errors.New("temporary file failure")
+	}
+	return "file-" + p.FileKey, nil
+}
+
+func TestProactivePostPersistsImagesAndRetriesWithoutNewComments(t *testing.T) {
+	f, h, client := commentNotificationFixture(t)
+	dbfx.Cleanup(t, "DELETE FROM attachment WHERE issue_id=$1", f.issue)
+	client.failDownload = true
+	body := map[string]any{"issue_id": f.issue, "idempotency_key": "post-" + f.task, "post": map[string]any{"zh_cn": map[string]any{"content": [][]map[string]string{{{"tag": "text", "text": "图片结果"}}, {{"tag": "img", "image_key": "img_one"}}, {{"tag": "img", "image_key": "img_one"}}}}}}
+	callCommentNotification(t, h, f, body, 502)
+	if client.sends != 0 {
+		t.Fatal("sent before image was saved")
+	}
+	result := callCommentNotification(t, h, f, body, 200)
+	if result["duplicate"] == true {
+		t.Fatal("failed attempt marked duplicate")
+	}
+	result = callCommentNotification(t, h, f, body, 200)
+	var count, attachments int
+	var content, commentID string
+	dbfx.QueryRow(t, "SELECT count(*) FROM comment WHERE issue_id=$1", f.issue).Scan(&count)
+	dbfx.QueryRow(t, "SELECT count(*) FROM attachment WHERE issue_id=$1", f.issue).Scan(&attachments)
+	dbfx.QueryRow(t, "SELECT id::text,content FROM comment WHERE issue_id=$1", f.issue).Scan(&commentID, &content)
+	if count != 1 || attachments != 1 || client.sends != 1 || client.downloads != 2 || result["duplicate"] != true || strings.Contains(content, "[Image]") {
+		t.Fatalf("comments=%d attachments=%d sends=%d downloads=%d body=%q duplicate=%v", count, attachments, client.sends, client.downloads, content, result["duplicate"])
+	}
+	var mapped string
+	dbfx.QueryRow(t, "SELECT source_comment_id::text FROM channel_delivery_message WHERE channel_message_id=$1", result["message_id"]).Scan(&mapped)
+	if mapped != commentID {
+		t.Fatal("notification lost comment association")
+	}
+}
+
+func TestSupplementIncludesImagesFilesAndRetriesOnlyFailedParts(t *testing.T) {
+	f, h, client := commentNotificationFixture(t)
+	comment := f.comment(t, "附件交付")
+	for _, a := range []struct{ name, ct string }{{"photo.png", "image/png"}, {"report.pdf", "application/pdf"}} {
+		client.store.data[a.name] = []byte("data")
+		dbfx.Insert(t, "attachment", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": f.issue, "comment_id": comment, "uploader_type": "agent", "uploader_id": f.agent, "filename": a.name, "url": "https://storage/" + a.name, "content_type": a.ct, "size_bytes": 4})
+	}
+	client.failFile = true
+	body := map[string]any{"issue_id": f.issue, "comment_id": comment}
+	callCommentNotification(t, h, f, body, 502)
+	result := callCommentNotification(t, h, f, body, 200)
+	if result["duplicate"] == true {
+		t.Fatal("partial failure marked duplicate")
+	}
+	result = callCommentNotification(t, h, f, body, 200)
+	if client.sends != 1 || client.files != 2 || result["duplicate"] != true {
+		t.Fatalf("body=%d files=%d result=%v", client.sends, client.files, result)
+	}
+	var count, receipts int
+	dbfx.QueryRow(t, "SELECT count(*) FROM comment WHERE issue_id=$1", f.issue).Scan(&count)
+	dbfx.QueryRow(t, "SELECT count(*) FROM channel_delivery_message WHERE source_comment_id=$1 AND status='sent'", comment).Scan(&receipts)
+	if count != 1 || receipts != 2 {
+		t.Fatalf("comments=%d receipts=%d", count, receipts)
+	}
+	if !strings.Contains(client.body, "key_photo.png") {
+		t.Fatal("supplement has no image")
 	}
 }

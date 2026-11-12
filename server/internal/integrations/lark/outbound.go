@@ -702,9 +702,9 @@ func (p *Patcher) sendDeliveryMessage(ctx context.Context, dq deliveryQueries, d
 func (p *Patcher) textDeliverySender(ctx context.Context, delivery db.ChannelDelivery, key, content string) func(InstallationCredentials, ReplyTarget) (string, error) {
 	return func(creds InstallationCredentials, target ReplyTarget) (string, error) {
 		if containsMarkdown(content) {
-			return p.client.SendMarkdownCard(ctx, SendMarkdownCardParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), Markdown: content, ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
+			return p.client.SendMarkdownCard(ctx, SendMarkdownCardParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), OpenID: OpenID(delivery.DestinationChannelUserID.String), Markdown: content, ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
 		}
-		return p.client.SendTextMessage(ctx, SendTextParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), Text: content, ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
+		return p.client.SendTextMessage(ctx, SendTextParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), OpenID: OpenID(delivery.DestinationChannelUserID.String), Text: content, ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
 	}
 }
 
