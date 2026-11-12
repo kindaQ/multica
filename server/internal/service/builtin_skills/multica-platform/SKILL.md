@@ -51,9 +51,10 @@ the original comment’s linked attachments: supported images appear with the te
 same topic. Replies quoting any of these messages return to the original
 comment. Attach files to the comment using `--attachment`; local paths in the
 comment body do not upload files. Proactive rich-text notifications also save
-their images as attachments on the generated Issue comment. The notification succeeds after its images are saved. If saving fails,
-retry with the same key or comment ID to
-continue without duplicating successful messages.
+their images as attachments on the generated Issue comment. The notification
+succeeds after its images are saved. If saving fails, retry the original
+rich-text request with the same key. For a failed comment supplement, retry
+the same comment ID. Successful message parts are not sent again.
 
 **Read before you write.** Start with the read-only commands the reference you
 opened names — most domains have a `list` and a `get` that take `--output json`
