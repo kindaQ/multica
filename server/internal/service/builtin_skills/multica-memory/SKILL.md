@@ -18,17 +18,29 @@ Automatic extraction checks each Issue and chat every 10 minutes and defaults to
 
 ## Select reusable knowledge
 
-Save information only when it can change how a future task or chat is performed:
+Memory is scarce context consumed by future agents. Optimize for durable usefulness per entry, not coverage of the conversation. Saving nothing is a successful and expected outcome. There is no minimum number of memories to produce.
+
+Automatic extraction may save a topic only when all four conditions hold:
+1. Evidence: an explicit user preference or accepted correction, a demonstrated result, or a confirmed fact supports the exact claim. An agent's confident recommendation or successful task completion alone is insufficient.
+2. Durability: the knowledge remains useful in a separate future task, beyond the current execution and its temporary state. Preserve the actual prerequisites and limits.
+3. Added knowledge: the topic contributes user-, workspace-, or project-specific information beyond general model knowledge, existing memories, and supplied instructions, skills, workflows, or readily available project documentation. A project name, path, or detailed command alone does not establish added value.
+4. Practical benefit: identify the future situation where the entry would prevent a concrete recurring mistake, honor a user preference, or avoid substantial rediscovery. Merely being possible to reuse is insufficient.
+
+Eligible topics include:
 - Explicit user preferences, project constraints, and accepted corrections, including a single clear request.
 - Stable project facts and environment requirements supported by the supplied evidence.
 - Verified procedures: the prerequisites, essential steps, parameters, relationships, and validation needed to reproduce a successful method.
 - Confirmed failure causes with their triggering conditions and effective remedies.
 
-Exclude temporary task state, progress reports, conversational narration, raw outputs, incidental examples, generic advice, and unverified model assumptions. A successful run does not establish that every statement or suggestion in its answer is a project requirement. Preserve useful unresolved findings only as candidates; candidates are not loaded into future task prompts.
+Exclude temporary task state, progress reports, conversational narration, raw outputs, incidental examples, generic advice, and unverified model assumptions. Exclude restatements of existing operating instructions and routine execution bookkeeping, including synchronizing current runtime values into workflow files. Formatting these statements as a lesson does not make them durable knowledge. A successful run does not establish that every statement or suggestion in its answer is a project requirement.
+
+When a verified discovery corrects or extends an existing procedure, retain only the supported new condition or remedy and its reproducible method. If evidence is insufficient, omit the entry. Use candidate state only for a specific, valuable unresolved finding with concrete supporting evidence and a clear remaining question; it must still meet the durability, added-knowledge, and practical-benefit conditions. Candidate state is not a destination for rejected material.
+
+An explicit request to remember specific content establishes the user's intended value and scope. Honor that request through the same evidence, merging, and minimum-content rules. Do not infer an enduring convention from an ordinary task instruction, demonstration, or output example. A general request to extract memories supplies no evidence that any particular topic deserves storage.
 
 ## Require new knowledge before writing
 
-Compare each candidate against existing memories before saving. Identify the concrete new or corrected constraint, fact, method, or applicability condition. If there is no such difference, finish the job without writing, incrementing a revision, or appending sources.
+Before each write, identify the supporting evidence, independent future use, concrete benefit, and new or corrected constraint, fact, method, or applicability condition. Compare the candidate with existing memories and the instructions, skills, workflows, and documentation present in the supplied evidence. Skip topics already covered or failing any automatic-extraction condition. If no topics qualify, finish the job without writing, incrementing a revision, or appending sources. Keep this assessment in the review reasoning; save only the useful knowledge itself.
 
 Applying, quoting, or demonstrating an existing memory is a no-op. Outputs produced by following a memory are not new evidence for expanding that memory. Repeated successful use does not require another entry or a revision. A run may still add knowledge when independent evidence reveals a new limitation or a user explicitly changes the requirement; retain only that difference.
 
@@ -49,7 +61,7 @@ Examples:
 
 1. Run `multica memory sources <project-id> <job-id>` and read request, evidence and previous_summary. Retrieve essential details using `--message <message-id>`. The omitted_evidence notice lists messages excluded by the batch budget; retrieve them only when needed to support reusable knowledge. The service schedules remaining evidence in subsequent batches when has_more is true. Preserve uncertainty when required material remains unavailable.
 2. Run `multica memory list <project-id> --include-deleted` (page with `--offset`). Search related titles and keywords before adding anything. Deleted keys are tombstones; do not recreate their meaning under a new key. Respect human-edited entries.
-3. For genuine new knowledge or a correction, write JSON with key (stable topic slug), title, summary, content, applicability, keywords, state (active/candidate), sources (task_id/message_id/note), and expected_revision. Source IDs must come from the supplied materials. Reference evidence for the knowledge itself; leave routine reuse in the execution record.
+3. For knowledge that passes the selection rules, write JSON with key (stable topic slug), title, summary, content, applicability, keywords, state (active/candidate), sources (task_id/message_id/note), and expected_revision. Source IDs must come from the supplied materials. Reference evidence for the knowledge itself; leave routine reuse in the execution record.
 4. For an independent new topic, create with `multica memory save <project-id> --file <json-file>`. For an existing or semantically similar topic, update with `--id <memory-id>` and the current expected_revision. On version conflict reread and reconsider. Automatic jobs preserve human-curated entries. Never create a duplicate to bypass a protected entry or version conflict.
 5. After all intended changes succeed, including a legitimate no-op, run `multica memory finish <project-id> <job-id> --summary "<concise continuation context>"`. The summary retains relevant user intent, validated findings and unresolved questions needed by the next batch. It is internal extraction context; keep it under 8,000 bytes. A run that exits without this receipt is retried. Final output is an internal execution record.
 

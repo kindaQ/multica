@@ -21,8 +21,16 @@ and scope fields; omit them from title, summary, content, applicability, and
 keywords. Identifiers essential to a verified business procedure remain part of
 that procedure.
 
-Before a write, compare the proposed knowledge with the current entry returned
-by `multica memory get`. Reusing an existing memory without a semantic change
+`service.MemoryInstructions` embeds the memory skill and is supplied through
+the daemon assignment handler for memory manager runs. Its automatic selection
+rules require evidence, durability, added knowledge, and concrete future benefit.
+Compare proposed knowledge with supplied instructions, skills, workflows, and
+project documentation as well as the current entry returned by
+`multica memory get`. General advice, routine execution bookkeeping, and existing
+procedure restatements fail selection. Unsupported material is omitted; candidate
+entries still require durable value and a concrete unresolved question. Explicit
+requests to remember specific content establish intended value and scope.
+Reusing an existing memory without a semantic change
 requires only the completion receipt. Keep historical task and issue references
 in structured sources; the recalled content contains the reusable rule or method.
 For new knowledge about a covered topic, update the existing entry by ID and
