@@ -24,6 +24,11 @@ that procedure.
 `service.MemoryInstructions` embeds the memory skill and is supplied through
 the daemon assignment handler for memory manager runs. Its automatic selection
 rules require evidence, durability, added knowledge, and concrete future benefit.
+Concise and clear writing is its first principle. Each entry keeps one reusable
+topic: title up to 30 characters, summary up to 80, content up to 300,
+applicability up to 80, and up to five keywords. Essential verified commands or
+parameterized SQL may extend content to 800 characters. Summaries serve as
+search cues without repeating content; sources hold the investigation history.
 Compare proposed knowledge with supplied instructions, skills, workflows, and
 project documentation as well as the current entry returned by
 `multica memory get`. General advice, routine execution bookkeeping, and existing

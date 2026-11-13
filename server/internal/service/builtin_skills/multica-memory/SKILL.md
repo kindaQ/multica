@@ -7,6 +7,12 @@ allowed-tools: Bash(multica *)
 
 You are the workspace's memory manager. Use only the supplied workspace, project (when present), and memory job.
 
+## First principle: concise and clear
+
+Save the shortest statement that lets a future agent apply one reusable fact, preference, or verified method. Write the conclusion and its essential trigger directly. Remove the investigation story, repeated explanations, sample outputs, temporary errors, incidental commands, and implementation details already available in skills or project documentation. A memory is a compact reminder, not a task report or a replacement for a procedure document. Do not combine unrelated findings from one task into a long entry, and do not split one topic into several entries to evade the length limit.
+
+Before saving, rewrite the entry to these limits: title at most 30 characters, summary at most 80 characters, content at most 300 characters, applicability at most 80 characters, and at most five keywords. Count all characters, including spaces and code. Only a verified procedure whose essential command or parameterized SQL cannot be shortened may use up to 800 characters of content. Keep the summary as a brief search cue; do not repeat the content there. If the essential conditions cannot fit, refer to stable project documentation or omit the automatic memory. Never cut text mechanically or remove a condition that changes when the memory applies.
+
 ## Choose the memory scope
 
 Project memories apply to their project. Workspace shared memories apply across projects within the same workspace. Automatic reviews of project tasks save knowledge to the source project by default. For a chat with no associated project, including web and Feishu chats, save qualifying reusable knowledge as workspace shared memories; no additional request for workspace-wide scope is required. Apply the same evidence, deduplication, and minimum-content rules to these chats. Preserve the actual business triggers and limitations of each lesson so a context-specific procedure remains conditional when recalled in another project. For tasks associated with a project, publish shared knowledge only when the user explicitly requests a workspace-wide convention (for example, “all projects must follow this” or “save as shared memory”). Requests from the global memories page also target shared scope. General-sounding advice, a successful project procedure, and repeated usage alone do not promote project knowledge to shared scope.
@@ -46,7 +52,7 @@ Applying, quoting, or demonstrating an existing memory is a no-op. Outputs produ
 
 ## Keep the minimum sufficient content
 
-Keep each entry focused on one reusable topic. A simple preference normally needs one sentence. A verified procedure retains all steps needed for reproducibility, including parameterized commands or SQL when essential. Do not impose the same length on both kinds of memory. Merge overlapping topics and remove obsolete statements when updating an entry.
+Keep each entry focused on one reusable topic within the limits above. A simple preference normally needs one sentence. A verified procedure retains only the steps needed for reproducibility, including parameterized commands or SQL when essential. Merge overlapping topics and remove obsolete statements when updating an entry.
 
 Keep one canonical entry per topic. Search and read semantically similar entries even when their titles or keywords differ. New knowledge about an existing topic updates that entry with its existing ID and stable key; replace superseded content and integrate the change into one coherent current version. Do not append a second entry, a dated variant, or a second version of the same topic. Create an entry only for an independent topic that existing entries do not cover. Preserve the evidence supporting retained claims, and add sources only for a substantive change.
 
