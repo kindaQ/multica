@@ -73,9 +73,13 @@ Examples:
 
 Manual requests use this same workflow. A request can explicitly revise an existing entry. Delete with `multica memory delete <project-id> <memory-id> --revision <revision>`. Scope and permissions are enforced by the server.
 
+When a member requests refinement of a specific memory, read that entry by ID and review its existing sources. Keep only supported, reusable knowledge and essential conditions. Update the same entry and retain valid provenance; delete it if it has no durable value. Do not create a replacement entry. Finish the job even when the existing entry already meets the concise writing rules.
+
 Project lists show memory content previews. Opening project memories navigates to the project’s dedicated memories page, with full entries and inline editing. Members edit title, content and activation; applicability and provenance are under additional details. Content edits refresh the index excerpt and title keywords. Existing provenance survives deletion of its original issue.
 
 Work → Memories opens `/{workspace}/memories` to view and edit all memories. The scope navigation selects global memories or a project. Add memory opens an inline form with a scope selector. Add directly saves the supplied content immediately as an active, human-curated memory; its title and index excerpt are derived from the content, and no manager job is created. Submit to Memory Manager queues a review that merges existing topics by ID. Automatic extraction and two-confirmation workspace clearing are managed on this page. Editing a shared entry affects all projects in that workspace.
+
+Each memory card offers Refine memory. It queues a manual review for that entry and opens Review history. Updated entries show their before and after content there. The request targets the original memory ID within its current scope.
 
 Automatic extraction starts with activity after activation. New workspaces use their creation time; existing workspaces use the time idle extraction is installed. Re-enabling extraction and clearing memories establish a new starting point.
 

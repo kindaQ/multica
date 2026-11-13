@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useProjectMemoryMutations, memoryDraftWrite, type ProjectMemory } from "@multica/core/projects";
 import { Button } from "@multica/ui/components/ui/button";
@@ -9,7 +10,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { Markdown } from "@multica/ui/markdown";
 import { useT } from "../../i18n";
 
-export function MemoryCard({ projectId, memory, scopeLabel }: { projectId?: string; memory: ProjectMemory; scopeLabel?: string }) {
+export function MemoryCard({ projectId, memory, scopeLabel, jobs = [], onRefineQueued }: { projectId?: string; memory: ProjectMemory; scopeLabel?: string; jobs?: { id: string; state: string }[]; onRefineQueued?: () => void }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
   const mutations = useProjectMemoryMutations(wsId, projectId);
@@ -17,8 +18,11 @@ export function MemoryCard({ projectId, memory, scopeLabel }: { projectId?: stri
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(memory);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const pending = mutations.save.isPending || mutations.remove.isPending;
-  const error = mutations.save.error || mutations.remove.error;
+  const [refineJobId, setRefineJobId] = useState<string | null>(null);
+  const refineJob = jobs.find((job) => job.id === refineJobId);
+  const refining = !!refineJobId && (!refineJob || ["pending", "running", "submitted", "waiting_idle"].includes(refineJob.state));
+  const pending = mutations.save.isPending || mutations.remove.isPending || mutations.request.isPending;
+  const editError = mutations.save.error || mutations.remove.error;
   const reset = () => { setDraft(memory); setConfirmDelete(false); mutations.save.reset(); mutations.remove.reset(); };
   const supplemental = memory.applicability || memory.sources.length > 0;
   return (
@@ -28,8 +32,20 @@ export function MemoryCard({ projectId, memory, scopeLabel }: { projectId?: stri
           <h3 id={headingId} className="break-words text-body font-semibold">{memory.title}</h3>
           <p className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">{scopeLabel && <span className="rounded bg-muted px-2 py-0.5">{scopeLabel}</span>}<span>{t(($) => $.memory.version, { revision: memory.revision })} · {memory.state === "active" ? t(($) => $.memory.active) : t(($) => $.memory.candidate)}{memory.curated && ` · ${t(($) => $.memory.curated)}`}</span></p>
         </div>
-        {!editing && <Button variant="outline" size="sm" onClick={() => { reset(); setEditing(true); }}>{t(($) => $.memory.edit)}</Button>}
+        {!editing && <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          <Button variant="outline" size="sm" disabled={pending || refining} aria-busy={mutations.request.isPending} onClick={async () => {
+            mutations.request.reset();
+            try {
+              const job = await mutations.request.mutateAsync(t(($) => $.memory.refine_request, { title: memory.title, id: memory.id }));
+              setRefineJobId(job.id);
+              onRefineQueued?.();
+            } catch { /* Keep the action available for retry. */ }
+          }}>{mutations.request.isPending && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}{t(($) => $.memory.refine)}</Button>
+          <Button variant="outline" size="sm" disabled={pending} onClick={() => { reset(); setEditing(true); }}>{t(($) => $.memory.edit)}</Button>
+        </div>}
       </div>
+      {!editing && refineJobId && <p role="status" className="text-body-sm text-muted-foreground">{refining ? t(($) => $.memory.refine_queued) : refineJob?.state === "completed" ? t(($) => $.memory.refine_done) : t(($) => $.memory.jobs[refineJob?.state === "cancelled" ? "cancelled" : "failed"])}</p>}
+      {!editing && mutations.request.error && <p role="alert" className="text-body-sm text-destructive">{mutations.request.error.message}</p>}
       {!projectId && editing && <p className="text-body-sm text-muted-foreground">{t(($) => $.memory.shared_effect)}</p>}
       {editing ? (
         <form className="space-y-4" onSubmit={async (e) => {
@@ -49,7 +65,7 @@ export function MemoryCard({ projectId, memory, scopeLabel }: { projectId?: stri
           </details>
           <p className="text-caption text-muted-foreground">{t(($) => $.memory.edit_hint)}</p>
           {confirmDelete && <p className="text-body-sm text-destructive">{t(($) => $.memory.delete_hint)}</p>}
-          {error && <p role="alert" className="text-body-sm text-destructive">{error.message}</p>}
+          {editError && <p role="alert" className="text-body-sm text-destructive">{editError.message}</p>}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="destructive" disabled={pending} onClick={async () => {
               if (!confirmDelete) { setConfirmDelete(true); return; }

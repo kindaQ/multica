@@ -51,3 +51,9 @@ it("tolerates malformed review metadata without inventing a no-op outcome", () =
   expect(job.source_kind).toBe("unknown");
   expect(MemoryJobSchema.parse({ id: "old" }).result_available).toBeUndefined();
 });
+
+it("parses review comparisons while accepting older review responses", () => {
+  const newer = MemoryJobSchema.parse({ id: "job", changes: [{ memory_id: "memory", title: "New title", action: "updated", before_title: "Old title", before_content: "Long instructions", after_content: "Short instruction" }] });
+  expect(newer.changes?.[0]).toMatchObject({ before_content: "Long instructions", after_content: "Short instruction" });
+  expect(MemoryJobSchema.parse({ id: "old", changes: [{ memory_id: "memory", title: "Existing", action: "updated" }] }).changes?.[0]?.before_content).toBeUndefined();
+});

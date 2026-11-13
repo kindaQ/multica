@@ -50,8 +50,10 @@ func TestMemoryReviewResults(t *testing.T) {
 		SourceKind      string `json:"source_kind"`
 		ResultAvailable bool   `json:"result_available"`
 		Changes         []struct {
-			Title  string `json:"title"`
-			Action string `json:"action"`
+			Title         string  `json:"title"`
+			Action        string  `json:"action"`
+			BeforeContent *string `json:"before_content"`
+			AfterContent  *string `json:"after_content"`
 		} `json:"changes"`
 		Run *struct {
 			ID string `json:"id"`
@@ -70,6 +72,7 @@ func TestMemoryReviewResults(t *testing.T) {
 	fx.Exec(t, "UPDATE project_memory_job SET task_id=$1 WHERE id=$2", task, next)
 	for range 2 {
 		write.ExpectedRevision = entry.Revision
+		write.Content = "Use the signed-in browser for tests"
 		testutil.Call(t, testHandler.SharedMemory(testHandler.SaveProjectMemory), request("PUT", write, "memoryId", entry.ID)).Want(200).JSON(&entry)
 	}
 	rows, err = q.ListProjectMemoryJobs(ctx, db.ListProjectMemoryJobsParams{WorkspaceID: parseUUID(ws)})
@@ -78,7 +81,7 @@ func TestMemoryReviewResults(t *testing.T) {
 	}
 	body, _ = json.Marshal(rows[0])
 	_ = json.Unmarshal(body, &result)
-	if len(result.Changes) != 1 || result.Changes[0].Action != "updated" {
+	if len(result.Changes) != 1 || result.Changes[0].Action != "updated" || result.Changes[0].BeforeContent == nil || *result.Changes[0].BeforeContent != "Use MCP with the authenticated browser" || result.Changes[0].AfterContent == nil || *result.Changes[0].AfterContent != "Use the signed-in browser for tests" {
 		t.Fatalf("updated outcome: %s", body)
 	}
 	deletion := request("DELETE", nil, "memoryId", entry.ID)

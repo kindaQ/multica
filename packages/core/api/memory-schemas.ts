@@ -25,7 +25,10 @@ export const MemoryJobSchema = z.object({
   executed_at: z.string().catch("").optional(),
   result_text: z.string().catch("").optional(),
   result_available: z.boolean().catch(false).optional(),
-  changes: z.array(z.object({ memory_id: z.string(), title: z.string(), action: z.enum(["created", "updated", "deleted"]) })).catch([]).optional(),
+  changes: z.array(z.object({
+    memory_id: z.string(), title: z.string(), action: z.enum(["created", "updated", "deleted"]),
+    before_title: z.string().nullish(), before_content: z.string().nullish(), after_content: z.string().nullish(),
+  })).catch([]).optional(),
   run: AgentTaskSchema.pick({ id: true, agent_id: true, runtime_id: true, issue_id: true, priority: true, dispatched_at: true, started_at: true, completed_at: true, result: true, error: true, created_at: true }).extend({ status: z.enum(["queued", "dispatched", "waiting_local_directory", "deferred", "running", "completed", "failed", "cancelled"]).catch("cancelled") }).nullish().catch(null),
 });
 export type MemoryJob = z.infer<typeof MemoryJobSchema>;

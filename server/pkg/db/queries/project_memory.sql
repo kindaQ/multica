@@ -70,9 +70,13 @@ SELECT j.id,j.workspace_id,j.project_id,j.source_task_id,j.requested_by,j.reques
  'status',t.status,'created_at',t.created_at,'started_at',t.started_at,'completed_at',t.completed_at,
  'result',t.result,'error',t.error) END AS run,
  COALESCE((SELECT jsonb_agg(jsonb_build_object('memory_id',x.memory_id,'title',x.snapshot->>'title','action',
- CASE WHEN x.snapshot->>'state'='deleted' THEN 'deleted' WHEN x.first_revision=1 THEN 'created' ELSE 'updated' END) ORDER BY x.memory_id)
+ CASE WHEN x.snapshot->>'state'='deleted' THEN 'deleted' WHEN x.first_revision=1 THEN 'created' ELSE 'updated' END,
+ 'before_title',CASE WHEN x.first_revision>1 AND x.snapshot->>'state'<>'deleted' THEN previous.snapshot->>'title' END,
+ 'before_content',CASE WHEN x.first_revision>1 AND x.snapshot->>'state'<>'deleted' THEN previous.snapshot->>'content' END,
+ 'after_content',CASE WHEN x.first_revision>1 AND x.snapshot->>'state'<>'deleted' THEN x.snapshot->>'content' END) ORDER BY x.memory_id)
  FROM (SELECT DISTINCT ON (r.memory_id) r.memory_id,r.snapshot,min(r.revision) OVER (PARTITION BY r.memory_id) AS first_revision
- FROM project_memory_revision r WHERE r.task_id=j.task_id ORDER BY r.memory_id,r.revision DESC) x),'[]'::jsonb) AS changes
+ FROM project_memory_revision r WHERE r.task_id=j.task_id ORDER BY r.memory_id,r.revision DESC) x
+ LEFT JOIN project_memory_revision previous ON previous.memory_id=x.memory_id AND previous.revision=x.first_revision-1),'[]'::jsonb) AS changes
 FROM project_memory_job j LEFT JOIN agent_task_queue t ON t.id=j.task_id
 LEFT JOIN memory_interaction m ON m.id=j.interaction_id
 LEFT JOIN agent_task_queue source ON source.id=j.source_task_id

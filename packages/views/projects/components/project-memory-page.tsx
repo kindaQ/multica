@@ -11,6 +11,7 @@ import { useCurrentMember } from "@multica/core/permissions";
 import { useProjectMemoryMutations, projectDetailOptions, projectListOptions, projectMemoryCountOptions, projectMemoriesOptions } from "@multica/core/projects";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
+import { Markdown } from "@multica/ui/markdown";
 import { cn } from "@multica/ui/lib/utils";
 import { AppLink, useNavigation } from "../../navigation";
 import { PageHeader } from "../../layout/page-header";
@@ -115,14 +116,14 @@ function MemoryPageContent({ projectId, globalOnly = false }: { projectId?: stri
           {adding && <MemoryRequestForm projectId={project.data?.id} projects={projects.data ?? []} onCancel={() => setAdding(false)} />}
           <div className="relative"><Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" aria-label={t(($) => $.memory.search)} placeholder={t(($) => $.memory.search)} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
           {blocked && (project.isError ? <div role="alert" className="space-y-3"><p>{project.error.message}</p><Button variant="outline" onClick={() => void project.refetch()}>{t(($) => $.memory.retry)}</Button></div> : <p role="status">{t(($) => $.memory.loading)}</p>)}
-          {!blocked && <MemoryScopeResults key={`${selected}:${search}`} scopes={selectedScopes} search={search} all={all} directoryReady={!all || projects.isSuccess} historyOpen={historyOpen} />}
+          {!blocked && <MemoryScopeResults key={`${selected}:${search}`} scopes={selectedScopes} search={search} all={all} directoryReady={!all || projects.isSuccess} historyOpen={historyOpen} onRefineQueued={() => setHistoryOpen(true)} />}
         </div>
       </main>
     </div>
   </div>;
 }
 
-function MemoryScopeResults({ scopes, search, all, directoryReady, historyOpen }: { scopes: Scope[]; search: string; all: boolean; directoryReady: boolean; historyOpen: boolean }) {
+function MemoryScopeResults({ scopes, search, all, directoryReady, historyOpen, onRefineQueued }: { scopes: Scope[]; search: string; all: boolean; directoryReady: boolean; historyOpen: boolean; onRefineQueued: () => void }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
   const [offsets, setOffsets] = useState<Record<string, number>>({});
@@ -141,7 +142,7 @@ function MemoryScopeResults({ scopes, search, all, directoryReady, historyOpen }
       return <section key={scope.id} aria-label={scope.label} className="space-y-4">
         {query.isPending && <p role="status">{scope.label} · {t(($) => $.memory.loading)}</p>}
         {query.isError && <div role="alert" className="space-y-2"><p>{scope.label} · {t(($) => $.memory.load_failed)}</p><Button variant="outline" size="sm" onClick={() => void query.refetch()}>{t(($) => $.memory.retry)}</Button></div>}
-        <ul className="space-y-4">{query.data?.entries.map((entry) => <li key={entry.id}><MemoryCard projectId={scope.projectId} memory={entry} scopeLabel={scope.label} /></li>)}</ul>
+        <ul className="space-y-4">{query.data?.entries.map((entry) => <li key={entry.id}><MemoryCard projectId={scope.projectId} memory={entry} scopeLabel={scope.label} jobs={query.data.jobs} onRefineQueued={onRefineQueued} /></li>)}</ul>
         {(offset > 0 || query.data?.has_more) && <div className="flex flex-wrap items-center gap-2" aria-label={scope.label}>
           {all && <span className="text-label text-muted-foreground">{scope.label}</span>}
           <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffsets({ ...offsets, [scope.id]: Math.max(0, offset - 100) })}>{t(($) => $.memory.previous)}</Button>
@@ -197,7 +198,15 @@ function MemoryReviewRow({ job, scope }: { job: MemoryJob; scope: Scope }) {
       const items = changes.filter((change) => change.action === action);
       return items.length > 0 && <div key={action}>
         <p className="font-medium text-foreground">{t(($) => $.memory.change_counts[action], { count: items.length })}</p>
-        <ul className="list-inside list-disc break-words">{items.map((item) => <li key={item.memory_id}>{item.title}</li>)}</ul>
+        <ul className="list-inside list-disc break-words">{items.map((item) => <li key={item.memory_id}>{item.title}
+          {item.action === "updated" && typeof item.before_content === "string" && typeof item.after_content === "string" && <details className="mt-2 rounded-md border bg-background p-3">
+            <summary className="cursor-pointer text-label">{t(($) => $.memory.compare)}</summary>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <div className="min-w-0 space-y-2"><p className="font-medium">{t(($) => $.memory.before)}</p>{item.before_title && item.before_title !== item.title && <p className="break-words">{item.before_title}</p>}<Markdown className="break-words text-body-sm" mode="full">{item.before_content}</Markdown></div>
+              <div className="min-w-0 space-y-2"><p className="font-medium">{t(($) => $.memory.after)}</p>{item.before_title && item.before_title !== item.title && <p className="break-words">{item.title}</p>}<Markdown className="break-words text-body-sm" mode="full">{item.after_content}</Markdown></div>
+            </div>
+          </details>}
+        </li>)}</ul>
       </div>;
     })}
     {finished && job.result_available === true && changes.length === 0 && <p>{t(($) => $.memory.no_changes)}</p>}

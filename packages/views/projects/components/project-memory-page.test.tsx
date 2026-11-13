@@ -60,6 +60,27 @@ it("shows the manager and queues an explicit memory request", async () => {
   expect(await screen.findByText("Request queued")).toBeInTheDocument();
 });
 
+it("queues refinement for the existing project memory and opens review history", async () => {
+  vi.mocked(api.requestProjectMemory).mockResolvedValue({ id: "refine-job", state: "pending", available_at: "", source_title: "", task_id: null, created_at: "", error: "" });
+  mount();
+  const card = await screen.findByRole("article", { name: "Browser testing" });
+  fireEvent.click(within(card).getByRole("button", { name: "Refine memory" }));
+  await waitFor(() => expect(api.requestProjectMemory).toHaveBeenCalledWith("project", expect.stringContaining("memory ID m")));
+  expect(api.requestProjectMemory).toHaveBeenCalledWith("project", expect.stringContaining("create no new entry"));
+  expect(within(card).getByRole("button", { name: "Refine memory" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "Review history" })).toHaveAttribute("aria-expanded", "true");
+  expect(api.saveProjectMemory).not.toHaveBeenCalled();
+});
+
+it("refines a shared memory in its shared scope", async () => {
+  vi.mocked(api.listSharedMemories).mockResolvedValue({ entries: [{ ...entry, id: "shared", title: "Shared browser", scope: "workspace" } as Awaited<ReturnType<typeof api.listSharedMemories>>["entries"][number]], revision: 1, jobs: [], manager_id: "manager", has_more: false });
+  vi.mocked(api.requestSharedMemory).mockResolvedValue({ id: "shared-refine", state: "pending", available_at: "", source_title: "", task_id: null, created_at: "", error: "" });
+  mount(true);
+  fireEvent.click(within(await screen.findByRole("article", { name: "Shared browser" })).getByRole("button", { name: "Refine memory" }));
+  await waitFor(() => expect(api.requestSharedMemory).toHaveBeenCalledWith("ws", expect.stringContaining("memory ID shared")));
+  expect(api.requestProjectMemory).not.toHaveBeenCalled();
+});
+
 it("shows full memory content immediately and edits on the memory page", async () => {
   mount();
   expect(await screen.findByText("Use MCP")).toBeInTheDocument();
@@ -198,6 +219,16 @@ it("searches both scopes and paginates the selected project", async () => {
 
 type Review = Awaited<ReturnType<typeof api.listSharedMemories>>["jobs"][number];
 const review = (data: Partial<Review>): Review => ({ id: "review", state: "completed", task_id: "run", created_at: "2026-11-11T08:42:50Z", executed_at: "2026-11-12T05:38:00Z", available_at: "", error: "", source_kind: "chat", source_title: "Browser testing chat", run: { ...AgentTaskSchema.parse({ id: "run" }), status: "completed" }, ...data });
+
+it("shows the previous and resulting content for a refined memory", async () => {
+  vi.mocked(api.listProjectMemories).mockResolvedValue({ entries: [entry as Awaited<ReturnType<typeof api.listProjectMemories>>["entries"][number]], revision: 3, jobs: [review({ id: "refine-job", source_kind: "manual", source_title: "Refine memory: Browser testing", result_available: true, changes: [{ memory_id: "m", title: "Browser testing", action: "updated", before_title: "Browser testing", before_content: "Long procedure", after_content: "Use MCP" }] })], manager_id: "manager", has_more: false });
+  mount();
+  await screen.findByRole("button", { name: "Refine memory" });
+  fireEvent.click(await screen.findByRole("button", { name: "Review history" }));
+  fireEvent.click(await screen.findByText("View before and after"));
+  expect(screen.getByText("Long procedure")).toBeInTheDocument();
+  expect(screen.getAllByText("Use MCP")).toHaveLength(2);
+});
 
 it("shows one manager link for all scopes and displays actual changes", async () => {
   vi.mocked(api.listSharedMemories).mockResolvedValue({ entries: [], revision: 0, jobs: [review({ result_available: true, changes: [{ memory_id: "new", title: "Use the signed-in browser", action: "created" }] })], manager_id: "manager", has_more: false });

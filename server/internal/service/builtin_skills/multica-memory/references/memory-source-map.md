@@ -40,6 +40,10 @@ requires only the completion receipt. Keep historical task and issue references
 in structured sources; the recalled content contains the reusable rule or method.
 For new knowledge about a covered topic, update the existing entry by ID and
 revision. Only an independent new topic gets a new entry.
+Refine memory on an existing card queues a manual request with the entry ID.
+The manager reads that entry and its sources, then updates the same ID, deletes
+it if it has no durable value, or finishes without changes. Review history
+shows before and after content for updated entries.
 
 Workspace memory settings and clearing: Work → Memories. Automatic extraction defaults to enabled; disabling it preserves recall and manual updates. Clearing shared memories and all project memories requires two UI confirmations and removes entries and revision history.
 
