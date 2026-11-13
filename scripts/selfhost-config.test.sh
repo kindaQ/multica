@@ -238,7 +238,7 @@ sub=""
 subidx=0
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[i]}" in
-  up | pull | port | version | logs | down | build)
+  up | pull | port | version | logs | down | build | config)
     sub=${args[i]}
     subidx=$i
     break
@@ -251,6 +251,9 @@ for ((i = 0; i < ${#args[@]}; i++)); do
 done
 case "$sub" in
 version) echo "2.30.0" ;;
+config)
+  if [[ " $* " == *" --images "* ]]; then printf '%s\n' multica-backend:dev multica-web:dev; fi
+  ;;
 up)
   "$REAL_DOCKER" compose "${files[@]}" config --format json 2>/dev/null | node -e '
 let raw = "";
@@ -292,7 +295,7 @@ chmod +x "$stub_dir/docker" "$stub_dir/curl"
 recipe_dir="$tmp_dir/recipe"
 mkdir -p "$recipe_dir/scripts"
 cp Makefile .env.example docker-compose.selfhost.yml docker-compose.selfhost.build.yml "$recipe_dir/"
-cp scripts/selfhost-wait.sh "$recipe_dir/scripts/"
+cp scripts/selfhost-wait.sh scripts/selfhost-build.sh "$recipe_dir/scripts/"
 
 record="$tmp_dir/published"
 curl_log="$tmp_dir/probed"

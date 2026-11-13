@@ -15,7 +15,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT_DIR"
+cd "${SELFHOST_DEPLOY_DIR:-$ROOT_DIR}"
 
 mode=${1:-official}
 case "$mode" in
@@ -57,22 +57,23 @@ backend_url="http://localhost:${backend_port}"
 frontend_url="http://localhost:${frontend_port}"
 
 health_ok() {
-  curl -sf "${backend_url}/health" >/dev/null 2>&1
+  curl --connect-timeout 3 --max-time 5 -sf "${backend_url}/health" >/dev/null 2>&1 &&
+    curl --connect-timeout 3 --max-time 5 -sf "$frontend_url" >/dev/null 2>&1
 }
 
-echo "==> Waiting for backend to be ready..."
-for _ in $(seq 1 30); do
+echo "==> Waiting for backend and frontend to be ready..."
+for _ in $(seq 1 "${SELFHOST_HEALTH_ATTEMPTS:-30}"); do
   if health_ok; then
     break
   fi
-  sleep 2
+  sleep "${SELFHOST_HEALTH_INTERVAL:-2}"
 done
 
 if ! health_ok; then
   echo ""
   echo "Services are still starting. Check logs:"
   echo "  ${compose_cmd[*]} ${compose_files[*]} logs"
-  exit 0
+  exit 1
 fi
 
 echo ""

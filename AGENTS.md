@@ -129,6 +129,8 @@ Workspace-scoped queries filter by `workspace_id`; membership gates access and `
 
 ## Self-Host Deploy Workflow
 
+Use `make selfhost-build` for source deployments. Build mirrors, network, and separate source/deployment directories are documented in [docs/selfhost-build.md](docs/selfhost-build.md).
+
 `docker-compose.selfhost.yml` + `docker-compose.selfhost.build.yml` build
 `multica-backend:dev` and `multica-web:dev` from this checkout. Default ports:
 frontend `23000`, backend `28080`. Backend applies pending SQL migrations on

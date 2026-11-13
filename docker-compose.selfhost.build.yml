@@ -5,9 +5,12 @@ services:
   backend:
     image: multica-backend:dev
     build:
-      context: .
+      context: ${SELFHOST_SOURCE_DIR:-.}
+      network: ${SELFHOST_BUILD_NETWORK:-default}
       dockerfile: Dockerfile
       args:
+        APK_MIRROR: ${SELFHOST_APK_MIRROR:-https://dl-cdn.alpinelinux.org/alpine}
+        GO_PROXY: ${SELFHOST_GOPROXY:-https://proxy.golang.org,direct}
         VERSION: ${VERSION:-dev}
         COMMIT: ${COMMIT:-unknown}
         DATE: ${DATE:-unknown}
@@ -15,7 +18,10 @@ services:
   frontend:
     image: multica-web:dev
     build:
-      context: .
+      context: ${SELFHOST_SOURCE_DIR:-.}
+      network: ${SELFHOST_BUILD_NETWORK:-default}
       dockerfile: Dockerfile.web
       args:
-        NEXT_PUBLIC_APP_VERSION: dev
+        APK_MIRROR: ${SELFHOST_APK_MIRROR:-https://dl-cdn.alpinelinux.org/alpine}
+        NPM_REGISTRY: ${SELFHOST_NPM_REGISTRY:-https://registry.npmjs.org}
+        NEXT_PUBLIC_APP_VERSION: ${VERSION:-dev}

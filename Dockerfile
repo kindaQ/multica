@@ -1,10 +1,12 @@
 # --- Build stage ---
 FROM golang:1.26.9-alpine AS builder
 
-ARG GOPROXY=https://proxy.golang.org,direct
-ENV GOPROXY=$GOPROXY
+ARG APK_MIRROR=https://dl-cdn.alpinelinux.org/alpine
+RUN sed -i "s|https://dl-cdn.alpinelinux.org/alpine|${APK_MIRROR}|g" /etc/apk/repositories \
+    && apk add --no-cache git
 
-RUN apk add --no-cache git
+ARG GO_PROXY=https://proxy.golang.org,direct
+ENV GOPROXY=${GO_PROXY}
 
 WORKDIR /src
 
@@ -29,7 +31,9 @@ RUN cd server && CGO_ENABLED=0 go build -ldflags "-s -w" -o bin/backfill_codex_u
 # --- Runtime stage ---
 FROM alpine:3.21
 
-RUN apk add --no-cache ca-certificates tzdata
+ARG APK_MIRROR=https://dl-cdn.alpinelinux.org/alpine
+RUN sed -i "s|https://dl-cdn.alpinelinux.org/alpine|${APK_MIRROR}|g" /etc/apk/repositories \
+    && apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
 

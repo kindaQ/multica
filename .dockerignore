@@ -39,6 +39,7 @@ coverage
 # app workspaces so they do not silently enter the build context.
 /apps/*
 !/apps/web/
+# pnpm resolves workspace patches even when building only the web app.
 !/apps/mobile/
 /apps/mobile/*
 !/apps/mobile/patches/
