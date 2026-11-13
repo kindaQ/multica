@@ -447,12 +447,16 @@ if [ "$(published_port frontend)" != "3000" ]; then
 fi
 
 # The recipes must delegate instead of re-deriving the port.
-for expected_call in 'bash scripts/selfhost-wait.sh official' 'bash scripts/selfhost-wait.sh build'; do
+for expected_call in 'bash scripts/selfhost-wait.sh official' 'bash scripts/selfhost-build.sh'; do
   if ! grep -Fq "$expected_call" Makefile; then
-    echo "Makefile must call the shared wait script: $expected_call"
+    echo "Makefile must call the deployment script: $expected_call"
     exit 1
   fi
 done
+if ! grep -Fq 'bash "$ROOT_DIR/scripts/selfhost-wait.sh" build' scripts/selfhost-build.sh; then
+  echo "The deployment script must call the shared wait script."
+  exit 1
+fi
 if grep -n 'localhost:$${PORT' Makefile; then
   echo "The self-host recipes must not re-derive the backend host port from \$PORT."
   echo "Use scripts/selfhost-wait.sh, which reads the published port from Compose."
