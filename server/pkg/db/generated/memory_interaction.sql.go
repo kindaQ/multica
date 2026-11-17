@@ -246,6 +246,109 @@ func (q *Queries) GetMemoryJobEvidenceSource(ctx context.Context, arg GetMemoryJ
 	return i, err
 }
 
+const getRetainedMemoryEvidence = `-- name: GetRetainedMemoryEvidence :one
+SELECT e.body FROM memory_source_evidence e
+WHERE e.workspace_id = $1 AND e.event_id = $2
+AND EXISTS (SELECT 1 FROM project_memory m, jsonb_array_elements(m.sources) s
+ WHERE m.workspace_id = $1 AND m.project_id IS NOT DISTINCT FROM $3
+ AND m.state <> 'deleted' AND s->>'message_id' = e.event_id::text)
+LIMIT 1
+`
+
+type GetRetainedMemoryEvidenceParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	MessageID   pgtype.UUID `json:"message_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+}
+
+func (q *Queries) GetRetainedMemoryEvidence(ctx context.Context, arg GetRetainedMemoryEvidenceParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getRetainedMemoryEvidence, arg.WorkspaceID, arg.MessageID, arg.ProjectID)
+	var body []byte
+	err := row.Scan(&body)
+	return body, err
+}
+
+const getRetainedMemoryTask = `-- name: GetRetainedMemoryTask :one
+SELECT t.id, t.agent_id, t.issue_id, t.status, t.priority, t.dispatched_at, t.started_at, t.completed_at, t.result, t.error, t.created_at, t.context, t.runtime_id, t.session_id, t.work_dir, t.trigger_comment_id, t.chat_session_id, t.autopilot_run_id, t.attempt, t.max_attempts, t.parent_task_id, t.failure_reason, t.trigger_summary, t.force_fresh_session, t.is_leader_task, t.wait_reason, t.initiator_user_id, t.handoff_note, t.prepare_lease_expires_at, t.squad_id, t.runtime_mcp_overlay, t.escalation_for_task_id, t.fire_at, t.originator_user_id, t.runtime_connected_apps, t.coalesced_comment_ids, t.delivered_comment_ids, t.chat_input_task_id, t.chat_finalize_deferred_at, t.originator_source, t.delegated_from_task_id, t.retry_of_task_id, t.rerun_of_task_id, t.rule_version_id, t.trigger_evidence_kind, t.trigger_evidence_ref_id, t.accountable_user_id, t.session_rollout_missing, t.retired_session_id, t.quick_actions_disabled, t.regenerate_quick_actions_for, t.branch_name, t.durable_work_dir, t.channel_context_revision, t.comment_thread_id, t.cancelled_by_type, t.cancelled_by_id, t.cancelled_by_name, t.issue_snapshot FROM agent_task_queue t
+WHERE t.id = $1 AND EXISTS (
+ SELECT 1 FROM project_memory m, jsonb_array_elements(m.sources) s
+ WHERE m.workspace_id = $2 AND m.project_id IS NOT DISTINCT FROM $3
+ AND m.state <> 'deleted' AND s->>'task_id' = t.id::text)
+`
+
+type GetRetainedMemoryTaskParams struct {
+	TaskID      pgtype.UUID `json:"task_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+}
+
+func (q *Queries) GetRetainedMemoryTask(ctx context.Context, arg GetRetainedMemoryTaskParams) (AgentTaskQueue, error) {
+	row := q.db.QueryRow(ctx, getRetainedMemoryTask, arg.TaskID, arg.WorkspaceID, arg.ProjectID)
+	var i AgentTaskQueue
+	err := row.Scan(
+		&i.ID,
+		&i.AgentID,
+		&i.IssueID,
+		&i.Status,
+		&i.Priority,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.Result,
+		&i.Error,
+		&i.CreatedAt,
+		&i.Context,
+		&i.RuntimeID,
+		&i.SessionID,
+		&i.WorkDir,
+		&i.TriggerCommentID,
+		&i.ChatSessionID,
+		&i.AutopilotRunID,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.ParentTaskID,
+		&i.FailureReason,
+		&i.TriggerSummary,
+		&i.ForceFreshSession,
+		&i.IsLeaderTask,
+		&i.WaitReason,
+		&i.InitiatorUserID,
+		&i.HandoffNote,
+		&i.PrepareLeaseExpiresAt,
+		&i.SquadID,
+		&i.RuntimeMcpOverlay,
+		&i.EscalationForTaskID,
+		&i.FireAt,
+		&i.OriginatorUserID,
+		&i.RuntimeConnectedApps,
+		&i.CoalescedCommentIds,
+		&i.DeliveredCommentIds,
+		&i.ChatInputTaskID,
+		&i.ChatFinalizeDeferredAt,
+		&i.OriginatorSource,
+		&i.DelegatedFromTaskID,
+		&i.RetryOfTaskID,
+		&i.RerunOfTaskID,
+		&i.RuleVersionID,
+		&i.TriggerEvidenceKind,
+		&i.TriggerEvidenceRefID,
+		&i.AccountableUserID,
+		&i.SessionRolloutMissing,
+		&i.RetiredSessionID,
+		&i.QuickActionsDisabled,
+		&i.RegenerateQuickActionsFor,
+		&i.BranchName,
+		&i.DurableWorkDir,
+		&i.ChannelContextRevision,
+		&i.CommentThreadID,
+		&i.CancelledByType,
+		&i.CancelledByID,
+		&i.CancelledByName,
+		&i.IssueSnapshot,
+	)
+	return i, err
+}
+
 const listMemoryInteractionEvidence = `-- name: ListMemoryInteractionEvidence :many
 SELECT e.occurred_at,e.event_id,e.task_id,e.body FROM memory_source_evidence e
 WHERE e.workspace_id= $1 AND e.source_kind= $2 AND e.source_id= $3

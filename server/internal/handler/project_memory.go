@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -85,8 +84,13 @@ func (h *Handler) ListProjectMemories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entries := make([]projectmemory.Entry, 0, len(rows))
+	showSources := h.memorySourcesVisible(r)
 	for _, row := range rows {
-		entries = append(entries, service.MemoryEntry(row))
+		entry := service.MemoryEntry(row)
+		if !showSources {
+			entry.Sources = []projectmemory.Source{}
+		}
+		entries = append(entries, entry)
 	}
 	jobs, err := h.Queries.ListProjectMemoryJobs(r.Context(), db.ListProjectMemoryJobsParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID})
 	if err != nil {
@@ -114,7 +118,11 @@ func (h *Handler) GetProjectMemory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "memory not found")
 		return
 	}
-	writeJSON(w, 200, service.MemoryEntry(m))
+	entry := service.MemoryEntry(m)
+	if !h.memorySourcesVisible(r) {
+		entry.Sources = []projectmemory.Source{}
+	}
+	writeJSON(w, 200, entry)
 }
 
 // memoryWriter binds agent mutations to the memory scope and the server-authenticated task.
@@ -192,7 +200,13 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in projectmemory.Write
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 40000)).Decode(&in); err != nil || in.Validate() != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 40000)).Decode(&in); err != nil {
+		writeError(w, 400, "invalid memory fields")
+		return
+	}
+	// Provenance is owned by the server, including for older clients sending sources.
+	in.Sources = nil
+	if in.Validate() != nil {
 		writeError(w, 400, "invalid memory fields")
 		return
 	}
@@ -215,72 +229,6 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.Unmarshal(previous.Sources, &previousSources)
 	}
-	// Source task references are checked before publishing a reusable lesson.
-	for index, source := range in.Sources {
-		if slices.Contains(previousSources, source) {
-			continue
-		}
-		in.Sources[index].Note = redact.Text(source.Note)
-		in.Sources[index].IssueID = ""
-		in.Sources[index].ChatSessionID = ""
-		if source.MessageID != "" && r.Header.Get("X-Actor-Source") == "task_token" {
-			taskID, valid := parseUUIDOrBadRequest(w, r.Header.Get("X-Task-ID"), "task id")
-			if !valid {
-				return
-			}
-			evidence, err := h.Queries.GetMemoryJobEvidenceSource(r.Context(), db.GetMemoryJobEvidenceSourceParams{
-				WorkspaceID: p.WorkspaceID, TaskID: taskID, MessageID: source.MessageID, SourceTaskID: source.TaskID,
-			})
-			if err == nil {
-				if evidence.SourceKind == "issue" {
-					in.Sources[index].IssueID = uuidToString(evidence.SourceID)
-				}
-				if evidence.SourceKind == "chat" {
-					in.Sources[index].ChatSessionID = uuidToString(evidence.SourceID)
-				}
-				continue
-			}
-		}
-		if source.MessageID != "" && source.TaskID == "" {
-			writeError(w, 400, "message source requires a task")
-			return
-		}
-		if source.TaskID != "" {
-			id, e := memoryUUID(source.TaskID)
-			if e != nil {
-				writeError(w, 400, "invalid source task")
-				return
-			}
-
-			t, e := h.Queries.GetAgentTask(r.Context(), id)
-			if e != nil || h.TaskService.ResolveTaskWorkspaceID(r.Context(), t) != uuidToString(p.WorkspaceID) {
-				writeError(w, 403, "source outside workspace")
-				return
-			}
-			sourceProject := h.memoryTaskProject(r.Context(), t)
-			in.Sources[index].IssueID = uuidToString(t.IssueID)
-			in.Sources[index].ChatSessionID = uuidToString(t.ChatSessionID)
-			if p.ID.Valid && sourceProject != p.ID {
-				writeError(w, 403, "source outside project")
-				return
-			}
-			if source.MessageID != "" {
-				mid, valid := parseUUIDOrBadRequest(w, source.MessageID, "source message id")
-				if !valid {
-					return
-				}
-				exists, err := h.Queries.MemorySourceMessageExists(r.Context(), db.MemorySourceMessageExistsParams{TaskID: id, MessageID: mid})
-				if err != nil || !exists {
-					writeError(w, 400, "source message does not belong to task")
-					return
-				}
-			}
-		}
-	}
-	sources, _ := json.Marshal(in.Sources)
-	if in.Sources == nil {
-		sources = []byte("[]")
-	}
 	tx, err := h.TxStarter.Begin(r.Context())
 	if err != nil {
 		writeError(w, 500, "failed to begin memory update")
@@ -298,6 +246,16 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 	}
 	if err = lockMemoryScope(r.Context(), q, p); err != nil {
 		writeError(w, 404, "project not found")
+		return
+	}
+	in.Sources, err = h.automaticMemorySources(r, q, p, previousSources)
+	if err != nil {
+		writeError(w, 500, "failed to attach memory sources")
+		return
+	}
+	sources, err := json.Marshal(in.Sources)
+	if err != nil {
+		writeError(w, 500, "failed to encode memory sources")
 		return
 	}
 	var row db.ProjectMemory
@@ -468,23 +426,34 @@ func (h *Handler) ProjectMemorySources(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if raw := r.URL.Query().Get("message_id"); raw != "" {
+		id, ok := parseUUIDOrBadRequest(w, raw, "message id")
+		if !ok {
+			return
+		}
+		var body []byte
+		var err error = pgx.ErrNoRows
+		if j.InteractionID.Valid {
+			body, err = h.Queries.GetMemoryEvidenceByID(r.Context(), db.GetMemoryEvidenceByIDParams{InteractionID: j.InteractionID, EventID: id, UntilAt: j.SourceEndAt})
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			body, err = h.Queries.GetRetainedMemoryEvidence(r.Context(), db.GetRetainedMemoryEvidenceParams{WorkspaceID: j.WorkspaceID, ProjectID: j.ProjectID, MessageID: id})
+		}
+		if err != nil {
+			writeError(w, 404, "source message not found")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"detail": projectmemory.EvidenceDetail(body)})
+		return
+	}
+	if !j.SourceTaskID.Valid && r.URL.Query().Get("task_id") != "" {
+		h.retainedMemoryTask(w, r, j)
+		return
+	}
 	if j.InteractionID.Valid {
 		valid, err := h.Queries.MemoryJobSourceExists(r.Context(), db.MemoryJobSourceExistsParams{InteractionID: j.InteractionID, ProjectID: j.ProjectID})
 		if err != nil || !valid {
 			writeError(w, 409, "memory source changed or was removed")
-			return
-		}
-		if raw := r.URL.Query().Get("message_id"); raw != "" {
-			id, ok := parseUUIDOrBadRequest(w, raw, "message id")
-			if !ok {
-				return
-			}
-			body, err := h.Queries.GetMemoryEvidenceByID(r.Context(), db.GetMemoryEvidenceByIDParams{InteractionID: j.InteractionID, EventID: id, UntilAt: j.SourceEndAt})
-			if err != nil {
-				writeError(w, 404, "source message not found")
-				return
-			}
-			writeJSON(w, 200, map[string]any{"detail": projectmemory.EvidenceDetail(body)})
 			return
 		}
 		progress, err := h.Queries.GetMemoryInteractionProgress(r.Context(), j.InteractionID)

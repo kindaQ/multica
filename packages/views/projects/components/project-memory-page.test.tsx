@@ -257,7 +257,7 @@ it("distinguishes a no-op review from an older result and explains retries", asy
   vi.mocked(api.retryMemoryJob).mockResolvedValue(review({ id: "failed", state: "pending" }));
   mount(true);
   fireEvent.click(await screen.findByRole("button", { name: "Review history" }));
-  expect(await screen.findByText("This content does not need to be saved as long-term memory.")).toBeInTheDocument();
+  expect(await screen.findByText("No memory changes in this review.")).toBeInTheDocument();
   expect(screen.getByText("Reviewed the original browser instructions.")).toBeInTheDocument();
   expect(screen.getByText("Retry uses the original request and associated conversation content.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Review this conversation again" }));

@@ -86,6 +86,21 @@ WHERE j.workspace_id= @workspace_id AND j.task_id= @task_id AND j.state='running
  AND e.source_kind=m.source_kind AND e.source_id=m.source_id AND e.event_id::text= @message_id::text
  AND e.occurred_at<=j.source_end_at AND (@source_task_id::text='' OR e.task_id::text= @source_task_id::text));
 
+-- name: GetRetainedMemoryEvidence :one
+SELECT e.body FROM memory_source_evidence e
+WHERE e.workspace_id = @workspace_id AND e.event_id = @message_id
+AND EXISTS (SELECT 1 FROM project_memory m, jsonb_array_elements(m.sources) s
+ WHERE m.workspace_id = @workspace_id AND m.project_id IS NOT DISTINCT FROM sqlc.narg(project_id)
+ AND m.state <> 'deleted' AND s->>'message_id' = e.event_id::text)
+LIMIT 1;
+
+-- name: GetRetainedMemoryTask :one
+SELECT t.* FROM agent_task_queue t
+WHERE t.id = @task_id AND EXISTS (
+ SELECT 1 FROM project_memory m, jsonb_array_elements(m.sources) s
+ WHERE m.workspace_id = @workspace_id AND m.project_id IS NOT DISTINCT FROM sqlc.narg(project_id)
+ AND m.state <> 'deleted' AND s->>'task_id' = t.id::text);
+
 -- name: CancelOrphanedMemoryTasks :many
 UPDATE agent_task_queue SET status='cancelled',completed_at=now(),prepare_lease_expires_at=NULL,
  cancelled_by_type='system',cancelled_by_id=NULL,cancelled_by_name=NULL

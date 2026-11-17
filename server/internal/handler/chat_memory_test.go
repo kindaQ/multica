@@ -175,11 +175,62 @@ func TestUnassignedChatMemoryLifecycle(t *testing.T) {
 	foreignChat := fx.ChatSession(t, brain)
 	foreignMessage := fx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": foreignChat, "role": "user", "content": "Private other conversation"})
 	testutil.Call(t, testHandler.SharedMemory(testHandler.ProjectMemorySources), request("GET", "/jobs/"+uuidToString(job.ID)+"/sources?message_id="+foreignMessage, nil)).Want(404)
-	body := projectmemory.Write{Key: "browser", Title: "Browser testing", Content: "Use the signed-in browser through MCP for testing.", State: "active", Sources: []projectmemory.Source{{MessageID: message}}}
+	body := projectmemory.Write{Key: "browser", Title: "Browser testing", Content: "Use the signed-in browser through MCP for testing.", State: "active"}
 	var entry projectmemory.Entry
 	testutil.Call(t, testHandler.SharedMemory(testHandler.SaveProjectMemory), request("POST", "", body)).Want(200).JSON(&entry)
-	if entry.Scope != "workspace" || entry.Curated || len(entry.Sources) != 1 || entry.Sources[0].ChatSessionID != chat {
+	if entry.Scope != "workspace" || entry.Curated || len(entry.Sources) < 2 {
 		t.Fatalf("shared chat memory: %+v", entry)
+	}
+	foundMessage, foundTask := false, false
+	for _, ref := range entry.Sources {
+		if ref.ChatSessionID != chat || ref.Note != "" {
+			t.Fatalf("invalid automatic source: %+v", ref)
+		}
+		foundMessage = foundMessage || ref.MessageID == message
+		foundTask = foundTask || ref.TaskID == source
+	}
+	if !foundMessage || !foundTask {
+		t.Fatalf("original references missing: %+v", entry.Sources)
+	}
+	originalSources := fmt.Sprint(entry.Sources)
+	// A separate refinement job can read saved evidence and preserve it on edit.
+	refineTask := fx.Task(t, uuidToString(review.AgentID), testutil.Cols{"runtime_id": runtime, "status": "running"})
+	refineJob := fx.Insert(t, "project_memory_job", testutil.Cols{"workspace_id": ws, "task_id": refineTask, "request": "Refine the existing memory", "requested_by": testUserID, "state": "running"})
+	refineContext, _ := json.Marshal(projectmemory.RunContext{Type: projectmemory.Purpose, WorkspaceID: ws, JobID: refineJob})
+	fx.Exec(t, "UPDATE agent_task_queue SET context=$2 WHERE id=$1", refineTask, string(refineContext))
+	refineRequest := func(method, suffix string, value any) *http.Request {
+		r := request(method, suffix, value)
+		r.Header.Set("X-Task-ID", refineTask)
+		return withURLParams(r, "id", ws, "jobId", refineJob, "memoryId", entry.ID)
+	}
+	testutil.Call(t, testHandler.SharedMemory(testHandler.ProjectMemorySources), refineRequest("GET", "/sources?message_id="+message, nil)).Want(200).JSON(&detail)
+	if !strings.Contains(fmt.Sprint(detail), "signed-in browser") {
+		t.Fatal("retained source message missing during refinement")
+	}
+	testutil.Call(t, testHandler.SharedMemory(testHandler.ProjectMemorySources), refineRequest("GET", "/sources?message_id="+foreignMessage, nil)).Want(404)
+	testutil.Call(t, testHandler.SharedMemory(testHandler.ProjectMemorySources), refineRequest("GET", "/sources?task_id="+source, nil)).Want(200)
+	body.Content = "Verify through the existing signed-in browser."
+	body.ExpectedRevision = entry.Revision
+	body.Sources = []projectmemory.Source{{MessageID: foreignMessage, Note: "invented explanation"}}
+	testutil.Call(t, testHandler.SharedMemory(testHandler.SaveProjectMemory), refineRequest("PUT", "/"+entry.ID, body)).Want(200).JSON(&entry)
+	if fmt.Sprint(entry.Sources) != originalSources {
+		t.Fatalf("refinement changed evidence references: %+v", entry.Sources)
+	}
+	// Ordinary agent reads return knowledge without historical references.
+	ordinary := withURLParams(request("GET", "/"+entry.ID, nil), "id", ws, "memoryId", entry.ID)
+	ordinary.Header.Set("X-Agent-ID", brain)
+	ordinary.Header.Set("X-Task-ID", source)
+	var recalled projectmemory.Entry
+	testutil.Call(t, testHandler.SharedMemory(testHandler.GetProjectMemory), ordinary).Want(200).JSON(&recalled)
+	if len(recalled.Sources) != 0 || recalled.Content != body.Content {
+		t.Fatalf("ordinary memory read: %+v", recalled)
+	}
+	var listed struct {
+		Entries []projectmemory.Entry `json:"entries"`
+	}
+	testutil.Call(t, testHandler.SharedMemory(testHandler.ListProjectMemories), ordinary).Want(200).JSON(&listed)
+	if len(listed.Entries) != 1 || len(listed.Entries[0].Sources) != 0 {
+		t.Fatalf("ordinary memory list: %+v", listed)
 	}
 	testutil.Call(t, testHandler.SharedMemory(testHandler.FinishProjectMemory), request("POST", "/jobs/"+uuidToString(job.ID)+"/finish", nil)).Want(200)
 	for _, pid := range []pgtype.UUID{{}, parseUUID(fx.Project(t, "Future project"))} {

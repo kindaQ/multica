@@ -16,7 +16,7 @@ export const ProjectMemorySchema = z.object({
   updated_at: z.string().default(""),
 });
 export type ProjectMemory = z.infer<typeof ProjectMemorySchema>;
-export type ProjectMemoryWrite = Omit<ProjectMemory, "id" | "revision" | "curated" | "updated_at" | "scope"> & { expected_revision: number };
+export type ProjectMemoryWrite = Omit<ProjectMemory, "id" | "revision" | "curated" | "updated_at" | "scope" | "sources"> & { expected_revision: number };
 export const MemoryJobSchema = z.object({
   id: z.string(), state: z.enum(["waiting_idle", "pending", "running", "submitted", "completed", "failed", "cancelled"]).catch("pending"),
   available_at: z.string().catch(""), source_title: z.string().catch(""),

@@ -127,8 +127,8 @@ func TestProjectMemoryLifecycle(t *testing.T) {
 	entryBody := projectmemory.Write{Key: "browser-testing", Title: "Browser testing", Summary: "Use authenticated MCP browser", Content: "Use MCP to operate the user's signed-in browser during testing.", Keywords: "browser testing", State: "active", Sources: []projectmemory.Source{{TaskID: source, MessageID: messageID, Note: "Validated browser workflow"}}}
 	var entry projectmemory.Entry
 	testutil.Call(t, testHandler.SaveProjectMemory, request("POST", base, entryBody)).Want(200).JSON(&entry)
-	if len(entry.Sources) != 1 || entry.Sources[0].IssueID != issueID {
-		t.Fatalf("source link missing: %+v", entry.Sources)
+	if len(entry.Sources) != 0 {
+		t.Fatalf("client-supplied provenance was accepted: %+v", entry.Sources)
 	}
 	if !entry.Curated || entry.Revision != 1 {
 		t.Fatal("human write lost provenance")
@@ -258,9 +258,14 @@ func TestProjectMemoryLifecycle(t *testing.T) {
 		t.Fatalf("manual retry: %+v", retried)
 	}
 	foreignProject := fx.Project(t, "Other project")
+	entryBody.ExpectedRevision = 0
 	foreignRequest := newRequest("POST", "/api/projects/"+foreignProject+"/memories", entryBody)
 	foreignRequest.Header.Set("X-Workspace-ID", ws)
-	testutil.Call(t, testHandler.SaveProjectMemory, withURLParam(foreignRequest, "id", foreignProject)).Want(403)
+	var foreignEntry projectmemory.Entry
+	testutil.Call(t, testHandler.SaveProjectMemory, withURLParam(foreignRequest, "id", foreignProject)).Want(200).JSON(&foreignEntry)
+	if len(foreignEntry.Sources) != 0 {
+		t.Fatalf("client attached sources from another project: %+v", foreignEntry.Sources)
+	}
 
 }
 
@@ -335,6 +340,7 @@ func TestProjectMemoryPreviewAndEditingDeletedIssueSource(t *testing.T) {
 	write := projectmemory.Write{Key: "report", Title: "Updated", Content: "Updated report", Summary: "Updated report", State: "active", ExpectedRevision: 1, Sources: sources}
 	var updated projectmemory.Entry
 	testutil.Call(t, testHandler.SaveProjectMemory, withURLParams(request("PUT", "/api/projects/"+pid+"/memories/"+memoryID, write), "id", pid, "memoryId", memoryID)).Want(200).JSON(&updated)
+	sources[0].Note = ""
 	if updated.Revision != 2 || len(updated.Sources) != 1 || updated.Sources[0] != sources[0] {
 		t.Fatalf("preserved provenance: %+v", updated)
 	}

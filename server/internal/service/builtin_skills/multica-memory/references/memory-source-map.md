@@ -22,27 +22,36 @@ keywords. Identifiers essential to a verified business procedure remain part of
 that procedure.
 
 `service.MemoryInstructions` embeds the memory skill and is supplied through
-the daemon assignment handler for memory manager runs. Its automatic selection
-rules require evidence, durability, added knowledge, and concrete future benefit.
-Concise and clear writing is its first principle. Each entry keeps one reusable
-topic: title up to 30 characters, summary up to 80, content up to 300,
-applicability up to 80, and up to five keywords. Essential verified commands or
-parameterized SQL may extend content to 800 characters. Summaries serve as
-search cues without repeating content; sources hold the investigation history.
-Compare proposed knowledge with supplied instructions, skills, workflows, and
-project documentation as well as the current entry returned by
-`multica memory get`. General advice, routine execution bookkeeping, and existing
-procedure restatements fail selection. Unsupported material is omitted; candidate
-entries still require durable value and a concrete unresolved question. Explicit
-requests to remember specific content establish intended value and scope.
-Reusing an existing memory without a semantic change
-requires only the completion receipt. Keep historical task and issue references
-in structured sources; the recalled content contains the reusable rule or method.
-For new knowledge about a covered topic, update the existing entry by ID and
-revision. Only an independent new topic gets a new entry.
-Refine memory on an existing card queues a manual request with the entry ID.
-The manager reads that entry and its sources, then updates the same ID, deletes
-it if it has no durable value, or finishes without changes. Review history
+the daemon assignment handler for memory manager runs. Extraction and refinement
+share evidence, durability, distinct-value, and practical-benefit requirements.
+The decision sequence is lasting value, semantic deduplication, then minimum
+sufficient expression. Existing storage and brevity do not establish value.
+Explicit requests to remember content establish intended value and scope;
+general review requests authorize evaluation.
+
+The writing rules assign retrieval cues to title/summary/keywords, knowledge to
+content, additional business conditions to applicability, and necessary evidence
+references to server-managed sources. `automaticMemorySources` derives references
+from the authenticated review material; clients omit sources on writes. Edits
+preserve prior references, and model-authored notes are discarded. Refine jobs
+retrieve retained evidence through `sources --message` or `--task`, scoped to
+existing memories. Normal task list/get responses and recall omit sources. Recalled text states knowledge directly. Remove text that contributes
+nothing to meaning, applicability, or reproducibility. Limits are ceilings:
+title 30 characters, summary 80, content 300, applicability 80, five keywords;
+essential verified procedures may use 800 content characters.
+
+Extraction adds independent knowledge or updates a covered topic by ID and key.
+Reusing knowledge alone requires only the completion receipt. Refinement reads
+the requested entry, its sources, and related entries; it can delete or update
+without new conversation evidence. Delete when no unique useful knowledge
+remains, update retained knowledge that needs correction or compression, and
+keep unchanged only when it meets all quality requirements. Preserve useful
+unique content under partial overlap. Changes stay within the request's scope.
+Automatic reviews preserve human-curated entries and deleted topics.
+
+Refine memory on a card queues a manual request with the entry ID. The manager
+verifies mutations before finishing and reports the outcome with a concise
+reason. Unchanged retention identifies a specific future use. Review history
 shows before and after content for updated entries.
 
 Workspace memory settings and clearing: Work → Memories. Automatic extraction defaults to enabled; disabling it preserves recall and manual updates. Clearing shared memories and all project memories requires two UI confirmations and removes entries and revision history.
@@ -57,4 +66,4 @@ Direct additions: `MemoryRequestForm` uses `newMemoryWrite` to derive a title an
 
 Automatic extraction starts with activity after activation. New workspaces use their creation time; existing workspaces use the time idle extraction is installed. Re-enabling extraction and clearing memories establish a new starting point.
 
-Review display: `project_memory.sql` lists source titles (including source-task-backed historical jobs), run timestamps, final responses, and memory changes derived from task-attributed revisions. `project_memory.go` attributes successful mutations to the authenticated task; dispatch marks new runs as supporting structured results. `project-memory-page.tsx` combines scope reviews by execution time in one initially collapsed history panel, displays ten at a time with Show more, and keeps retry actions scoped to the original project. Review details open the transcript. `memory-queries.ts` refreshes on mount/focus, and `use-realtime-sync.ts` invalidates project/memory queries on task lifecycle events.
+Review display: `project_memory.sql` lists source titles (including source-task-backed historical jobs), run timestamps, final responses, and memory changes derived from task-attributed revisions. `project_memory.go` attributes successful mutations to the authenticated task; dispatch marks new runs as supporting structured results. `project-memory-page.tsx` combines scope reviews by execution time in one initially collapsed history panel, displays ten at a time with Show more, and keeps retry actions scoped to the original project. Reviews with zero mutations display a neutral no-change result. Review details open the transcript. `memory-queries.ts` refreshes on mount/focus, and `use-realtime-sync.ts` invalidates project/memory queries on task lifecycle events.
