@@ -84,6 +84,32 @@ func callCommentNotification(t *testing.T, h *Handler, f silentExitFixture, body
 	return result
 }
 
+func TestCommentNotificationRejectsInternalComments(t *testing.T) {
+	for _, content := range []string{
+		" \t/NOTE internal progress",
+		"[@developer](mention://agent/11111111-1111-4111-8111-111111111111) Please implement",
+		"[@team](mention://squad/22222222-2222-4222-8222-222222222222) Please review",
+	} {
+		t.Run(content, func(t *testing.T) {
+			f, h, client := commentNotificationFixture(t)
+			comment := f.comment(t, content)
+			result := callCommentNotification(t, h, f, map[string]any{
+				"issue_id": f.issue, "comment_id": comment, "idempotency_key": "internal-comment",
+			}, 400)
+			if result["error"] != lark.ErrInternalIssueComment.Error() {
+				t.Fatalf("response = %v, want explicit internal-comment rejection", result)
+			}
+			if client.sends != 0 || client.files != 0 || client.downloads != 0 {
+				t.Fatal("internal comment or its attachments were sent")
+			}
+			var body string
+			if err := testPool.QueryRow(context.Background(), "SELECT content FROM comment WHERE id=$1", comment).Scan(&body); err != nil || body != content {
+				t.Fatalf("original comment changed: content=%q error=%v", body, err)
+			}
+		})
+	}
+}
+
 func TestCommentNotificationSupplementAndConcurrentDedup(t *testing.T) {
 	f, h, client := commentNotificationFixture(t)
 	comment := f.comment(t, "验收通过，交付版本 abc123")

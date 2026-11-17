@@ -182,7 +182,7 @@ func TestCommentAttachmentsPartialRetryAndQuotedFile(t *testing.T) {
 }
 
 func TestCommentAttachmentGuards(t *testing.T) {
-	for _, mode := range []string{"storage failure", "wrong owner", "internal note", "proactive"} {
+	for _, mode := range []string{"storage failure", "wrong owner", "internal note", "agent handoff", "squad handoff", "proactive"} {
 		t.Run(mode, func(t *testing.T) {
 			p, q, api, store, event := attachmentFixture(t)
 			switch mode {
@@ -192,6 +192,10 @@ func TestCommentAttachmentGuards(t *testing.T) {
 				q.attachments[0].WorkspaceID = pgtype.UUID{}
 			case "internal note":
 				event.Payload.(map[string]any)["comment"].(map[string]any)["content"] = "/note internal"
+			case "agent handoff":
+				event.Payload.(map[string]any)["comment"].(map[string]any)["content"] = "[@developer](mention://agent/11111111-1111-4111-8111-111111111111) Review these files"
+			case "squad handoff":
+				event.Payload.(map[string]any)["comment"].(map[string]any)["content"] = "[@team](mention://squad/22222222-2222-4222-8222-222222222222) Review these files"
 			case "proactive":
 				q.commentDelivered = true
 			}

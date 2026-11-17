@@ -11,12 +11,14 @@
 
 ## Issue replies
 
-- `server/internal/integrations/lark/outbound.go`: forwards task comments to Feishu and excludes comments whose first token is `/note`, case-insensitively.
-- `server/internal/integrations/lark/outbound_test.go`: verifies internal notes remain local while ordinary replies are delivered.
+- `server/internal/integrations/lark/internal_comment.go`: identifies internal `/note` comments and agent/squad handoffs using the same command and mention boundaries as Issue routing.
+- `server/internal/integrations/lark/outbound.go` and `delivery_service.go`: exclude internal comments and their attachments from automatic forwarding and explicit comment supplements.
+- `server/internal/handler/lark.go`: returns a specific error for internal-comment supplements, directing the caller to send a separate user-facing notification.
+- `server/internal/integrations/lark/outbound_test.go`: verifies notes and handoffs remain local while ordinary replies, member mentions and Issue references are delivered.
 - `server/internal/integrations/lark/outbound_attachments.go`: combines supported images with the comment in a rich-text post, sends files into its topic, and associates every message with the original comment.
 - `server/internal/integrations/lark/http_media.go`: uploads image/file resources using the destination Bot and sends file messages.
 - `server/internal/integrations/lark/outbound_attachments_test.go` and `http_media_test.go`: verify mixed attachments, partial retries, quoted-file routing, multipart uploads and authentication refresh.
 - `server/pkg/db/queries/channel.sql`: distinguishes proactive notifications from automatic comment parts so partial retries skip only successful parts.
 
 - `server/internal/integrations/lark/proactive_attachments.go`: saves proactive post images from the sent message on their Issue comment and checks all message parts before treating retries as complete.
-- `server/internal/handler/lark_comment_notification_test.go`: verifies proactive image persistence, supplements with images/files, concurrent deduplication, and partial-send recovery.
+- `server/internal/handler/lark_comment_notification_test.go`: verifies internal-comment rejection, proactive image persistence, supplements with images/files, concurrent deduplication, and partial-send recovery.

@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -524,12 +523,7 @@ func (p *Patcher) processIssueComment(ctx context.Context, e events.Event) error
 	if comment.authorType != "agent" || comment.commentType != "comment" || !comment.taskID.Valid {
 		return nil
 	}
-	// Match the /note command boundary used by issue comment routing.
-	firstToken := strings.TrimLeft(comment.content, " \t\r\n")
-	if i := strings.IndexFunc(firstToken, unicode.IsSpace); i >= 0 {
-		firstToken = firstToken[:i]
-	}
-	if strings.EqualFold(firstToken, "/note") {
+	if isInternalIssueComment(comment.content) {
 		return nil
 	}
 	// A proactive push persists the pushed content as the task's issue comment

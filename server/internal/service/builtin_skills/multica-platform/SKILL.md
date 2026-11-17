@@ -43,8 +43,11 @@ pick by domain and skip the rest.
 These hold across every reference and are not repeated there.
 
 **Internal notes stay in the Issue.** A comment beginning with the `/note` command
-does not trigger agents or automatically return to Feishu. Use an ordinary reply
-or the notification tool for content intended for the user.
+does not trigger agents. Agent comments containing `mention://agent/` or
+`mention://squad/` mention links remain available for internal handoffs.
+Both kinds of comments, including their attachments, are excluded from automatic
+Feishu forwarding and rejected by `--comment-id` notifications. Send user-facing
+content as a separate ordinary reply or notification.
 
 Automatic Issue replies and notifications sent with `--comment-id` include
 the original comment’s linked attachments: supported images appear with the text, and files follow in the

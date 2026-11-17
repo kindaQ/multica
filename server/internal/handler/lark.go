@@ -712,6 +712,10 @@ func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
+		if errors.Is(err, lark.ErrInternalIssueComment) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		writeError(w, http.StatusBadRequest, "Feishu delivery was rejected by workspace or squad policy")
 		return
 	}

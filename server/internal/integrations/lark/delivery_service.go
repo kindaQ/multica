@@ -44,6 +44,7 @@ var (
 	ErrNoAccessibleInstallation   = errors.New("no active Feishu Bot is available to this agent")
 	ErrAmbiguousInstallations     = errors.New("multiple active Feishu Bots are available")
 	ErrNotificationDeliveryFailed = errors.New("Feishu notification delivery failed")
+	ErrInternalIssueComment       = errors.New("internal notes and agent/squad handoff comments stay in the Issue and cannot be sent to Feishu; send user-facing content as a separate notification")
 )
 
 type deliveryTxStarter interface {
@@ -108,6 +109,9 @@ func (s *DeliveryService) Push(ctx context.Context, p ProactivePushParams) (Proa
 	}
 	if err != nil || comment.IssueID != p.IssueID || comment.AuthorType != "agent" || comment.Type != "comment" {
 		return ProactivePushResult{}, errors.New("comment_id must reference an agent comment in this issue")
+	}
+	if isInternalIssueComment(comment.Content) {
+		return ProactivePushResult{}, ErrInternalIssueComment
 	}
 	p.Content = comment.Content
 	p.IdempotencyKey = "workflow:comment:" + uuidString(p.CommentID)
