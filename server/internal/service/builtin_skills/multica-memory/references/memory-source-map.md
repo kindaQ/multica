@@ -22,12 +22,25 @@ keywords. Identifiers essential to a verified business procedure remain part of
 that procedure.
 
 `service.MemoryInstructions` embeds the memory skill and is supplied through
-the daemon assignment handler for memory manager runs. Extraction and refinement
+the daemon assignment handler for memory manager runs. The prompt is written in
+Chinese; CLI commands, JSON field names, and enum values retain their original
+identifiers. The injected prompt covers knowledge selection, scope, evidence
+reading, memory mutations, and completion. Scheduling, workspace settings, and
+page behavior are maintained by the service and UI described below.
+The prompt states each selection and mutation rule once and groups CLI syntax
+under a shared scope convention in the execution flow.
+Extraction and refinement
 share evidence, durability, distinct-value, and practical-benefit requirements.
 The decision sequence is lasting value, semantic deduplication, then minimum
 sufficient expression. Existing storage and brevity do not establish value.
 Explicit requests to remember content establish intended value and scope;
 general review requests authorize evaluation.
+Retention requires positive evidence of a continuing preference, stable domain
+fact, or verified method that avoids substantial rediscovery in independent
+tasks. A source requirement's deliverable, implementation choices, and acceptance
+criteria remain task-scoped. Imagining a similar task supplies no retention
+evidence. Refinement decides eligibility before rewriting and deletes its target
+when lasting value remains unsupported after available evidence is reviewed.
 
 The writing rules assign retrieval cues to title/summary/keywords, knowledge to
 content, additional business conditions to applicability, and necessary evidence
@@ -51,7 +64,8 @@ Automatic reviews preserve human-curated entries and deleted topics.
 
 Refine memory on a card queues a manual request with the entry ID. The manager
 verifies mutations before finishing and reports the outcome with a concise
-reason. Unchanged retention identifies a specific future use. Review history
+reason. Updated and unchanged retention identify supporting evidence of lasting
+value and an independent future use. Review history
 shows before and after content for updated entries.
 
 Workspace memory settings and clearing: Work → Memories. Automatic extraction defaults to enabled; disabling it preserves recall and manual updates. Clearing shared memories and all project memories requires two UI confirmations and removes entries and revision history.
