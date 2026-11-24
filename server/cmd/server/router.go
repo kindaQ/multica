@@ -647,7 +647,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				// pre-outbound deployment pays no reply-goroutine cost.
 				replier := lark.NewLarkOutcomeReplier(lark.OutcomeReplierConfig{
 					APIClient:   larkClient,
-					BindingSvc:  h.LarkBindingTokens,
+					PairingSvc:  lark.NewPairingService(queries),
 					Credentials: installSvc,
 					Queries:     queries,
 					AppURL:      appURLFromEnv(),
@@ -1925,6 +1925,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// the token only proves "this open_id requested binding," and
 		// is combined with the logged-in user to create the mapping.
 		r.Post("/api/lark/binding/redeem", h.RedeemLarkBindingToken)
+		r.Get("/api/lark/pairings", h.ListFeishuPairings)
+		r.Post("/api/lark/pairings/approve", h.ApproveFeishuPairing)
+		r.Delete("/api/lark/pairings/{id}", h.RevokeFeishuPairing)
 		// Slack binding-token redemption. Same rationale as Lark: NOT
 		// workspace-scoped because the redeemer hits this before they have any
 		// workspace context — the redemption itself mints their binding row. The

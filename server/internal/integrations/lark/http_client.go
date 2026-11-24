@@ -548,18 +548,18 @@ func (c *httpAPIClient) PatchInteractiveCard(ctx context.Context, p PatchCardPar
 	return nil
 }
 
-// SendBindingPromptCard renders the member-binding card and posts it
-// directly to the unbound user's open_id (not the chat). Keeping the
+// SendPairingPromptCard renders a pairing or approval card and posts it
+// directly to the requesting user's open_id. Keeping the
 // card template inside this client — rather than the dispatcher —
 // means the dispatcher never has to know about Lark's card schema.
-func (c *httpAPIClient) SendBindingPromptCard(ctx context.Context, p BindingPromptParams) error {
+func (c *httpAPIClient) SendPairingPromptCard(ctx context.Context, p PairingPromptParams) error {
 	if p.OpenID == "" {
 		return errors.New("lark http client: missing open_id")
 	}
-	if p.BindURL == "" {
-		return errors.New("lark http client: missing bind url")
+	if p.Code == "" && !p.Approved {
+		return errors.New("lark http client: missing pairing code")
 	}
-	cardJSON, err := bindingPromptTemplate(p.BindURL)
+	cardJSON, err := pairingPromptTemplate(p)
 	if err != nil {
 		return fmt.Errorf("lark http client: render binding prompt: %w", err)
 	}
@@ -1447,45 +1447,13 @@ func truncate(s string, n int) string {
 	return s[:n] + "…"
 }
 
-// bindingPromptTemplate renders the "you need to bind" interactive
-// card. Single primary CTA pointing at the redemption URL; the rest
-// of the body is plain-text Chinese copy matching the in-app voice.
-//
-// Kept here (not in defaultRenderer) so the binding card template can
-// evolve independently of the streaming-status cards the Patcher
-// renders — they have different lifecycles (binding card is one-shot,
-// status cards are patched in place).
-func bindingPromptTemplate(bindURL string) (string, error) {
-	doc := map[string]any{
-		"config": map[string]any{"wide_screen_mode": true},
-		"header": map[string]any{
-			"template": "blue",
-			"title":    map[string]any{"tag": "plain_text", "content": "Multica"},
-		},
-		"elements": []any{
-			map[string]any{
-				"tag": "div",
-				"text": map[string]any{
-					"tag":     "lark_md",
-					"content": "你还没有绑定 Multica 账户。点击下方按钮完成绑定后即可使用此 Agent。",
-				},
-			},
-			map[string]any{
-				"tag": "action",
-				"actions": []any{
-					map[string]any{
-						"tag":  "button",
-						"text": map[string]any{"tag": "plain_text", "content": "去绑定"},
-						"type": "primary",
-						"url":  bindURL,
-					},
-				},
-			},
-		},
+// pairingPromptTemplate keeps owner approval independent of Multica account binding.
+func pairingPromptTemplate(p PairingPromptParams) (string, error) {
+	body := "使用此机器人需要主人批准。配对码：" + p.Code +
+		"\n请把配对码交给主人，由主人在已登录 Multica 的客户端执行：\nmultica feishu pairing approve " + p.Code +
+		"\n配对码有效期为 1 小时。"
+	if p.Approved {
+		body = "机器人主人已批准你的使用申请。请重新发送需要处理的消息。"
 	}
-	raw, err := json.Marshal(doc)
-	if err != nil {
-		return "", err
-	}
-	return string(raw), nil
+	return renderNoticeCard("Multica", body)
 }

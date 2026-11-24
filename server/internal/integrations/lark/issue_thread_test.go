@@ -724,6 +724,7 @@ func TestIssueTopicEntryText(t *testing.T) {
 
 // stubTopicLookup answers the one query the inbound topic lookup needs.
 type stubTopicLookup struct {
+	chatID   string
 	issueID  pgtype.UUID
 	askedFor []string
 }
@@ -733,7 +734,11 @@ func (s *stubTopicLookup) GetIssueChatThreadByRootMessage(_ context.Context, arg
 	if arg.RootMessageID != "om_entry" {
 		return db.IssueChatThread{}, pgx.ErrNoRows
 	}
-	return db.IssueChatThread{IssueID: s.issueID}, nil
+	chatID := s.chatID
+	if chatID == "" {
+		chatID = "oc_chat"
+	}
+	return db.IssueChatThread{IssueID: s.issueID, ChatID: chatID}, nil
 }
 
 // TestIssueForTopic covers the inbound side: a follow-up written inside an
@@ -751,7 +756,10 @@ func TestIssueForTopic(t *testing.T) {
 			ReplyTo: &channel.ReplyCtx{MessageID: "om_entry", RootID: "om_entry"},
 		}
 
-		got, ok := issueForTopic(ctx, q, ws, inst, msg)
+		got, ok, err := issueForTopic(ctx, q, ws, inst, msg)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !ok {
 			t.Fatal("the follow-up must resolve to its issue")
 		}
@@ -767,7 +775,10 @@ func TestIssueForTopic(t *testing.T) {
 			ReplyTo: &channel.ReplyCtx{MessageID: "om_entry"},
 		}
 
-		got, ok := issueForTopic(ctx, q, ws, inst, msg)
+		got, ok, err := issueForTopic(ctx, q, ws, inst, msg)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !ok {
 			t.Fatal("the reply form must resolve to its issue")
 		}
@@ -783,7 +794,7 @@ func TestIssueForTopic(t *testing.T) {
 			ReplyTo: &channel.ReplyCtx{MessageID: "om_entry", RootID: "om_entry"},
 		}
 
-		if _, ok := issueForTopic(ctx, q, ws, inst, msg); ok {
+		if _, ok, _ := issueForTopic(ctx, q, ws, inst, msg); ok {
 			t.Fatal("a group topic must never be attributed to an issue topic")
 		}
 		if len(q.askedFor) != 0 {
@@ -792,7 +803,7 @@ func TestIssueForTopic(t *testing.T) {
 	})
 
 	t.Run("a follow-up in a group topic resolves to its issue", func(t *testing.T) {
-		q := &stubTopicLookup{issueID: issueID}
+		q := &stubTopicLookup{issueID: issueID, chatID: "oc_group"}
 		msg := channel.InboundMessage{
 			Source: channel.Source{
 				ChatID: "oc_group", ChatType: channel.ChatTypeGroup,
@@ -801,7 +812,10 @@ func TestIssueForTopic(t *testing.T) {
 			ReplyTo: &channel.ReplyCtx{MessageID: "om_entry"},
 		}
 
-		got, ok := issueForTopic(ctx, q, ws, inst, msg)
+		got, ok, err := issueForTopic(ctx, q, ws, inst, msg)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !ok {
 			t.Fatal("the follow-up must resolve to its issue")
 		}
@@ -817,7 +831,7 @@ func TestIssueForTopic(t *testing.T) {
 			ReplyTo: &channel.ReplyCtx{MessageID: "om_entry"},
 		}
 
-		if _, ok := issueForTopic(ctx, q, ws, inst, msg); ok {
+		if _, ok, _ := issueForTopic(ctx, q, ws, inst, msg); ok {
 			t.Fatal("a plain group message must not be attributed to an issue topic")
 		}
 		if len(q.askedFor) != 0 {
@@ -831,7 +845,7 @@ func TestIssueForTopic(t *testing.T) {
 			Source: channel.Source{ChatID: "oc_chat", ChatType: channel.ChatTypeP2P},
 		}
 
-		if _, ok := issueForTopic(ctx, q, ws, inst, msg); ok {
+		if _, ok, _ := issueForTopic(ctx, q, ws, inst, msg); ok {
 			t.Fatal("a plain message must not resolve to an issue")
 		}
 	})

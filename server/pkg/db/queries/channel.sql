@@ -207,6 +207,9 @@ WITH dead AS (
       )
     RETURNING ci.id
 ),
+cleared_feishu_pairings AS (
+ DELETE FROM feishu_pairing WHERE installation_id IN (SELECT id FROM dead)
+),
 cleared_dingtalk_group_presence AS (
     DELETE FROM dingtalk_group_presence WHERE installation_id IN (SELECT id FROM dead)
 ),
@@ -381,6 +384,9 @@ doomed_sessions AS (
 doomed AS (
     SELECT id FROM channel_installation
     WHERE agent_id IN (SELECT id FROM system_agents)
+),
+cleared_feishu_pairings AS (
+ DELETE FROM feishu_pairing WHERE installation_id IN (SELECT id FROM doomed)
 ),
 cleared_dingtalk_group_presence AS (
     DELETE FROM dingtalk_group_presence WHERE installation_id IN (SELECT id FROM doomed)
@@ -2083,3 +2089,13 @@ SET root_message_id = @root_message_id, updated_at = now()
 WHERE workspace_id = @workspace_id AND installation_id = @installation_id
   AND issue_id = @issue_id AND chat_id = @chat_id
   AND root_message_id = '';
+
+-- name: IsChannelChatReply :one
+SELECT EXISTS (
+ SELECT 1 FROM channel_outbound_message outbound
+ JOIN channel_chat_session_binding binding ON binding.id=outbound.binding_id
+ WHERE outbound.installation_id = sqlc.arg(installation_id)
+  AND outbound.channel_message_id = sqlc.arg(message_id)
+  AND binding.installation_id = sqlc.arg(installation_id)
+  AND binding.config->>'chat_id' = sqlc.arg(chat_id)::text
+) AS matches;

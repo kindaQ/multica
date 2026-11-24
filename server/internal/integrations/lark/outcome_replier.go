@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
@@ -36,15 +36,14 @@ type OutcomeReplierQueries interface {
 	GetAgent(ctx context.Context, id pgtype.UUID) (db.Agent, error)
 }
 
-// BindingTokenMinter is the narrow dependency the outcome replier needs from
-// BindingTokenService. Keeping this as an interface lets tests pin the Lark
-// binding URL without constructing a database-backed token service.
-type BindingTokenMinter interface {
-	Mint(ctx context.Context, workspaceID, installationID pgtype.UUID, openID OpenID) (BindingToken, error)
+// PairingRequester throttles pairing prompts per installation and Feishu sender.
+type PairingRequester interface {
+	Request(context.Context, Installation, OpenID, ChatType) (PairingRequest, error)
+	ReleasePrompt(context.Context, PairingRequest) error
 }
 
 // noopReplier is the safe default when Lark is wired without an
-// outbound APIClient (stub) or without a BindingTokenService. It
+// outbound APIClient (stub) or without a PairingService. It
 // logs each outcome that would have produced a reply so an operator
 // can see the gap in production logs.
 type noopReplier struct {
@@ -65,7 +64,7 @@ func (n *noopReplier) Reply(ctx context.Context, inst Installation, msg InboundM
 
 // NewNoopOutcomeReplier returns the no-op replier. Used as the
 // fallback when the production wiring is incomplete (e.g. stub
-// APIClient, no binding token service).
+// APIClient, no pairing service).
 func NewNoopOutcomeReplier(log *slog.Logger) OutcomeReplier {
 	if log == nil {
 		log = slog.Default()
@@ -73,44 +72,24 @@ func NewNoopOutcomeReplier(log *slog.Logger) OutcomeReplier {
 	return &noopReplier{log: log}
 }
 
-// LarkOutcomeReplier is the production OutcomeReplier. It composes:
-//
-//   - APIClient — to send the binding prompt card (open_id-targeted)
-//     and the offline/archived notice cards (chat_id-targeted).
-//   - BindingTokenService — to mint a one-shot binding token for the
-//     NeedsBinding flow.
-//   - CredentialsResolver — to decrypt app_secret per call (the
-//     plaintext secret never lives on the in-memory installation row).
-//   - OutcomeReplierQueries — for the agent name shown on cards.
-//
-// The replier is constructed once at boot and shared across the Hub's
-// supervisor goroutines; all dependencies must be goroutine-safe
-// (the standard implementations are).
+// LarkOutcomeReplier sends pairing and task status notices.
 type LarkOutcomeReplier struct {
 	client       APIClient
-	bindingSvc   BindingTokenMinter
+	pairingSvc   PairingRequester
 	credentials  CredentialsResolver
 	queries      OutcomeReplierQueries
 	appURL       string // e.g. https://multica.example, trailing slash trimmed
-	bindingPath  string // path component of the binding URL, default "/lark/bind"
 	noticeHeader string // header text used by the offline/archived cards
 	log          *slog.Logger
 }
 
-// OutcomeReplierConfig wires the production replier. AppURL is the Multica web
-// app host the user clicks into to redeem the binding token or open an issue
-// (e.g. https://multica.example). It comes from MULTICA_APP_URL and is
-// intentionally separate from MULTICA_PUBLIC_URL, which is the backend/API
-// public URL used for webhook and daemon-facing endpoints. Empty means the
-// binding flow can only log the open_id, not produce a clickable card. The
-// other fields default at construction.
+// OutcomeReplierConfig wires the transport, pairing store and optional web links.
 type OutcomeReplierConfig struct {
 	APIClient   APIClient
-	BindingSvc  BindingTokenMinter
+	PairingSvc  PairingRequester
 	Credentials CredentialsResolver
 	Queries     OutcomeReplierQueries
 	AppURL      string
-	BindingPath string
 	Logger      *slog.Logger
 }
 
@@ -122,30 +101,19 @@ func NewLarkOutcomeReplier(cfg OutcomeReplierConfig) OutcomeReplier {
 	if log == nil {
 		log = slog.Default()
 	}
-	if cfg.APIClient == nil || cfg.BindingSvc == nil || cfg.Credentials == nil || cfg.Queries == nil {
+	if cfg.APIClient == nil || cfg.PairingSvc == nil || cfg.Credentials == nil || cfg.Queries == nil {
 		return NewNoopOutcomeReplier(log)
 	}
 	if !cfg.APIClient.IsConfigured() {
 		log.Warn("lark outcome replier: APIClient.IsConfigured()=false; downgrading to noop replier")
 		return NewNoopOutcomeReplier(log)
 	}
-	if cfg.AppURL == "" {
-		log.Warn("lark outcome replier: MULTICA_APP_URL not set; binding prompt CTA will not work")
-	}
-	bindingPath := cfg.BindingPath
-	if bindingPath == "" {
-		bindingPath = "/lark/bind"
-	}
-	if !strings.HasPrefix(bindingPath, "/") {
-		bindingPath = "/" + bindingPath
-	}
 	return &LarkOutcomeReplier{
 		client:       cfg.APIClient,
-		bindingSvc:   cfg.BindingSvc,
+		pairingSvc:   cfg.PairingSvc,
 		credentials:  cfg.Credentials,
 		queries:      cfg.Queries,
 		appURL:       strings.TrimRight(cfg.AppURL, "/"),
-		bindingPath:  bindingPath,
 		noticeHeader: "Multica",
 		log:          log,
 	}
@@ -158,7 +126,7 @@ func (r *LarkOutcomeReplier) Reply(ctx context.Context, inst Installation, msg I
 	switch res.Outcome {
 	case OutcomeNeedsBinding:
 		if err := r.sendBindingPrompt(ctx, inst, msg, res); err != nil {
-			r.log.Warn("lark outcome replier: binding prompt failed",
+			r.log.Warn("lark outcome replier: pairing prompt failed",
 				"installation_id", uuidString(inst.ID),
 				"open_id", string(res.SenderOpenID),
 				"err", err.Error(),
@@ -256,36 +224,37 @@ func (r *LarkOutcomeReplier) sendControlText(ctx context.Context, inst Installat
 	})
 }
 
-func (r *LarkOutcomeReplier) sendBindingPrompt(ctx context.Context, inst Installation, msg InboundMessage, res DispatchResult) error {
+func (r *LarkOutcomeReplier) sendBindingPrompt(ctx context.Context, inst Installation, msg InboundMessage, res DispatchResult) (err error) {
 	if res.SenderOpenID == "" {
 		return errors.New("missing sender open_id")
 	}
-	if r.appURL == "" {
-		return errors.New("app_url not configured")
+	request, err := r.pairingSvc.Request(ctx, inst, res.SenderOpenID, msg.ChatType)
+	if err != nil || !request.Notify {
+		return err
 	}
-	token, err := r.bindingSvc.Mint(ctx, inst.WorkspaceID, inst.ID, res.SenderOpenID)
-	if err != nil {
-		return fmt.Errorf("mint binding token: %w", err)
-	}
-	bindURL := r.appURL + r.bindingPath + "?token=" + url.QueryEscape(token.Raw)
+	defer func() {
+		if err != nil {
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			defer cancel()
+			if releaseErr := r.pairingSvc.ReleasePrompt(releaseCtx, request); releaseErr != nil {
+				r.log.Warn("release pairing prompt", "err", releaseErr)
+			}
+		}
+	}()
 	creds, err := r.installationCredentials(inst)
 	if err != nil {
 		return err
 	}
-	if err := r.client.SendBindingPromptCard(ctx, BindingPromptParams{
-		InstallationID: creds,
-		OpenID:         res.SenderOpenID,
-		BindURL:        bindURL,
-	}); err != nil {
-		if msg.ChatType == ChatTypeGroup && isBindingPromptUnavailable(err) {
-			if fallbackErr := r.sendChatNotice(ctx, inst, msg, bindingPromptUnavailableCopy); fallbackErr != nil {
-				return fmt.Errorf("send binding prompt fallback failed after private prompt unavailable: %v: %w", err, fallbackErr)
-			}
-			return nil
+	err = r.client.SendPairingPromptCard(ctx, PairingPromptParams{
+		InstallationID: creds, OpenID: res.SenderOpenID, Code: request.Code,
+	})
+	if err != nil && msg.ChatType == ChatTypeGroup && isBindingPromptUnavailable(err) {
+		if fallbackErr := r.sendChatNotice(ctx, inst, msg, bindingPromptUnavailableCopy); fallbackErr != nil {
+			return fmt.Errorf("private pairing prompt failed: %v; fallback: %w", err, fallbackErr)
 		}
-		return err
+		return nil
 	}
-	return nil
+	return err
 }
 
 func isBindingPromptUnavailable(err error) bool {
@@ -493,5 +462,5 @@ const (
 	chatStartedCopy              = "✅ 已新建 Multica 对话。你的下一条消息会进入该对话。"
 	issueUsageCopy               = "请填写任务标题，格式如下：\n\n`/issue <标题>`\n`[描述]`（可选）"
 	issueUsageWithMediaCopy      = "请添加标题，并与图片或视频一起重新发送（*图片或视频可以位于命令之前或之后*）：\n\n`/issue <标题>`\n`[描述]`（可选）"
-	bindingPromptUnavailableCopy = "你还未绑定 Multica 账户，绑定卡片未能发送到你的私聊。\n请先打开机器人对话并发送一条消息，再回到群里重试；仍失败请联系管理员检查应用可用范围。"
+	bindingPromptUnavailableCopy = "配对卡片未能发送到你的私聊。请先打开机器人对话发送消息，获取配对码后交给主人批准；仍失败请联系管理员检查应用可用范围。"
 )

@@ -1114,7 +1114,7 @@ func TestHTTPClient_PatchInteractiveCard_LarkErrorCode(t *testing.T) {
 	}
 }
 
-func TestHTTPClient_SendBindingPromptCard_HappyPath(t *testing.T) {
+func TestHTTPClient_SendPairingPromptCard_HappyPath(t *testing.T) {
 	fake := newLarkFake(t)
 	fake.stubToken("tok_b", 7200)
 
@@ -1129,25 +1129,25 @@ func TestHTTPClient_SendBindingPromptCard_HappyPath(t *testing.T) {
 	})
 
 	c := newTestClient(fake, time.Now)
-	if err := c.SendBindingPromptCard(context.Background(), BindingPromptParams{
+	if err := c.SendPairingPromptCard(context.Background(), PairingPromptParams{
 		InstallationID: testCreds(),
 		OpenID:         OpenID("ou_user_1"),
-		BindURL:        "https://multica.test/lark/bind?token=abc",
+		Code:           "ABCD2345",
 	}); err != nil {
 		t.Fatalf("bind prompt: %v", err)
 	}
 	if capturedBody["receive_id"] != "ou_user_1" {
 		t.Errorf("receive_id: got %q", capturedBody["receive_id"])
 	}
-	if !strings.Contains(capturedBody["content"], "multica.test/lark/bind") {
-		t.Errorf("binding card should embed BindURL: %q", capturedBody["content"])
+	if !strings.Contains(capturedBody["content"], "ABCD2345") {
+		t.Errorf("binding card should embed Code: %q", capturedBody["content"])
 	}
-	if !strings.Contains(capturedBody["content"], "去绑定") {
+	if !strings.Contains(capturedBody["content"], "multica feishu pairing approve") {
 		t.Errorf("binding card should carry the localized CTA: %q", capturedBody["content"])
 	}
 }
 
-func TestHTTPClient_SendBindingPromptCard_NoAvailabilityReturnsAPIError(t *testing.T) {
+func TestHTTPClient_SendPairingPromptCard_NoAvailabilityReturnsAPIError(t *testing.T) {
 	fake := newLarkFake(t)
 	fake.stubToken("tok_bind_no_avail", 7200)
 
@@ -1157,13 +1157,13 @@ func TestHTTPClient_SendBindingPromptCard_NoAvailabilityReturnsAPIError(t *testi
 	})
 
 	c := newTestClient(fake, time.Now)
-	err := c.SendBindingPromptCard(context.Background(), BindingPromptParams{
+	err := c.SendPairingPromptCard(context.Background(), PairingPromptParams{
 		InstallationID: testCreds(),
 		OpenID:         OpenID("ou_user_1"),
-		BindURL:        "https://multica.test/lark/bind?token=abc",
+		Code:           "ABCD2345",
 	})
 	if err == nil {
-		t.Fatal("expected SendBindingPromptCard to fail")
+		t.Fatal("expected SendPairingPromptCard to fail")
 	}
 	apiErr, ok := err.(*APIError)
 	if !ok {
@@ -1337,17 +1337,17 @@ func TestHTTPClient_PatchMissingID(t *testing.T) {
 
 func TestHTTPClient_BindingPromptValidation(t *testing.T) {
 	c := NewHTTPAPIClient(HTTPClientConfig{}).(*httpAPIClient)
-	if err := c.SendBindingPromptCard(context.Background(), BindingPromptParams{
+	if err := c.SendPairingPromptCard(context.Background(), PairingPromptParams{
 		InstallationID: testCreds(),
-		BindURL:        "https://x",
+		Code:           "ABCD2345",
 	}); err == nil || !strings.Contains(err.Error(), "open_id") {
 		t.Errorf("want missing open_id, got %v", err)
 	}
-	if err := c.SendBindingPromptCard(context.Background(), BindingPromptParams{
+	if err := c.SendPairingPromptCard(context.Background(), PairingPromptParams{
 		InstallationID: testCreds(),
 		OpenID:         "ou",
-	}); err == nil || !strings.Contains(err.Error(), "bind url") {
-		t.Errorf("want missing bind url, got %v", err)
+	}); err == nil || !strings.Contains(err.Error(), "pairing code") {
+		t.Errorf("want missing pairing code, got %v", err)
 	}
 }
 
@@ -1533,38 +1533,25 @@ func TestHTTPClient_TokenExpire_ClampedToSafety(t *testing.T) {
 	}
 }
 
-func TestBindingPromptTemplate_Shape(t *testing.T) {
-	raw, err := bindingPromptTemplate("https://multica.test/bind?token=abc")
-	if err != nil {
-		t.Fatalf("template: %v", err)
-	}
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
-		t.Fatalf("template json: %v", err)
-	}
-	// Shape check — top-level keys exist and elements is non-empty.
-	if _, ok := doc["config"]; !ok {
-		t.Errorf("missing config")
-	}
-	if _, ok := doc["header"]; !ok {
-		t.Errorf("missing header")
-	}
-	elements, ok := doc["elements"].([]any)
-	if !ok || len(elements) < 2 {
-		t.Fatalf("elements: want >=2, got %v", doc["elements"])
-	}
-	// Last element should be the action button carrying the URL.
-	last, _ := elements[len(elements)-1].(map[string]any)
-	if last["tag"] != "action" {
-		t.Errorf("last element should be action: %v", last)
-	}
-	actions, _ := last["actions"].([]any)
-	if len(actions) == 0 {
-		t.Fatalf("no actions in card")
-	}
-	btn, _ := actions[0].(map[string]any)
-	if btn["url"] != "https://multica.test/bind?token=abc" {
-		t.Errorf("button url: got %v", btn["url"])
+func TestPairingPromptTemplate(t *testing.T) {
+	for _, p := range []PairingPromptParams{{Code: "ABCD2345"}, {Approved: true}} {
+		raw, err := pairingPromptTemplate(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if err = json.Unmarshal([]byte(raw), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(raw, "去绑定") || strings.Contains(raw, "token=") {
+			t.Fatalf("unexpected account binding: %s", raw)
+		}
+		if !p.Approved && (!strings.Contains(raw, "multica feishu pairing approve ABCD2345") || !strings.Contains(raw, "1 小时")) {
+			t.Fatalf("missing approval instructions: %s", raw)
+		}
+		if p.Approved && !strings.Contains(raw, "已批准") {
+			t.Fatal(raw)
+		}
 	}
 }
 

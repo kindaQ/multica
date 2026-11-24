@@ -9,6 +9,14 @@
 - `server/internal/handler/squad.go` and `squad_lark.go`: associate an existing personal Bot during squad creation or leader changes and publish the association after commit.
 - `server/internal/handler/squad_lark_test.go`: verifies both operation orders, immediate member access, ownership permissions and preserved bindings.
 
+## Guest pairing
+
+- `server/cmd/multica/cmd_feishu_pairing.go`: owner CLI commands for listing, approving and revoking access.
+- `server/internal/handler/lark_pairing.go`: authenticated owner checks, code approval, revocation and requester confirmation.
+- `server/internal/integrations/lark/pairing.go` and `server/pkg/db/queries/feishu_pairing.sql`: per-bot user grants, expiring codes and prompt throttling.
+- `server/internal/integrations/lark/admission.go`, `feishu_resolvers.go` and `route_resolver.go`: addressed-message filtering before authentication, owner-sponsored execution and conversation-scoped replies.
+- `server/internal/integrations/lark/pairing_test.go` and `server/internal/handler/lark_pairing_test.go`: guest access, owner-only approval, expiration, revocation, repeated requests and group-message filtering.
+
 ## Issue replies
 
 - `server/internal/integrations/lark/internal_comment.go`: identifies internal `/note` comments and agent/squad handoffs using the same command and mention boundaries as Issue routing.

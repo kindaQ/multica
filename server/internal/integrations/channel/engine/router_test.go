@@ -2373,3 +2373,28 @@ func TestRouter_MediaDeadlineStartsBeforeAppend(t *testing.T) {
 		t.Fatal("resolver did not run")
 	}
 }
+
+type rejectingAdmission struct{}
+
+func (rejectingAdmission) Accept(context.Context, ResolvedInstallation, channel.InboundMessage) (bool, error) {
+	return false, nil
+}
+
+func TestRouter_AdmissionBeforeUnboundSender(t *testing.T) {
+	h := newHarness(t)
+	h.ident.err = ErrSenderUnbound
+	set := h.router.sets[channel.TypeFeishu]
+	set.Admission = rejectingAdmission{}
+	h.router.Register(channel.TypeFeishu, set)
+	msg := p2pMessage(t)
+	msg.Source.ChatType = channel.ChatTypeGroup
+	msg.AddressedToBot = false
+	msg.ReplyTo = &channel.ReplyCtx{MessageID: "unrelated"}
+	if err := h.router.Handle(context.Background(), msg); err != nil {
+		t.Fatal(err)
+	}
+	if reason, _ := h.audit.last(); reason != DropReasonNotAddressedInGroup {
+		t.Fatalf("drop=%s", reason)
+	}
+
+}

@@ -54,12 +54,12 @@ type APIClient interface {
 	// the user's transcript. Returns the card's message_id.
 	SendMarkdownCard(ctx context.Context, p SendMarkdownCardParams) (string, error)
 
-	// SendBindingPromptCard is the dedicated "you need to bind"
-	// outbound. Kept separate from SendInteractiveCard so the
+	// SendPairingPromptCard is the dedicated owner-approval
+	// prompt. Kept separate from SendInteractiveCard so the
 	// abstraction stays stable when the production card template
 	// changes — call sites in identity check don't have to know about
 	// Lark's card schema.
-	SendBindingPromptCard(ctx context.Context, p BindingPromptParams) error
+	SendPairingPromptCard(ctx context.Context, p PairingPromptParams) error
 
 	// GetBotInfo returns the Bot's per-installation `open_id` (the
 	// `bot_open_id` we persist on lark_installation). RegistrationService
@@ -356,14 +356,12 @@ type PostMessageSender interface {
 	SendPostMessage(ctx context.Context, p SendPostParams) (string, error)
 }
 
-// BindingPromptParams carries the data needed to render and send the
-// member-binding prompt card (single CTA: open the binding URL).
-type BindingPromptParams struct {
+// PairingPromptParams sends an owner-approval code or an approval confirmation.
+type PairingPromptParams struct {
 	InstallationID InstallationCredentials
 	OpenID         OpenID
-	// BindURL is the absolute URL the user clicks. The token is
-	// embedded in the URL by the caller; the client never sees it.
-	BindURL string
+	Code           string
+	Approved       bool
 }
 
 // AddReactionParams is the input shape for adding an emoji reaction to
@@ -478,8 +476,8 @@ func (s *stubAPIClient) SendMarkdownCard(ctx context.Context, p SendMarkdownCard
 	return "", ErrAPIClientNotConfigured
 }
 
-func (s *stubAPIClient) SendBindingPromptCard(ctx context.Context, p BindingPromptParams) error {
-	s.log.Warn("lark stub client: SendBindingPromptCard called", "open_id", string(p.OpenID))
+func (s *stubAPIClient) SendPairingPromptCard(ctx context.Context, p PairingPromptParams) error {
+	s.log.Warn("lark stub client: SendPairingPromptCard called", "open_id", string(p.OpenID))
 	return ErrAPIClientNotConfigured
 }
 

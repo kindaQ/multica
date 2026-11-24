@@ -59,6 +59,15 @@ succeeds after its images are saved. If saving fails, retry the original
 rich-text request with the same key. For a failed comment supplement, retry
 the same comment ID. Successful message parts are not sent again.
 
+**Feishu guest access uses owner-approved pairing.** A guest receives a code after
+contacting the bot. The bot owner runs `multica feishu pairing approve <code>`
+on their client with a personal Multica login; the guest needs no Multica
+account. Use `multica feishu pairing list` to inspect requests and approved users,
+and `multica feishu pairing revoke <pairing-id>` to remove access. Codes expire
+after one hour. Agents cannot approve pairing through task credentials.
+Ordinary group messages and unrelated quotes do not request pairing. Shared
+users continue tasks by replying to bot messages in their conversation or issue topic.
+
 **Read before you write.** Start with the read-only commands the reference you
 opened names — most domains have a `list` and a `get` that take `--output json`
 and have no side effects. Run those before any mutation. When a command's shape

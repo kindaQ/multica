@@ -40,8 +40,8 @@ func seedChannelBindingOfChatType(t *testing.T, ctx context.Context, agentID, se
 	t.Helper()
 	var installationID string
 	if err := testPool.QueryRow(ctx, `
-		INSERT INTO channel_installation (workspace_id, agent_id, channel_type, installer_user_id)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO channel_installation (workspace_id, agent_id, target_type, target_id, channel_type, installer_user_id)
+		VALUES ($1, $2, 'agent', $2, $3, $4)
 		RETURNING id
 	`, testWorkspaceID, agentID, channelType, testUserID).Scan(&installationID); err != nil {
 		t.Fatalf("seed %s installation: %v", channelType, err)
@@ -49,13 +49,13 @@ func seedChannelBindingOfChatType(t *testing.T, ctx context.Context, agentID, se
 	if _, err := testPool.Exec(ctx, `
 		WITH binding AS (
 			INSERT INTO channel_chat_session_binding
-				(chat_session_id, installation_id, channel_type, channel_chat_id, chat_type, last_message_id, last_thread_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+				(chat_session_id, installation_id, channel_type, channel_chat_id, chat_type, last_message_id, last_thread_id, agent_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			RETURNING chat_session_id, context_revision
 		)
 		INSERT INTO channel_chat_context_generation (chat_session_id, revision)
 		SELECT chat_session_id, context_revision FROM binding
-	`, sessionID, installationID, channelType, "C-TEST-"+channelType, chatType, lastMessageID, lastThreadID); err != nil {
+	`, sessionID, installationID, channelType, "C-TEST-"+channelType, chatType, lastMessageID, lastThreadID, agentID); err != nil {
 		t.Fatalf("seed %s binding: %v", channelType, err)
 	}
 	t.Cleanup(func() {

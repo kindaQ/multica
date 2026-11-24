@@ -110,6 +110,8 @@ type ResolvedInstallation struct {
 // ResolvedIdentity is the sender mapped to a Multica user.
 type ResolvedIdentity struct {
 	UserID pgtype.UUID
+	// Delegated marks an external sender whose execution is sponsored by the bot owner.
+	Delegated bool
 }
 
 // RouteResolution is the target chosen for one inbound message. Handled marks
@@ -462,7 +464,13 @@ type TypingNotifier interface {
 // Installation/Identity/Dedup/Session/Audit are required; Replier/Typing are
 // optional. OriginType is the issue.origin_type label written for /issue
 // commands from this channel (Feishu: "lark_chat").
+// Admission checks whether the input addresses this bot before identity lookup.
+type Admission interface {
+	Accept(context.Context, ResolvedInstallation, channel.InboundMessage) (bool, error)
+}
+
 type ResolverSet struct {
+	Admission    Admission
 	Installation InstallationResolver
 	Identity     IdentityResolver
 	Route        RouteResolver

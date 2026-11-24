@@ -51,7 +51,7 @@ func (f *fakeTypingAPIClient) SendTextMessage(context.Context, SendTextParams) (
 func (f *fakeTypingAPIClient) SendMarkdownCard(context.Context, SendMarkdownCardParams) (string, error) {
 	return "", nil
 }
-func (f *fakeTypingAPIClient) SendBindingPromptCard(context.Context, BindingPromptParams) error {
+func (f *fakeTypingAPIClient) SendPairingPromptCard(context.Context, PairingPromptParams) error {
 	return nil
 }
 func (f *fakeTypingAPIClient) GetBotInfo(context.Context, InstallationCredentials) (BotInfo, error) {

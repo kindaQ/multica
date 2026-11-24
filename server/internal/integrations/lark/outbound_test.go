@@ -127,7 +127,7 @@ type fakeAPIClient struct {
 	textSendReturn string
 	mdCardErr      error
 	mdCardReturn   string
-	bindingSent    []BindingPromptParams
+	bindingSent    []PairingPromptParams
 	reactionsAdded []AddReactionParams
 	// threadReplyErr, when non-nil, is returned by the three send
 	// methods whenever the call carries a thread ReplyTarget, while the
@@ -181,7 +181,7 @@ func (f *fakeAPIClient) SendMarkdownCard(ctx context.Context, p SendMarkdownCard
 	}
 	return f.mdCardReturn, f.mdCardErr
 }
-func (f *fakeAPIClient) SendBindingPromptCard(ctx context.Context, p BindingPromptParams) error {
+func (f *fakeAPIClient) SendPairingPromptCard(ctx context.Context, p PairingPromptParams) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.bindingSent = append(f.bindingSent, p)

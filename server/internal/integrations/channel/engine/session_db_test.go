@@ -57,15 +57,15 @@ func seedSessionPersistenceFixture(t *testing.T, pool *pgxpool.Pool) sessionPers
 	ctx := context.Background()
 	if err := pool.QueryRow(ctx, `
 		INSERT INTO channel_installation (
-			workspace_id, agent_id, channel_type, config, status, installer_user_id
-		) VALUES ($1, $2, 'lark', '{}'::jsonb, 'active', $3)
+			workspace_id, agent_id, target_type, target_id, channel_type, config, status, installer_user_id
+		) VALUES ($1, $2, 'agent', $2, 'lark', '{}'::jsonb, 'active', $3)
 		RETURNING id
 	`, f.workspaceID, f.agentID, f.userID).Scan(&f.installationID); err != nil {
 		t.Fatalf("create channel installation: %v", err)
 	}
 	f.channelChatID = "channel-media-" + fmt.Sprint(time.Now().UnixNano())
 	if _, err := db.New(pool).CreateChannelChatSessionBinding(ctx, db.CreateChannelChatSessionBindingParams{
-		ChatSessionID: f.sessionID, InstallationID: f.installationID, ChannelType: "lark",
+		ChatSessionID: f.sessionID, InstallationID: f.installationID, AgentID: f.agentID, ChannelType: "lark",
 		ChannelChatID: f.channelChatID, ChatType: "p2p", Config: []byte("{}"),
 	}); err != nil {
 		t.Fatalf("create channel binding: %v", err)
@@ -1437,8 +1437,8 @@ func seedIsolatedBindingFixture(t *testing.T, pool *pgxpool.Pool, key func(strin
 	ctx := context.Background()
 	if err := pool.QueryRow(ctx, `
 		INSERT INTO channel_installation (
-			workspace_id, agent_id, channel_type, config, status, installer_user_id
-		) VALUES ($1, $2, 'lark', '{}'::jsonb, 'active', $3)
+			workspace_id, agent_id, target_type, target_id, channel_type, config, status, installer_user_id
+		) VALUES ($1, $2, 'agent', $2, 'lark', '{}'::jsonb, 'active', $3)
 		RETURNING id
 	`, f.workspaceID, f.agentID, f.userID).Scan(&f.installationID); err != nil {
 		t.Fatalf("create channel installation: %v", err)
@@ -1446,7 +1446,7 @@ func seedIsolatedBindingFixture(t *testing.T, pool *pgxpool.Pool, key func(strin
 	realChatID := "chat-" + fmt.Sprint(time.Now().UnixNano())
 	f.channelChatID = key(realChatID)
 	if _, err := db.New(pool).CreateChannelChatSessionBinding(ctx, db.CreateChannelChatSessionBindingParams{
-		ChatSessionID: f.sessionID, InstallationID: f.installationID, ChannelType: "lark",
+		ChatSessionID: f.sessionID, InstallationID: f.installationID, AgentID: f.agentID, ChannelType: "lark",
 		ChannelChatID: f.channelChatID, ChatType: "group",
 		Config: []byte(fmt.Sprintf(configFmt, realChatID)),
 	}); err != nil {

@@ -765,6 +765,22 @@ type Feedback struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type FeishuPairing struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	InstallationID pgtype.UUID        `json:"installation_id"`
+	AppID          string             `json:"app_id"`
+	ChannelUserID  string             `json:"channel_user_id"`
+	OwnerUserID    pgtype.UUID        `json:"owner_user_id"`
+	Code           string             `json:"code"`
+	Status         string             `json:"status"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	PromptedAt     pgtype.Timestamptz `json:"prompted_at"`
+	PromptedIn     pgtype.Text        `json:"prompted_in"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ApprovedAt     pgtype.Timestamptz `json:"approved_at"`
+}
+
 type GithubInstallation struct {
 	ID               pgtype.UUID        `json:"id"`
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`

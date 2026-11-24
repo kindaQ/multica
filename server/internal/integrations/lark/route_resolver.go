@@ -48,6 +48,10 @@ func (r *RouteResolver) ResolveRoute(ctx context.Context, inst engine.ResolvedIn
 			ChannelMessageID: textOrNull(msg.ReplyTo.MessageID),
 		})
 		if err == nil {
+			if delivery.WorkspaceID != inst.WorkspaceID || delivery.DestinationChatID.String != msg.Source.ChatID {
+				result.Ignored = true
+				return result, nil
+			}
 			messages, messageErr := r.q.ListChannelDeliveryMessages(ctx, delivery.ID)
 			if messageErr != nil {
 				return result, fmt.Errorf("list quoted delivery messages: %w", messageErr)
@@ -79,8 +83,19 @@ func (r *RouteResolver) ResolveRoute(ctx context.Context, inst engine.ResolvedIn
 			return result, fmt.Errorf("lookup quoted delivery: %w", err)
 		}
 		if msg.Source.ChatType == channel.ChatTypeGroup && !msg.AddressedToBot {
-			result.Ignored = true
-			return result, nil
+			if issueID, ok, err := r.issueForTopic(ctx, inst, msg); err != nil {
+				return result, err
+			} else if ok {
+				return r.applyRoute(ctx, result, issueID, pgtype.UUID{}, pgtype.UUID{})
+			}
+			known, err := r.q.IsChannelChatReply(ctx, db.IsChannelChatReplyParams{InstallationID: inst.ID, MessageID: msg.ReplyTo.MessageID, ChatID: msg.Source.ChatID})
+			if err != nil {
+				return result, err
+			}
+			if !known {
+				result.Ignored = true
+				return result, nil
+			}
 		}
 	}
 
@@ -95,6 +110,12 @@ func (r *RouteResolver) ResolveRoute(ctx context.Context, inst engine.ResolvedIn
 	if err != nil {
 		return result, fmt.Errorf("load pending route: %w", err)
 	}
+	if sender.Delegated && selected.IssueID.Valid {
+		result.Handled = true
+		result.Message = "请使用 /route cancel 清除之前的任务选择，再回复当前会话中的任务通知。"
+		return result, nil
+	}
+
 	result.ForceFresh = selected.ForceFreshSession
 	return r.applyRoute(ctx, result, selected.IssueID, selected.AgentID, selected.ID)
 }
@@ -106,16 +127,16 @@ func (r *RouteResolver) ResolveRoute(ctx context.Context, inst engine.ResolvedIn
 // so a follow-up inside it belongs to the same issue. Without this the reply
 // would land in the main window and the topic would look abandoned.
 func (r *RouteResolver) applyTopicRoute(ctx context.Context, result engine.RouteResolution, inst engine.ResolvedInstallation, msg channel.InboundMessage) (engine.RouteResolution, error) {
-	issueID, ok := r.issueForTopic(ctx, inst, msg)
-	if !ok {
-		return result, nil
+	issueID, ok, err := r.issueForTopic(ctx, inst, msg)
+	if err != nil || !ok {
+		return result, err
 	}
 	return r.applyRoute(ctx, result, issueID, pgtype.UUID{}, pgtype.UUID{})
 }
 
 // issueForTopic finds the issue a topic belongs to, from the root id the
 // platform reports on every message written inside that topic.
-func (r *RouteResolver) issueForTopic(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage) (pgtype.UUID, bool) {
+func (r *RouteResolver) issueForTopic(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage) (pgtype.UUID, bool, error) {
 	return issueForTopic(ctx, r.q, inst.WorkspaceID, inst.ID, msg)
 }
 
@@ -131,15 +152,15 @@ type issueTopicLookup interface {
 // The topic root is the bot's own entry message, so its id is what identifies
 // the topic. The platform reports it as root_id, and as parent_id for the
 // direct reply form of the same message.
-func issueForTopic(ctx context.Context, q issueTopicLookup, workspaceID, installationID pgtype.UUID, msg channel.InboundMessage) (pgtype.UUID, bool) {
+func issueForTopic(ctx context.Context, q issueTopicLookup, workspaceID, installationID pgtype.UUID, msg channel.InboundMessage) (pgtype.UUID, bool, error) {
 	if q == nil {
-		return pgtype.UUID{}, false
+		return pgtype.UUID{}, false, nil
 	}
 	// A message inside a topic carries the platform's topic id. A plain
 	// message that merely quotes the topic root is not inside the topic, so
 	// in a group only a message that really sits in a topic is attributed.
 	if msg.Source.ChatType == channel.ChatTypeGroup && msg.Source.ThreadID == "" {
-		return pgtype.UUID{}, false
+		return pgtype.UUID{}, false, nil
 	}
 	candidates := []string{}
 	if msg.ReplyTo != nil {
@@ -154,12 +175,17 @@ func issueForTopic(ctx context.Context, q issueTopicLookup, workspaceID, install
 			InstallationID: installationID,
 			RootMessageID:  candidate,
 		})
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
-		return thread.IssueID, true
+		if err != nil {
+			return pgtype.UUID{}, false, err
+		}
+		if thread.ChatID == msg.Source.ChatID {
+			return thread.IssueID, true, nil
+		}
 	}
-	return pgtype.UUID{}, false
+	return pgtype.UUID{}, false, nil
 }
 
 func quotedDeliverySourceCommentID(messages []db.ChannelDeliveryMessage, channelMessageID string) pgtype.UUID {
@@ -212,6 +238,11 @@ func (r *RouteResolver) handleCommand(ctx context.Context, result engine.RouteRe
 		return result, nil
 	}
 
+	if sender.Delegated && cmd.Issue != "" {
+		result.Message = "请在当前会话中回复机器人发送的任务消息，或在对应任务话题中继续交流。"
+		return result, nil
+	}
+
 	issueID, validationMessage, err := r.resolveIssue(ctx, result.Installation.WorkspaceID, cmd.Issue)
 	if err != nil {
 		return result, err
@@ -244,7 +275,6 @@ func (r *RouteResolver) handleCommand(ctx context.Context, result engine.RouteRe
 	if err != nil {
 		return result, fmt.Errorf("save route: %w", err)
 	}
-	_ = sender // retained in the signature for future per-issue authorization.
 	if cmd.Message != "" {
 		result.Handled = false
 		result.ForceFresh = cmd.Fresh

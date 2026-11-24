@@ -261,8 +261,8 @@ func TestListActiveLarkInstallations_SkipsOrphans(t *testing.T) {
 
 	seed := func(ws, ag, channelType, app string) {
 		if _, err := testPool.Exec(ctx, `
-INSERT INTO channel_installation (workspace_id, agent_id, channel_type, config, installer_user_id, status)
-VALUES ($1, $2, $3, jsonb_build_object('app_id', $4::text), $5, 'active')
+INSERT INTO channel_installation (workspace_id, agent_id, target_type, target_id, channel_type, config, installer_user_id, status)
+VALUES ($1, $2, 'agent', $2, $3, jsonb_build_object('app_id', $4::text), $5, 'active')
 `, ws, ag, channelType, app, testUserID); err != nil {
 			t.Fatalf("seed %s installation: %v", app, err)
 		}
@@ -451,8 +451,8 @@ func TestRevokeLarkInstallation_AuthorizesAgentOwnerAndAdmins(t *testing.T) {
 		}
 		var instID string
 		if err := testPool.QueryRow(context.Background(), `
-INSERT INTO channel_installation (workspace_id, agent_id, channel_type, config, installer_user_id, status)
-VALUES ($1, $2, 'feishu', jsonb_build_object('app_id', 'cli_revoke_test'), $3, 'active')
+INSERT INTO channel_installation (workspace_id, agent_id, target_type, target_id, channel_type, config, installer_user_id, status)
+VALUES ($1, $2, 'agent', $2, 'feishu', jsonb_build_object('app_id', 'cli_revoke_test'), $3, 'active')
 RETURNING id
 `, testWorkspaceID, agentID, ownerID).Scan(&instID); err != nil {
 			t.Fatalf("seed installation: %v", err)
@@ -509,8 +509,8 @@ func TestRevokeLarkInstallation_OrphanCleanableByAdminNotMember(t *testing.T) {
 		}
 		var instID string
 		if err := testPool.QueryRow(context.Background(), `
-INSERT INTO channel_installation (workspace_id, agent_id, channel_type, config, installer_user_id, status)
-VALUES ($1, $2, 'feishu', jsonb_build_object('app_id', 'cli_orphan'), $3, 'active')
+INSERT INTO channel_installation (workspace_id, agent_id, target_type, target_id, channel_type, config, installer_user_id, status)
+VALUES ($1, $2, 'agent', $2, 'feishu', jsonb_build_object('app_id', 'cli_orphan'), $3, 'active')
 RETURNING id
 `, testWorkspaceID, orphanAgent, testUserID).Scan(&instID); err != nil {
 			t.Fatalf("seed orphan installation: %v", err)

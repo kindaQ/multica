@@ -140,6 +140,8 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"593_feishu_pairing_sender":                                 "feishu_pairing_sender",
+	"594_feishu_pairing_code":                                   "feishu_pairing_code",
 	"584_workspace_memory_key":                                  "workspace_memory_key",
 	"256_channel_installation_target_index":                     "channel_installation_target_uidx",
 	"257_channel_chat_session_agent_index":                      "channel_chat_session_binding_agent_uidx",

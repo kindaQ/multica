@@ -186,7 +186,7 @@ func TestClaim_SquadFeishuBotInjectedIntoAgentInstructions(t *testing.T) {
 			config, installer_user_id
 		) VALUES (
 			$1, NULL, 'squad', $2, 'feishu',
-			jsonb_build_object('app_id', $3, 'bot_open_id', 'ou_test', 'app_secret_encrypted', 'test'),
+			jsonb_build_object('app_id', $3::text, 'bot_open_id', 'ou_test', 'app_secret_encrypted', 'test'),
 			$4
 		)
 		RETURNING id

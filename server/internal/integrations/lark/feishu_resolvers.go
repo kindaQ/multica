@@ -48,6 +48,7 @@ func larkMsgFromRaw(msg channel.InboundMessage) (InboundMessage, error) {
 func NewFeishuResolverSet(store *ChannelStore, session *engine.ChatSession, audit AuditLogger, replier OutcomeReplier, typing *TypingIndicatorManager, media engine.MediaResolver) engine.ResolverSet {
 	set := engine.ResolverSet{
 		Installation: &feishuInstallationResolver{store: store},
+		Admission:    &feishuAdmission{q: store},
 		Identity:     &feishuIdentityResolver{store: store},
 		Route:        NewRouteResolver(store),
 		Dedup:        &feishuDeduper{store: store},
@@ -108,27 +109,45 @@ func (r *feishuInstallationResolver) ResolveInstallation(ctx context.Context, ms
 
 // ---- identity ----
 
-type feishuIdentityResolver struct{ store *ChannelStore }
+type feishuIdentityStore interface {
+	GetLarkUserBindingByOpenID(context.Context, GetUserBindingByOpenIDParams) (UserBinding, error)
+	GetFeishuPairing(context.Context, db.GetFeishuPairingParams) (db.FeishuPairing, error)
+	IsWorkspaceMember(context.Context, pgtype.UUID, pgtype.UUID) (bool, error)
+}
+type feishuIdentityResolver struct{ store feishuIdentityStore }
 
 func (r *feishuIdentityResolver) ResolveSender(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage) (engine.ResolvedIdentity, error) {
-	binding, err := r.store.GetLarkUserBindingByOpenID(ctx, GetUserBindingByOpenIDParams{
-		InstallationID: inst.ID,
-		ChannelUserID:  msg.Source.SenderID,
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return engine.ResolvedIdentity{}, engine.ErrSenderUnbound
+	binding, err := r.store.GetLarkUserBindingByOpenID(ctx, GetUserBindingByOpenIDParams{InstallationID: inst.ID, ChannelUserID: msg.Source.SenderID})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return engine.ResolvedIdentity{}, err
+	}
+	if err == nil {
+		member, err := r.store.IsWorkspaceMember(ctx, inst.WorkspaceID, binding.MulticaUserID)
+		if err != nil {
+			return engine.ResolvedIdentity{}, err
 		}
-		return engine.ResolvedIdentity{}, err
+		if member {
+			return engine.ResolvedIdentity{UserID: binding.MulticaUserID}, nil
+		}
 	}
-	isMember, err := r.store.IsWorkspaceMember(ctx, inst.WorkspaceID, binding.MulticaUserID)
+	pairing, err := r.store.GetFeishuPairing(ctx, db.GetFeishuPairingParams{InstallationID: inst.ID, WorkspaceID: inst.WorkspaceID, ChannelUserID: msg.Source.SenderID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return engine.ResolvedIdentity{}, engine.ErrSenderUnbound
+	}
 	if err != nil {
 		return engine.ResolvedIdentity{}, err
 	}
-	if !isMember {
+	if pairing.Status != "approved" || pairing.OwnerUserID != inst.InstallerUserID {
+		return engine.ResolvedIdentity{}, engine.ErrSenderUnbound
+	}
+	member, err := r.store.IsWorkspaceMember(ctx, inst.WorkspaceID, inst.InstallerUserID)
+	if err != nil {
+		return engine.ResolvedIdentity{}, err
+	}
+	if !member {
 		return engine.ResolvedIdentity{}, engine.ErrSenderNotMember
 	}
-	return engine.ResolvedIdentity{UserID: binding.MulticaUserID}, nil
+	return engine.ResolvedIdentity{UserID: inst.InstallerUserID, Delegated: true}, nil
 }
 
 // ---- dedup ----

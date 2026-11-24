@@ -113,6 +113,9 @@ func (s *InstallationService) Revoke(ctx context.Context, id pgtype.UUID) error 
 	}); err != nil {
 		return err
 	}
+	if err := s.queries.DeleteFeishuPairingsByInstallation(ctx, id); err != nil {
+		return fmt.Errorf("revoke shared access: %w", err)
+	}
 	if err := s.queries.DeleteChannelRouteContextsByInstallation(ctx, id); err != nil {
 		return fmt.Errorf("clean route contexts after revoke: %w", err)
 	}

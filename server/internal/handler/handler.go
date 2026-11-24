@@ -282,7 +282,7 @@ type Handler struct {
 	// boot.
 	LarkRegistration *lark.RegistrationService
 	// LarkAPIClient is the live transport that backs SendInteractiveCard,
-	// PatchInteractiveCard, SendBindingPromptCard, GetBotInfo. The
+	// PatchInteractiveCard, SendPairingPromptCard, GetBotInfo. The
 	// router wires the real Lark HTTP client whenever
 	// MULTICA_LARK_SECRET_KEY is set; tests that need a no-op
 	// behaviour can swap in `lark.NewStubAPIClient(...)` directly. The

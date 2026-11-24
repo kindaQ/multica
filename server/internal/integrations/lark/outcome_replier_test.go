@@ -20,7 +20,7 @@ import (
 type stubAPIClientWithRecorder struct {
 	mu             sync.Mutex
 	configured     bool
-	bindingCalls   []BindingPromptParams
+	bindingCalls   []PairingPromptParams
 	interactiveOut []SendCardParams
 	textOut        []SendTextParams
 	sendErr        error
@@ -70,7 +70,7 @@ func (s *stubAPIClientWithRecorder) SendMarkdownCard(ctx context.Context, p Send
 	return "lark-md-msg-id", nil
 }
 
-func (s *stubAPIClientWithRecorder) SendBindingPromptCard(ctx context.Context, p BindingPromptParams) error {
+func (s *stubAPIClientWithRecorder) SendPairingPromptCard(ctx context.Context, p PairingPromptParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.bindingCalls = append(s.bindingCalls, p)
@@ -126,17 +126,15 @@ func (s stubReplierQueries) GetAgent(ctx context.Context, id pgtype.UUID) (db.Ag
 	return s.agent, nil
 }
 
-type fakeBindingMinter struct {
+type fakePairingRequester struct {
 	raw string
 	err error
 }
 
-func (f fakeBindingMinter) Mint(ctx context.Context, workspaceID, installationID pgtype.UUID, openID OpenID) (BindingToken, error) {
-	if f.err != nil {
-		return BindingToken{}, f.err
-	}
-	return BindingToken{Raw: f.raw}, nil
+func (f fakePairingRequester) Request(ctx context.Context, inst Installation, openID OpenID, chatType ChatType) (PairingRequest, error) {
+	return PairingRequest{Code: f.raw, Notify: true}, f.err
 }
+func (f fakePairingRequester) ReleasePrompt(context.Context, PairingRequest) error { return nil }
 
 // TestLarkOutcomeReplierFallsBackToNoopWhenStubAPI ensures the
 // production replier downgrades to noop when the supplied APIClient
@@ -148,7 +146,7 @@ func TestLarkOutcomeReplierFallsBackToNoopWhenStubAPI(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: false}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{}, // not nil so we exercise the IsConfigured guard
+		PairingSvc:  &PairingService{}, // not nil so we exercise the IsConfigured guard
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -168,8 +166,8 @@ func TestLarkOutcomeReplierFallsBackToNoopWhenNilDep(t *testing.T) {
 	cases := []OutcomeReplierConfig{
 		{}, // all nil
 		{APIClient: &stubAPIClientWithRecorder{configured: true}},
-		{APIClient: &stubAPIClientWithRecorder{configured: true}, BindingSvc: &BindingTokenService{}},
-		{APIClient: &stubAPIClientWithRecorder{configured: true}, BindingSvc: &BindingTokenService{}, Credentials: stubCredentialsResolver{secret: "s"}},
+		{APIClient: &stubAPIClientWithRecorder{configured: true}, PairingSvc: &PairingService{}},
+		{APIClient: &stubAPIClientWithRecorder{configured: true}, PairingSvc: &PairingService{}, Credentials: stubCredentialsResolver{secret: "s"}},
 	}
 	for i, cfg := range cases {
 		cfg.Logger = log
@@ -189,7 +187,7 @@ func TestLarkOutcomeReplierAgentOfflineSendsCard(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{agent: db.Agent{Name: "Trump"}},
 		AppURL:      "https://multica.test",
@@ -224,7 +222,7 @@ func TestLarkOutcomeReplierAgentArchivedSendsCard(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -255,7 +253,7 @@ func TestLarkOutcomeReplierCommandOutcomesSendGuidance(t *testing.T) {
 			log := slog.New(slog.NewTextHandler(io.Discard, nil))
 			stub := &stubAPIClientWithRecorder{configured: true}
 			rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
-				APIClient: stub, BindingSvc: &BindingTokenService{}, Credentials: stubCredentialsResolver{secret: "s"},
+				APIClient: stub, PairingSvc: &PairingService{}, Credentials: stubCredentialsResolver{secret: "s"},
 				Queries: stubReplierQueries{}, AppURL: "https://multica.test", Logger: log,
 			})
 			rep.Reply(context.Background(), Installation{}, InboundMessage{ChatID: "oc_chat"}, DispatchResult{Outcome: tc.outcome, IssueUsageHadMedia: tc.hadMedia})
@@ -278,7 +276,7 @@ func TestLarkOutcomeReplierIngestedAndDroppedAreSilent(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -303,7 +301,7 @@ func TestLarkOutcomeReplierOfflineSwallowsAPIError(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true, sendErr: errors.New("lark 5xx")}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -324,7 +322,7 @@ func TestLarkOutcomeReplierUsesAppURLForWebLinks(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  fakeBindingMinter{raw: "token with space"},
+		PairingSvc:  fakePairingRequester{raw: "ABCD2345"},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://app.multica.test/",
@@ -350,8 +348,8 @@ func TestLarkOutcomeReplierUsesAppURLForWebLinks(t *testing.T) {
 	if len(stub.bindingCalls) != 1 {
 		t.Fatalf("expected one binding prompt, got %d", len(stub.bindingCalls))
 	}
-	if got := stub.bindingCalls[0].BindURL; got != "https://app.multica.test/lark/bind?token=token+with+space" {
-		t.Fatalf("binding URL should use AppURL; got %q", got)
+	if got := stub.bindingCalls[0].Code; got != "ABCD2345" {
+		t.Fatalf("pairing code must be preserved; got %q", got)
 	}
 	if len(stub.textOut) != 1 {
 		t.Fatalf("expected one issue-created text, got %d", len(stub.textOut))
@@ -374,7 +372,7 @@ func TestLarkOutcomeReplierNeedsBindingFallsBackToGroupNoticeWhenPrivateUnavaila
 	}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  fakeBindingMinter{raw: "token"},
+		PairingSvc:  fakePairingRequester{raw: "token"},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -398,7 +396,7 @@ func TestLarkOutcomeReplierNeedsBindingFallsBackToGroupNoticeWhenPrivateUnavaila
 	if len(stub.interactiveOut) != 1 {
 		t.Fatalf("expected one fallback card, got %d", len(stub.interactiveOut))
 	}
-	if !strings.Contains(stub.interactiveOut[0].CardJSON, "请先打开机器人对话并发送一条消息，再回到群里重试") {
+	if !strings.Contains(stub.interactiveOut[0].CardJSON, "请先打开机器人对话发送消息") {
 		t.Fatalf("fallback card should contain private-send-unavailable guidance: %q", stub.interactiveOut[0].CardJSON)
 	}
 }
@@ -420,7 +418,7 @@ func TestLarkOutcomeReplierNeedsBindingFallsBackForStatusErrorNoAvailabilityCode
 	inst.WorkspaceID = mustUUID("33333333-3333-3333-3333-333333333333")
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  fakeBindingMinter{raw: "token"},
+		PairingSvc:  fakePairingRequester{raw: "token"},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -449,7 +447,7 @@ func TestLarkOutcomeReplierNeedsBindingDoesNotFallbackForUnstructuredNoAvailabil
 	}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  fakeBindingMinter{raw: "token"},
+		PairingSvc:  fakePairingRequester{raw: "token"},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -492,7 +490,7 @@ func TestLarkOutcomeReplierNeedsBindingSuppressesFallbackOutsideGroupChats(t *te
 			}
 			rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 				APIClient:   stub,
-				BindingSvc:  fakeBindingMinter{raw: "token"},
+				PairingSvc:  fakePairingRequester{raw: "token"},
 				Credentials: stubCredentialsResolver{secret: "s"},
 				Queries:     stubReplierQueries{},
 				AppURL:      "https://multica.test",
@@ -529,7 +527,7 @@ func TestLarkOutcomeReplierNeedsBindingPreservesPromptAndFallbackErrors(t *testi
 	inst.WorkspaceID = mustUUID("33333333-3333-3333-3333-333333333333")
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  fakeBindingMinter{raw: "token"},
+		PairingSvc:  fakePairingRequester{raw: "token"},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -562,7 +560,7 @@ func TestLarkOutcomeReplierNeedsBindingDoesNotFallbackForNonAvailabilityError(t 
 	}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  fakeBindingMinter{raw: "token"},
+		PairingSvc:  fakePairingRequester{raw: "token"},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -597,7 +595,7 @@ func TestLarkOutcomeReplierIssueCreatedSendsConfirmation(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -647,7 +645,7 @@ func TestLarkOutcomeReplierIssueDuplicateSendsConflict(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -695,7 +693,7 @@ func TestLarkOutcomeReplierIssueLinkOmittedOnDegradedWorkspaceRead(t *testing.T)
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -736,7 +734,7 @@ func TestLarkOutcomeReplierOutcomeIngestedSilentWithoutIssue(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -760,7 +758,7 @@ func TestLarkOutcomeReplierOutcomeIngestedSilentForExistingIssueRoute(t *testing
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -797,7 +795,7 @@ func TestLarkOutcomeReplierIssueCreatedThreadFallback(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true, threadSendErr: errThreadReplyClassified}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -834,7 +832,7 @@ func TestLarkOutcomeReplierIssueCreatedNoFallbackOnAmbiguous(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true, threadSendErr: errThreadReplyTransport}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -866,7 +864,7 @@ func TestLarkOutcomeReplierNoticeThreadFallback(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true, threadSendErr: errThreadReplyClassified}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{agent: db.Agent{Name: "Trump"}},
 		AppURL:      "https://multica.test",
@@ -896,7 +894,7 @@ func TestLarkOutcomeReplierNoticeNoFallbackOnAmbiguous(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true, threadSendErr: errThreadReplyTransport}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -938,7 +936,7 @@ func TestLarkOutcomeReplierRepliesNativelyInOrdinaryGroup(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",
@@ -977,7 +975,7 @@ func TestLarkOutcomeReplierSendsToChatWithoutTriggerMessage(t *testing.T) {
 	stub := &stubAPIClientWithRecorder{configured: true}
 	rep := NewLarkOutcomeReplier(OutcomeReplierConfig{
 		APIClient:   stub,
-		BindingSvc:  &BindingTokenService{},
+		PairingSvc:  &PairingService{},
 		Credentials: stubCredentialsResolver{secret: "s"},
 		Queries:     stubReplierQueries{},
 		AppURL:      "https://multica.test",

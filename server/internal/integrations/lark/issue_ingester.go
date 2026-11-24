@@ -65,12 +65,16 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 		}
 	}
 	content := issueInboundCommentContent(p.Message)
+	commentContent := content
+	if p.Sender.Delegated {
+		commentContent = sharedSenderContent(p.Message.Source.SenderID, content)
+	}
 	comment, err := qtx.CreateComment(ctx, db.CreateCommentParams{
 		IssueID:     issue.ID,
 		WorkspaceID: issue.WorkspaceID,
 		AuthorType:  "member",
 		AuthorID:    p.Sender.UserID,
-		Content:     content,
+		Content:     commentContent,
 		Type:        "comment",
 		ParentID:    parentCommentID,
 	})

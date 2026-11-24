@@ -1487,6 +1487,9 @@ doomed AS (
     SELECT id FROM channel_installation
     WHERE agent_id IN (SELECT id FROM system_agents)
 ),
+cleared_feishu_pairings AS (
+ DELETE FROM feishu_pairing WHERE installation_id IN (SELECT id FROM doomed)
+),
 cleared_dingtalk_group_presence AS (
     DELETE FROM dingtalk_group_presence WHERE installation_id IN (SELECT id FROM doomed)
 ),
@@ -3178,6 +3181,30 @@ func (q *Queries) GetSentProactiveIssueCommentForTaskAndKey(ctx context.Context,
 	return i, err
 }
 
+const isChannelChatReply = `-- name: IsChannelChatReply :one
+SELECT EXISTS (
+ SELECT 1 FROM channel_outbound_message outbound
+ JOIN channel_chat_session_binding binding ON binding.id=outbound.binding_id
+ WHERE outbound.installation_id = $1
+  AND outbound.channel_message_id = $2
+  AND binding.installation_id = $1
+  AND binding.config->>'chat_id' = $3::text
+) AS matches
+`
+
+type IsChannelChatReplyParams struct {
+	InstallationID pgtype.UUID `json:"installation_id"`
+	MessageID      string      `json:"message_id"`
+	ChatID         string      `json:"chat_id"`
+}
+
+func (q *Queries) IsChannelChatReply(ctx context.Context, arg IsChannelChatReplyParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isChannelChatReply, arg.InstallationID, arg.MessageID, arg.ChatID)
+	var matches bool
+	err := row.Scan(&matches)
+	return matches, err
+}
+
 const isChannelMessageTypingActive = `-- name: IsChannelMessageTypingActive :one
 SELECT EXISTS (
     SELECT 1 FROM chat_message AS message
@@ -4084,6 +4111,9 @@ WITH dead AS (
          OR (ci.target_type = 'squad' AND NOT EXISTS (SELECT 1 FROM squad s WHERE s.id = ci.target_id))
       )
     RETURNING ci.id
+),
+cleared_feishu_pairings AS (
+ DELETE FROM feishu_pairing WHERE installation_id IN (SELECT id FROM dead)
 ),
 cleared_dingtalk_group_presence AS (
     DELETE FROM dingtalk_group_presence WHERE installation_id IN (SELECT id FROM dead)
