@@ -48,7 +48,7 @@ func (r *RouteResolver) ResolveRoute(ctx context.Context, inst engine.ResolvedIn
 			ChannelMessageID: textOrNull(msg.ReplyTo.MessageID),
 		})
 		if err == nil {
-			if delivery.WorkspaceID != inst.WorkspaceID || delivery.DestinationChatID.String != msg.Source.ChatID {
+			if !quotedDeliveryMatches(delivery, inst.WorkspaceID, msg.Source.ChatID) {
 				result.Ignored = true
 				return result, nil
 			}
@@ -186,6 +186,18 @@ func issueForTopic(ctx context.Context, q issueTopicLookup, workspaceID, install
 		}
 	}
 	return pgtype.UUID{}, false, nil
+}
+
+// The quoted message already identifies a sent delivery for this installation.
+// Issue notifications addressed to a user may have no stored destination chat.
+func quotedDeliveryMatches(delivery db.ChannelDelivery, workspaceID pgtype.UUID, chatID string) bool {
+	if delivery.WorkspaceID != workspaceID {
+		return false
+	}
+	if delivery.RouteType == "issue" && delivery.IssueID.Valid {
+		return true
+	}
+	return delivery.DestinationChatID.String == chatID
 }
 
 func quotedDeliverySourceCommentID(messages []db.ChannelDeliveryMessage, channelMessageID string) pgtype.UUID {

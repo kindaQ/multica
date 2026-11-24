@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/multica-ai/multica/server/internal/integrations/channel"
+	"github.com/multica-ai/multica/server/internal/integrations/channel/engine"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
@@ -82,6 +84,32 @@ func callCommentNotification(t *testing.T, h *Handler, f silentExitFixture, body
 	var result map[string]any
 	testutil.Call(t, h.CreateLarkDelivery, r).Want(status).JSON(&result)
 	return result
+}
+
+func TestQuotedIssueNotificationRoutesByMessageID(t *testing.T) {
+	f, h, _ := commentNotificationFixture(t)
+	comment := f.comment(t, "Please confirm")
+	callCommentNotification(t, h, f, map[string]any{"issue_id": f.issue, "comment_id": comment, "event": "approval_required"}, 200)
+
+	var installationID, messageID string
+	dbfx.QueryRow(t, `SELECT d.installation_id::text, m.channel_message_id
+FROM channel_delivery d JOIN channel_delivery_message m ON d.id = m.delivery_id
+WHERE m.source_comment_id = $1 AND m.status = 'sent' AND d.destination_chat_id IS NULL`, comment).Scan(&installationID, &messageID)
+	inst := engine.ResolvedInstallation{
+		ID: parseUUID(installationID), WorkspaceID: parseUUID(testWorkspaceID),
+		TargetType: "agent", TargetID: parseUUID(f.agent),
+	}
+	resolver := lark.NewRouteResolver(lark.NewChannelStore(h.Queries))
+	for _, chatType := range []channel.ChatType{channel.ChatTypeP2P, channel.ChatTypeGroup} {
+		msg := channel.InboundMessage{
+			Source:  channel.Source{ChatID: "oc_incoming", ChatType: chatType},
+			ReplyTo: &channel.ReplyCtx{MessageID: messageID},
+		}
+		route, err := resolver.ResolveRoute(context.Background(), inst, engine.ResolvedIdentity{UserID: parseUUID(testUserID)}, msg)
+		if err != nil || route.IssueID != parseUUID(f.issue) || route.ParentCommentID != parseUUID(comment) {
+			t.Fatalf("%s quote: issue=%v parent=%v err=%v", chatType, route.IssueID, route.ParentCommentID, err)
+		}
+	}
 }
 
 func TestCommentNotificationRejectsInternalComments(t *testing.T) {

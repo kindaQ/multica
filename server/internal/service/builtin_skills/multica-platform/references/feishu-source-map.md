@@ -14,7 +14,7 @@
 - `server/cmd/multica/cmd_feishu_pairing.go`: owner CLI commands for listing, approving and revoking access.
 - `server/internal/handler/lark_pairing.go`: authenticated owner checks, code approval, revocation and requester confirmation.
 - `server/internal/integrations/lark/pairing.go` and `server/pkg/db/queries/feishu_pairing.sql`: per-bot user grants, expiring codes and prompt throttling.
-- `server/internal/integrations/lark/admission.go`, `feishu_resolvers.go` and `route_resolver.go`: addressed-message filtering before authentication, owner-sponsored execution and conversation-scoped replies.
+- `server/internal/integrations/lark/admission.go`, `feishu_resolvers.go` and `route_resolver.go`: addressed-message filtering before authentication, owner-sponsored execution and routing quoted Issue notifications by the sent message ID within the installation and workspace.
 - `server/internal/integrations/lark/pairing_test.go` and `server/internal/handler/lark_pairing_test.go`: guest access, owner-only approval, expiration, revocation, repeated requests and group-message filtering.
 
 ## Issue replies

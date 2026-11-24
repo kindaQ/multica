@@ -34,7 +34,7 @@ func (a *feishuAdmission) Accept(ctx context.Context, inst engine.ResolvedInstal
 	if msg.ReplyTo.MessageID != "" {
 		d, err := a.q.GetChannelDeliveryRouteByMessageID(ctx, db.GetChannelDeliveryRouteByMessageIDParams{InstallationID: inst.ID, ChannelMessageID: textOrNull(msg.ReplyTo.MessageID)})
 		if err == nil {
-			return d.WorkspaceID == inst.WorkspaceID && d.DestinationChatID.String == msg.Source.ChatID, nil
+			return quotedDeliveryMatches(d, inst.WorkspaceID, msg.Source.ChatID), nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return false, err

@@ -52,7 +52,7 @@ content as a separate ordinary reply or notification.
 Automatic Issue replies and notifications sent with `--comment-id` include
 the original comment’s linked attachments: supported images appear with the text, and files follow in the
 same topic. Replies quoting any of these messages return to the original
-comment. Attach files to the comment using `--attachment`; local paths in the
+comment by the quoted Feishu message ID, including when the notification was sent directly to a user. Attach files to the comment using `--attachment`; local paths in the
 comment body do not upload files. Proactive rich-text notifications also save
 their images as attachments on the generated Issue comment. The notification
 succeeds after its images are saved. If saving fails, retry the original
