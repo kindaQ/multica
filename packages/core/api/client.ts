@@ -1062,7 +1062,7 @@ export class ApiClient {
   async getInstanceOverview(): Promise<InstanceOverview> {
     const raw = await this.fetch<unknown>("/api/admin/overview");
     return parseWithFallback(raw, InstanceOverviewSchema, {
-      counts: { user_count: 0, workspace_count: 0, issue_count: 0, agent_count: 0, runtime_count: 0, task_count: 0, active_task_count: 0, running_task_count: 0, running_agent_count: 0, running_issue_count: 0, completed_task_count: 0, failed_task_count: 0, token_count: 0 },
+      counts: { user_count: 0, workspace_count: 0, issue_count: 0, completed_issue_count: 0, blocked_issue_count: 0, agent_count: 0, runtime_count: 0, task_count: 0, active_task_count: 0, running_task_count: 0, running_agent_count: 0, running_issue_count: 0, completed_task_count: 0, failed_task_count: 0, token_count: 0 },
       trend: [],
       issue_trend: [],
       tool_analytics: {

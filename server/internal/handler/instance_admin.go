@@ -158,6 +158,13 @@ func (h *Handler) ListInstanceAdminIssues(w http.ResponseWriter, r *http.Request
 		}
 	}
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	statusCategory := strings.TrimSpace(r.URL.Query().Get("status_category"))
+	switch statusCategory {
+	case "", "unstarted", "started", "done", "closed":
+	default:
+		writeError(w, http.StatusBadRequest, "Invalid issue status category")
+		return
+	}
 	taskStatus := strings.TrimSpace(r.URL.Query().Get("task_status"))
 	query := `WITH RECURSIVE
 matches AS (
@@ -165,6 +172,9 @@ matches AS (
   FROM issue i JOIN workspace w ON w.id=i.workspace_id
   WHERE ($1::text='' OR i.title ILIKE '%'||$1||'%' OR (w.issue_prefix||'-'||i.number::text) ILIKE '%'||$1||'%')
     AND ($2::text='' OR i.workspace_id = ANY(string_to_array($2, ',')::uuid[])) AND ($3::text='' OR i.status=$3)
+    AND ($11::text='' OR (i.status='done' AND $11='done') OR EXISTS (
+      SELECT 1 FROM issue_status s WHERE s.workspace_id=i.workspace_id AND s.key=i.status AND s.category=$11
+    ))
     AND ($4::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft JOIN agent fa ON fa.id=ft.agent_id WHERE ft.issue_id=i.id AND fa.owner_id=$4::uuid))
     AND ($5::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft WHERE ft.issue_id=i.id AND ft.agent_id=$5::uuid))
     AND ($6::text='' OR EXISTS (SELECT 1 FROM agent_task_queue ft WHERE ft.issue_id=i.id AND ft.runtime_id=$6::uuid))
@@ -208,7 +218,7 @@ FROM issue i JOIN visible v ON v.id=i.id JOIN workspace w ON w.id=i.workspace_id
 LEFT JOIN hierarchy h ON h.id=i.id LEFT JOIN agent a ON i.assignee_type='agent' AND a.id=i.assignee_id
 LEFT JOIN direct_stats ds ON ds.issue_id=i.id LEFT JOIN subtree_stats ss ON ss.root_id=i.id LEFT JOIN first_done fd ON fd.issue_id=i.id
 ORDER BY w.name,i.created_at,i.number`
-	rows, err := h.DB.Query(r.Context(), query, search, workspaceID, status, ownerUserID, agentID, runtimeID, dateFrom, dateTo, taskDate, taskStatus)
+	rows, err := h.DB.Query(r.Context(), query, search, workspaceID, status, ownerUserID, agentID, runtimeID, dateFrom, dateTo, taskDate, taskStatus, statusCategory)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list issues")
 		return

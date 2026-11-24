@@ -43,6 +43,7 @@ export function AdminIssuesPage() {
       agent_id: params.get("agent_id") || undefined,
       runtime_id: params.get("runtime_id") || undefined,
       status: params.get("status") || undefined,
+      status_category: params.get("status_category") || undefined,
       task_status: params.get("task_status") || undefined,
       task_date: params.get("task_date") || undefined,
       date_from: params.get("date_from") || undefined,

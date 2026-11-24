@@ -2,6 +2,8 @@ export interface InstanceOverviewCounts {
   user_count: number;
   workspace_count: number;
   issue_count: number;
+  completed_issue_count: number;
+  blocked_issue_count: number;
   agent_count: number;
   runtime_count: number;
   task_count: number;
@@ -168,6 +170,7 @@ export interface InstanceIssueFilters {
   agent_id?: string;
   runtime_id?: string;
   status?: string;
+  status_category?: string;
   task_status?: string;
   task_date?: string;
   date_from?: string;

@@ -65,6 +65,11 @@ SELECT
     (SELECT count(*) FROM "user") AS user_count,
     (SELECT count(*) FROM workspace) AS workspace_count,
     (SELECT count(*) FROM issue) AS issue_count,
+    (SELECT count(*) FROM issue WHERE status = 'blocked') AS blocked_issue_count,
+    (SELECT count(*) FROM issue i WHERE i.status = 'done' OR EXISTS (
+        SELECT 1 FROM issue_status s
+        WHERE s.workspace_id = i.workspace_id AND s.key = i.status AND s.category = 'done'
+    )) AS completed_issue_count,
     (SELECT count(*) FROM agent WHERE archived_at IS NULL) AS agent_count,
     (SELECT count(*) FROM agent_runtime) AS runtime_count,
     (SELECT count(*) FROM agent_task_queue) AS task_count,

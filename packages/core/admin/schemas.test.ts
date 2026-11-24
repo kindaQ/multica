@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { parseWithFallback } from "../api/schema";
 import { InstanceAdminDimensionSchema, InstanceIssueTaskDetailSchema, InstanceIssueTasksSchema, InstanceOverviewSchema, InstanceUsersSchema } from "./schemas";
@@ -26,6 +27,15 @@ describe("instance admin API schemas", () => {
     expect(parsed.tool_analytics.summary.call_count).toBe(0);
     expect(parsed.tool_analytics.top_tools).toEqual([]);
     expect(parsed.counts.task_count).toBe(5);
+    expect(parsed.counts.completed_issue_count).toBe(0);
+    expect(parsed.counts.blocked_issue_count).toBe(0);
+  });
+
+  it("reads issue counts and rejects malformed values", () => {
+    expect(InstanceOverviewSchema.parse({ counts: { completed_issue_count: 7 } }).counts.completed_issue_count).toBe(7);
+    expect(InstanceOverviewSchema.safeParse({ counts: { completed_issue_count: "7" } }).success).toBe(false);
+    expect(InstanceOverviewSchema.parse({ counts: { blocked_issue_count: 2 } }).counts.blocked_issue_count).toBe(2);
+    expect(InstanceOverviewSchema.safeParse({ counts: { blocked_issue_count: "2" } }).success).toBe(false);
   });
 
   it("falls back to an empty list for malformed user payloads", () => {

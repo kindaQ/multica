@@ -7,6 +7,8 @@ export const InstanceOverviewSchema = z.object({
     user_count: count,
     workspace_count: count,
     issue_count: count,
+    completed_issue_count: count,
+    blocked_issue_count: count,
     agent_count: count,
     runtime_count: count,
     task_count: count,

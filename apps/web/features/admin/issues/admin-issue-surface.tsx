@@ -70,6 +70,7 @@ export function AdminIssueSurface({ filters, filtersSlot }: AdminIssueSurfacePro
     owner_user_id: filters.owner_user_id,
     agent_id: filters.agent_id,
     status: filters.status,
+    status_category: filters.status_category,
     task_status: filters.task_status,
     date_from: filters.date_from,
     date_to: filters.date_to,

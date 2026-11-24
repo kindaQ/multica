@@ -9,7 +9,7 @@ import { paths } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@multica/ui/components/ui/chart";
-import { Activity, AlertTriangle, ArrowUpRight, Bot, Boxes, CheckCircle2, ClipboardList, Coins, Users, Workflow, Wrench, type LucideIcon } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUpRight, Bot, Boxes, CheckCircle2, ClipboardList, Coins, Users, Workflow, type LucideIcon } from "lucide-react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { InstanceResourceDeck, type InstanceMetricCard } from "./instance-resource-deck";
 import { AdminPageHeader } from "./page-header";
@@ -26,10 +26,10 @@ export function AdminOverviewPage() {
   const c = data?.counts;
   const tools = data?.tool_analytics;
   const linkedStats: Array<[string, number, LucideIcon, string]> = [
-    ["正在执行", c?.running_task_count ?? 0, Activity, `${paths.admin.issues()}?task_status=running`],
-    ["已完成 Task", c?.completed_task_count ?? 0, CheckCircle2, `${paths.admin.issues()}?task_status=completed`],
-    ["失败 Task", c?.failed_task_count ?? 0, AlertTriangle, `${paths.admin.issues()}?task_status=failed`],
-    ["工具调用", tools?.summary.call_count ?? 0, Wrench, paths.admin.issues()],
+    ["正在执行", c?.running_issue_count ?? 0, Activity, `${paths.admin.issues()}?task_status=running`],
+    ["已完成", c?.completed_issue_count ?? 0, CheckCircle2, `${paths.admin.issues()}?status_category=done`],
+    ["已阻塞", c?.blocked_issue_count ?? 0, AlertTriangle, `${paths.admin.issues()}?status=blocked`],
+    ["Issue 总数", c?.issue_count ?? 0, ClipboardList, paths.admin.issues()],
   ];
   const runningIssuesHref = `${paths.admin.issues()}?task_status=running`;
   const statusRows: Array<[string, number, string, LucideIcon]> = [
@@ -43,7 +43,7 @@ export function AdminOverviewPage() {
   const metricCards: InstanceMetricCard[] = [
     { id: "users", title: "账号数量", value: compact.format(c?.user_count ?? 0), status: "账号总量", meta: `${compact.format(c?.workspace_count ?? 0)} 个 Workspace`, href: paths.admin.users(), icon: Users, accent: "bg-rose-400" },
     { id: "workspaces", title: "Workspace 数量", value: compact.format(c?.workspace_count ?? 0), status: "团队空间", meta: `${compact.format(c?.user_count ?? 0)} 个账号`, href: paths.admin.workspaces(), icon: Boxes, accent: "bg-cyan-400" },
-    { id: "issues", title: "Issue 数量", value: compact.format(c?.issue_count ?? 0), status: `${compact.format(c?.running_issue_count ?? 0)} 个运行中`, meta: `${compact.format(c?.task_count ?? 0)} 个 Task`, href: paths.admin.issues(), icon: ClipboardList, accent: "bg-violet-400" },
+    { id: "issues", title: "Issue 数量", value: compact.format(c?.issue_count ?? 0), status: `${compact.format(c?.running_issue_count ?? 0)} 个运行中`, meta: `${compact.format(c?.completed_issue_count ?? 0)} 个已完成`, href: paths.admin.issues(), icon: ClipboardList, accent: "bg-violet-400" },
     { id: "agents", title: "Agent 数量", value: compact.format(c?.agent_count ?? 0), status: `${compact.format(c?.running_agent_count ?? 0)} 个运行中`, meta: `${compact.format(c?.runtime_count ?? 0)} 个 Runtime`, href: paths.admin.agents(), icon: Bot, accent: "bg-amber-400" },
     { id: "runtimes", title: "Runtime 数量", value: compact.format(c?.runtime_count ?? 0), status: "运行环境", meta: `${compact.format(c?.agent_count ?? 0)} 个 Agent`, href: paths.admin.runtimes(), icon: Workflow, accent: "bg-sky-400" },
     { id: "tasks", title: "Task 数量", value: compact.format(c?.task_count ?? 0), status: `${compact.format(c?.running_task_count ?? 0)} 个运行中`, meta: `${compact.format(c?.completed_task_count ?? 0)} 个已完成`, href: paths.admin.issues(), icon: Activity, accent: "bg-orange-400" },

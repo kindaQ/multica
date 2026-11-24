@@ -38,6 +38,11 @@ SELECT
     (SELECT count(*) FROM "user") AS user_count,
     (SELECT count(*) FROM workspace) AS workspace_count,
     (SELECT count(*) FROM issue) AS issue_count,
+    (SELECT count(*) FROM issue WHERE status = 'blocked') AS blocked_issue_count,
+    (SELECT count(*) FROM issue i WHERE i.status = 'done' OR EXISTS (
+        SELECT 1 FROM issue_status s
+        WHERE s.workspace_id = i.workspace_id AND s.key = i.status AND s.category = 'done'
+    )) AS completed_issue_count,
     (SELECT count(*) FROM agent WHERE archived_at IS NULL) AS agent_count,
     (SELECT count(*) FROM agent_runtime) AS runtime_count,
     (SELECT count(*) FROM agent_task_queue) AS task_count,
@@ -51,19 +56,21 @@ SELECT
 `
 
 type GetInstanceOverviewCountsRow struct {
-	UserCount          int64 `json:"user_count"`
-	WorkspaceCount     int64 `json:"workspace_count"`
-	IssueCount         int64 `json:"issue_count"`
-	AgentCount         int64 `json:"agent_count"`
-	RuntimeCount       int64 `json:"runtime_count"`
-	TaskCount          int64 `json:"task_count"`
-	ActiveTaskCount    int64 `json:"active_task_count"`
-	RunningTaskCount   int64 `json:"running_task_count"`
-	RunningAgentCount  int64 `json:"running_agent_count"`
-	RunningIssueCount  int64 `json:"running_issue_count"`
-	CompletedTaskCount int64 `json:"completed_task_count"`
-	FailedTaskCount    int64 `json:"failed_task_count"`
-	TokenCount         int64 `json:"token_count"`
+	UserCount           int64 `json:"user_count"`
+	WorkspaceCount      int64 `json:"workspace_count"`
+	IssueCount          int64 `json:"issue_count"`
+	BlockedIssueCount   int64 `json:"blocked_issue_count"`
+	CompletedIssueCount int64 `json:"completed_issue_count"`
+	AgentCount          int64 `json:"agent_count"`
+	RuntimeCount        int64 `json:"runtime_count"`
+	TaskCount           int64 `json:"task_count"`
+	ActiveTaskCount     int64 `json:"active_task_count"`
+	RunningTaskCount    int64 `json:"running_task_count"`
+	RunningAgentCount   int64 `json:"running_agent_count"`
+	RunningIssueCount   int64 `json:"running_issue_count"`
+	CompletedTaskCount  int64 `json:"completed_task_count"`
+	FailedTaskCount     int64 `json:"failed_task_count"`
+	TokenCount          int64 `json:"token_count"`
 }
 
 func (q *Queries) GetInstanceOverviewCounts(ctx context.Context) (GetInstanceOverviewCountsRow, error) {
@@ -73,6 +80,8 @@ func (q *Queries) GetInstanceOverviewCounts(ctx context.Context) (GetInstanceOve
 		&i.UserCount,
 		&i.WorkspaceCount,
 		&i.IssueCount,
+		&i.BlockedIssueCount,
+		&i.CompletedIssueCount,
 		&i.AgentCount,
 		&i.RuntimeCount,
 		&i.TaskCount,
