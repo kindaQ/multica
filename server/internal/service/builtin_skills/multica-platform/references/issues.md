@@ -43,8 +43,9 @@ task receives at most one check; checks do not trigger further checks.
 
 ## Feishu issue topics
 
-When issue topics are enabled, notifications use the bot owner's direct-chat
-replies on that issue to locate its topic. This also applies to delegated work
+When issue topics are enabled, replies and notifications for issues created in a
+Feishu group go to that group's issue topic, including after a direct-chat follow-up.
+For other issues, notifications use the bot owner's direct-chat replies to locate the topic. This also applies to delegated work
 and notification supplements without a chat session or issue creation origin.
 The server handles routing; agents only supply the issue and notification content.
 

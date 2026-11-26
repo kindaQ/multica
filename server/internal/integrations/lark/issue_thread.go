@@ -163,6 +163,17 @@ func issueThreadEnabled(workspace db.Workspace) bool {
 	return raw.FeishuIssueTopic != nil && raw.FeishuIssueTopic.Enabled
 }
 
+// issueOriginGroup returns the group designated by the issue's creation.
+func issueOriginGroup(ctx context.Context, q *db.Queries, workspaceID, installationID, issueID pgtype.UUID) (string, error) {
+	chat, err := q.GetFeishuIssueOriginGroup(ctx, db.GetFeishuIssueOriginGroupParams{
+		WorkspaceID: workspaceID, InstallationID: installationID, IssueID: issueID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return chat, err
+}
+
 // issueThreadParams describes one reply that may be attributed to an issue.
 type issueThreadParams struct {
 	WorkspaceID    pgtype.UUID

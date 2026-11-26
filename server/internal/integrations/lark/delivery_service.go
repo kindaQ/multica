@@ -229,19 +229,29 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 			return ProactivePushResult{}, errors.New("Feishu post exceeds 20KB")
 		}
 	}
-	binding, err := s.q.GetChannelUserBindingForMulticaUser(ctx, db.GetChannelUserBindingForMulticaUserParams{
-		InstallationID: inst.ID, MulticaUserID: inst.InstallerUserID,
-	})
-	if err != nil {
-		return ProactivePushResult{}, fmt.Errorf("installation owner has no Feishu identity binding: %w", err)
-	}
 	routeType := "chat"
+	var target proactiveTopicTarget
 	if p.IssueID.Valid {
 		routeType = "issue"
+		group, groupErr := issueOriginGroup(ctx, s.q, p.WorkspaceID, inst.ID, p.IssueID)
+		if groupErr != nil {
+			return ProactivePushResult{}, fmt.Errorf("load issue creation group: %w", groupErr)
+		}
+		if group != "" {
+			target = proactiveTopicTarget{chatID: ChatID(group), chatType: string(ChatTypeGroup)}
+		}
 	}
-	// The push is part of the work that produced it, so it follows that work
-	// into the issue's topic when there is one.
-	target := s.resolveProactiveTopic(ctx, inst, p)
+	var destinationUser pgtype.Text
+	if target.chatID == "" {
+		binding, err := s.q.GetChannelUserBindingForMulticaUser(ctx, db.GetChannelUserBindingForMulticaUserParams{
+			InstallationID: inst.ID, MulticaUserID: inst.InstallerUserID,
+		})
+		if err != nil {
+			return ProactivePushResult{}, fmt.Errorf("installation owner has no Feishu identity binding: %w", err)
+		}
+		destinationUser = textOrNull(binding.ChannelUserID)
+		target = s.resolveProactiveTopic(ctx, inst, p)
+	}
 	delivery, err := s.q.GetProactiveDeliveryByKey(ctx, db.GetProactiveDeliveryByKeyParams{
 		InstallationID: inst.ID, RequestKey: textOrNull(p.IdempotencyKey),
 	})
@@ -302,7 +312,7 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 			WorkspaceID: p.WorkspaceID, InstallationID: inst.ID, ChannelType: channelTypeFeishu,
 			RequestKey: textOrNull(p.IdempotencyKey), RouteType: routeType, ReplyPolicy: p.ReplyPolicy,
 			ChatSessionID: chatSessionID, IssueID: p.IssueID, AgentID: p.AgentID, SourceUserID: inst.InstallerUserID,
-			DestinationChannelUserID: textOrNull(binding.ChannelUserID),
+			DestinationChannelUserID: destinationUser,
 			DestinationChatID:        textOrNull(string(target.chatID)),
 			ChatType:                 textOrNull(target.chatType),
 		})
@@ -368,10 +378,11 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 		}
 	}
 	duplicate := delivery.Status == "sent" && notificationPartsSent(messages, key, attachments)
-	// Preserve the destination selected for proactive messages, including owner DMs.
-	if delivery.Kind == "proactive_push" {
+	// Supplements for earlier deliveries also follow the creation group.
+	if delivery.Kind == "proactive_push" || target.chatType == string(ChatTypeGroup) {
+		delivery.ChatType = textOrNull(target.chatType)
 		delivery.DestinationChatID = textOrNull(string(target.chatID))
-		delivery.DestinationChannelUserID = textOrNull(binding.ChannelUserID)
+		delivery.DestinationChannelUserID = destinationUser
 		delivery.DestinationMessageID = textOrNull(target.root)
 		delivery.DestinationThreadID = textOrNull(target.root)
 	}

@@ -105,7 +105,7 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 		if steering {
 			deliveryTaskID = pgtype.UUID{}
 		}
-		delivery, deliveryErr := qtx.CreateChannelDelivery(ctx, db.CreateChannelDeliveryParams{
+		params := db.CreateChannelDeliveryParams{
 			WorkspaceID:          issue.WorkspaceID,
 			InstallationID:       p.Installation.ID,
 			ChannelType:          channelTypeFeishu,
@@ -120,7 +120,20 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 			DestinationThreadID:  textOrNull(p.Message.Source.ThreadID),
 			DestinationMessageID: textOrNull(p.Message.MessageID),
 			ChatType:             textOrNull(string(p.Message.Source.ChatType)),
-		})
+		}
+		if !steering {
+			group, err := issueOriginGroup(ctx, qtx, issue.WorkspaceID, p.Installation.ID, issue.ID)
+			if err != nil {
+				return engine.IssueIngressResult{}, fmt.Errorf("load issue creation group: %w", err)
+			}
+			if group != "" && group != p.Message.Source.ChatID {
+				params.DestinationChatID = textOrNull(group)
+				params.ChatType = textOrNull(string(ChatTypeGroup))
+				params.DestinationMessageID = pgtype.Text{}
+				params.DestinationThreadID = pgtype.Text{}
+			}
+		}
+		delivery, deliveryErr := qtx.CreateChannelDelivery(ctx, params)
 		if deliveryErr != nil {
 			return engine.IssueIngressResult{}, fmt.Errorf("create delivery intent: %w", deliveryErr)
 		}

@@ -19,6 +19,8 @@
 
 ## Issue replies
 
+- `issue_ingester.go`, `delivery_service.go`, and `GetFeishuIssueOriginGroup` in `channel.sql`: route replies and notifications to the issue creation group.
+
 - `server/internal/integrations/lark/internal_comment.go`: identifies internal `/note` comments and agent/squad handoffs using the same command and mention boundaries as Issue routing.
 - `server/internal/integrations/lark/outbound.go` and `delivery_service.go`: exclude internal comments and their attachments from automatic forwarding and explicit comment supplements.
 - `server/internal/handler/lark.go`: returns a specific error for internal-comment supplements, directing the caller to send a separate user-facing notification.

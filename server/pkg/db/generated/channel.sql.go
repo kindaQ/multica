@@ -2574,6 +2574,37 @@ func (q *Queries) GetChannelUserBindingForMulticaUser(ctx context.Context, arg G
 	return i, err
 }
 
+const getFeishuIssueOriginGroup = `-- name: GetFeishuIssueOriginGroup :one
+SELECT COALESCE(NULLIF(task.config->>'chat_id', ''), task.channel_chat_id,
+                NULLIF(binding.config->>'chat_id', ''), binding.channel_chat_id, '')::text AS chat_id
+FROM issue i
+JOIN workspace w ON w.id = i.workspace_id
+LEFT JOIN channel_task_delivery task ON i.origin_type = 'agent_create'
+  AND task.task_id = i.origin_id AND task.installation_id = $1
+  AND task.channel_type = 'feishu' AND task.chat_type = 'group'
+LEFT JOIN channel_chat_session_binding binding ON i.origin_type = 'lark_chat'
+  AND binding.chat_session_id = i.origin_id AND binding.installation_id = $1
+  AND binding.channel_type = 'feishu' AND binding.chat_type = 'group'
+WHERE i.id = $2 AND i.workspace_id = $3
+  AND w.settings @> '{"feishu_issue_thread":{"enabled":true}}'::jsonb
+  AND (task.task_id IS NOT NULL OR binding.id IS NOT NULL)
+`
+
+type GetFeishuIssueOriginGroupParams struct {
+	InstallationID pgtype.UUID `json:"installation_id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+}
+
+// The creation task stores its inbound destination. A Feishu /issue command
+// stores the originating session on the issue itself.
+func (q *Queries) GetFeishuIssueOriginGroup(ctx context.Context, arg GetFeishuIssueOriginGroupParams) (string, error) {
+	row := q.db.QueryRow(ctx, getFeishuIssueOriginGroup, arg.InstallationID, arg.IssueID, arg.WorkspaceID)
+	var chat_id string
+	err := row.Scan(&chat_id)
+	return chat_id, err
+}
+
 const getIssueChatThread = `-- name: GetIssueChatThread :one
 SELECT id, workspace_id, installation_id, issue_id, chat_id, root_message_id, created_at, updated_at FROM issue_chat_thread
 WHERE workspace_id = $1 AND installation_id = $2
@@ -4892,7 +4923,7 @@ func (q *Queries) TombstoneChannelMediaPendingObject(ctx context.Context, arg To
 const tryClaimIssueChatThread = `-- name: TryClaimIssueChatThread :one
 INSERT INTO issue_chat_thread (workspace_id, installation_id, issue_id, chat_id, root_message_id)
 VALUES ($1, $2, $3, $4, '')
-ON CONFLICT (workspace_id, installation_id, issue_id, chat_id) DO NOTHING
+ON CONFLICT (workspace_id, installation_id, issue_id) DO NOTHING
 RETURNING id, workspace_id, installation_id, issue_id, chat_id, root_message_id, created_at, updated_at
 `
 

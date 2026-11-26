@@ -10,11 +10,13 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
 	"github.com/multica-ai/multica/server/internal/integrations/channel/engine"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 type commentNotificationClient struct {
@@ -436,5 +438,72 @@ func TestSupplementIncludesImagesFilesAndRetriesOnlyFailedParts(t *testing.T) {
 	}
 	if !strings.Contains(client.body, "key_photo.png") {
 		t.Fatal("supplement has no image")
+	}
+}
+
+func TestGroupCreatedIssueRepliesAndNotifications(t *testing.T) {
+	for _, origin := range []string{"agent_create", "lark_chat"} {
+		t.Run(origin, func(t *testing.T) {
+			f, h, client := commentNotificationFixture(t)
+			ctx := context.Background()
+			var settings, installation string
+			dbfx.QueryRow(t, "SELECT settings::text FROM workspace WHERE id=$1", testWorkspaceID).Scan(&settings)
+			dbfx.Cleanup(t, "UPDATE workspace SET settings=$2::jsonb WHERE id=$1", testWorkspaceID, settings)
+			dbfx.Exec(t, `UPDATE workspace SET settings=settings || '{"feishu_issue_thread":{"enabled":true}}'::jsonb WHERE id=$1`, testWorkspaceID)
+			dbfx.QueryRow(t, "SELECT id::text FROM channel_installation WHERE agent_id=$1", f.agent).Scan(&installation)
+			group, root := "oc_group_"+f.issue, "om_root_"+f.issue
+			session := dbfx.ChatSession(t, f.agent)
+			binding := dbfx.Insert(t, "channel_chat_session_binding", testutil.Cols{
+				"chat_session_id": session, "installation_id": installation, "channel_type": "feishu",
+				"channel_chat_id": group + ":agent:" + f.agent, "chat_type": "group", "agent_id": f.agent,
+				"config": fmt.Sprintf(`{"chat_id":%q}`, group),
+			})
+			originID := session
+			if origin == "agent_create" {
+				originID = dbfx.Task(t, f.agent, testutil.Cols{"chat_session_id": session, "runtime_id": f.runtime, "status": "completed"})
+				dbfx.InsertNoID(t, "channel_task_delivery", testutil.Cols{
+					"task_id": originID, "binding_id": binding, "installation_id": installation, "channel_type": "feishu",
+					"channel_chat_id": group + ":agent:" + f.agent, "chat_type": "group", "route_revision": 1,
+					"config": fmt.Sprintf(`{"chat_id":%q}`, group),
+				}, "task_id=$1", originID)
+			}
+			dbfx.Exec(t, "UPDATE issue SET origin_type=$2,origin_id=$3 WHERE id=$1", f.issue, origin, originID)
+			dbfx.Insert(t, "issue_chat_thread", testutil.Cols{"workspace_id": testWorkspaceID, "installation_id": installation,
+				"issue_id": f.issue, "chat_id": group, "root_message_id": root})
+			dbfx.Insert(t, "channel_delivery", testutil.Cols{"workspace_id": testWorkspaceID, "installation_id": installation,
+				"channel_type": "feishu", "kind": "conversation_reply", "route_type": "issue", "reply_policy": "issue_route",
+				"issue_id": f.issue, "source_user_id": testUserID, "destination_chat_id": "oc_private", "chat_type": "p2p"})
+			comment := f.comment(t, "准备评审")
+			body := map[string]any{"issue_id": f.issue, "comment_id": comment, "event": "approval_required"}
+			callCommentNotification(t, h, f, body, 200)
+			callCommentNotification(t, h, f, body, 200)
+			if client.sends != 1 || string(client.chat) != group || client.reply.MessageID != root || !client.reply.InThread {
+				t.Fatalf("notification sends=%d chat=%s target=%+v", client.sends, client.chat, client.reply)
+			}
+			dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", f.issue)
+			dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", f.task)
+			ingester := lark.NewIssueIngester(h.Queries, testPool, h.TaskService, nil)
+			result, err := ingester.IngestIssueMessage(ctx, engine.IssueIngressParams{
+				IssueID:      parseUUID(f.issue),
+				Installation: engine.ResolvedInstallation{ID: parseUUID(installation), WorkspaceID: parseUUID(testWorkspaceID), AgentID: parseUUID(f.agent)},
+				Sender:       engine.ResolvedIdentity{UserID: parseUUID(testUserID)},
+				Message:      channel.InboundMessage{Text: "继续处理", MessageID: "om_private", Source: channel.Source{ChatID: "oc_private", ChatType: channel.ChatTypeP2P, ThreadID: "omt_private"}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			deliveries, err := h.Queries.ListChannelDeliveriesByTask(ctx, result.TaskID)
+			if err != nil || len(deliveries) != 1 {
+				t.Fatalf("deliveries=%v err=%v", deliveries, err)
+			}
+			d := deliveries[0]
+			if d.DestinationChatID.String != group || d.ChatType.String != "group" || d.DestinationThreadID.Valid || d.DestinationMessageID.Valid {
+				t.Fatalf("reply destination=%+v", d)
+			}
+			_, err = h.Queries.TryClaimIssueChatThread(ctx, db.TryClaimIssueChatThreadParams{WorkspaceID: d.WorkspaceID, InstallationID: d.InstallationID, IssueID: d.IssueID, ChatID: "oc_private"})
+			if !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatalf("another conversation claimed the same issue: %v", err)
+			}
+		})
 	}
 }

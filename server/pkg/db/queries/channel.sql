@@ -2010,6 +2010,23 @@ LIMIT 1;
 DELETE FROM channel_user_binding
 WHERE installation_id = $1 AND multica_user_id = $2 AND channel_user_id <> $3;
 
+-- name: GetFeishuIssueOriginGroup :one
+-- The creation task stores its inbound destination. A Feishu /issue command
+-- stores the originating session on the issue itself.
+SELECT COALESCE(NULLIF(task.config->>'chat_id', ''), task.channel_chat_id,
+                NULLIF(binding.config->>'chat_id', ''), binding.channel_chat_id, '')::text AS chat_id
+FROM issue i
+JOIN workspace w ON w.id = i.workspace_id
+LEFT JOIN channel_task_delivery task ON i.origin_type = 'agent_create'
+  AND task.task_id = i.origin_id AND task.installation_id = @installation_id
+  AND task.channel_type = 'feishu' AND task.chat_type = 'group'
+LEFT JOIN channel_chat_session_binding binding ON i.origin_type = 'lark_chat'
+  AND binding.chat_session_id = i.origin_id AND binding.installation_id = @installation_id
+  AND binding.channel_type = 'feishu' AND binding.chat_type = 'group'
+WHERE i.id = @issue_id AND i.workspace_id = @workspace_id
+  AND w.settings @> '{"feishu_issue_thread":{"enabled":true}}'::jsonb
+  AND (task.task_id IS NOT NULL OR binding.id IS NOT NULL);
+
 -- name: GetLatestIssueDirectChatForUser :one
 -- User replies to an issue establish its recipient's conversation even when
 -- the issue was created outside a chat and later work runs without a session.
@@ -2044,7 +2061,7 @@ LIMIT 1;
 -- GetIssueChatThread, which takes a fresh snapshot.
 INSERT INTO issue_chat_thread (workspace_id, installation_id, issue_id, chat_id, root_message_id)
 VALUES (@workspace_id, @installation_id, @issue_id, @chat_id, '')
-ON CONFLICT (workspace_id, installation_id, issue_id, chat_id) DO NOTHING
+ON CONFLICT (workspace_id, installation_id, issue_id) DO NOTHING
 RETURNING *;
 
 -- name: GetIssueChatThread :one
