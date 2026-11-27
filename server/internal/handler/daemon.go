@@ -2892,7 +2892,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 				ID:          effectiveTriggerUUID,
 				WorkspaceID: runtime.WorkspaceID,
 			}); err == nil && !comment.DeletedAt.Valid {
-				resp.TriggerCommentContent = comment.Content
+				resp.TriggerCommentContent = comment.Content + protocol.FeishuDiscussionBlock(comment.FeishuDiscussion.String)
 				resp.TriggerThreadID = uuidToString(comment.ID)
 				if comment.ParentID.Valid {
 					if root, err := h.Queries.GetCommentThreadRootID(r.Context(), comment.ID); err == nil {
@@ -4858,7 +4858,7 @@ func (h *Handler) buildCoalescedCommentData(ctx context.Context, workspaceID pgt
 			ID:         uuidToString(comment.ID),
 			ThreadID:   uuidToString(comment.ID),
 			AuthorType: comment.AuthorType,
-			Content:    comment.Content,
+			Content:    comment.Content + protocol.FeishuDiscussionBlock(comment.FeishuDiscussion.String),
 			CreatedAt:  timestampToString(comment.CreatedAt),
 		}
 		if comment.ParentID.Valid {

@@ -188,7 +188,7 @@ func (e *inboundEnricher) Enrich(ctx context.Context, msg InboundMessage, creds 
 	var recentItems []LarkMessage
 	var recentErr error
 	if wantRecent {
-		recentItems, recentErr = e.fetchRecentItems(ctx, creds, msg)
+		recentItems, recentErr = e.fetchRecentItems(ctx, creds, msg, "")
 	}
 	var quotedItems []LarkMessage
 	var quotedErr error
@@ -226,11 +226,13 @@ func (e *inboundEnricher) Enrich(ctx context.Context, msg InboundMessage, creds 
 			b.WriteString(e.renderRecentContextBlock(recentItems, names))
 		}
 	}
+	msg.RecentDiscussion = b.String()
 	if msg.ParentID != "" {
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
 		}
-		b.WriteString(e.renderQuotedBlock(msg.ParentID, quotedItems, quotedErr, names))
+		msg.SelectedDiscussion = e.renderQuotedBlock(msg.ParentID, quotedItems, quotedErr, names)
+		b.WriteString(msg.SelectedDiscussion)
 		msg.HasSelectedContext = true
 	}
 
@@ -243,6 +245,7 @@ func (e *inboundEnricher) Enrich(ctx context.Context, msg InboundMessage, creds 
 		} else {
 			core = e.renderForwardedItems(forwardItems, msg.MessageID, names)
 		}
+		msg.SelectedDiscussion = joinDiscussion(msg.SelectedDiscussion, core)
 	} else {
 		core = msg.Body
 		// Label the user's own message with their real name so the agent
@@ -318,7 +321,7 @@ func (e *inboundEnricher) resolveNames(ctx context.Context, creds InstallationCr
 // failure degrades exactly like the chat path and NEVER falls back to a
 // chat-wide fetch (that would re-open the leak). Outside a topic the chat
 // path is unchanged: anchored to the trigger time via end_time.
-func (e *inboundEnricher) fetchRecentItems(ctx context.Context, creds InstallationCredentials, msg InboundMessage) ([]LarkMessage, error) {
+func (e *inboundEnricher) fetchRecentItems(ctx context.Context, creds InstallationCredentials, msg InboundMessage, sinceMessageID string) ([]LarkMessage, error) {
 	if msg.ChatID == "" {
 		classified := classifyRecentContextFetchError(errRecentContextChannelUnbound)
 		e.logRecentContextFetchFailure(msg, errRecentContextChannelUnbound, classified, 0)
@@ -337,6 +340,7 @@ func (e *inboundEnricher) fetchRecentItems(ctx context.Context, creds Installati
 		// Topic-scoped fetch: no end_time (the thread container rejects it);
 		// the window is anchored client-side below.
 		params.ThreadID = msg.ThreadID
+		params.SinceMessageID = sinceMessageID
 	} else {
 		// 0 tells the client "no end_time" (newest N).
 		params.EndTime = triggerMillis / 1000

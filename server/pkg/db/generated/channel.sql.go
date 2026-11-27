@@ -2674,6 +2674,53 @@ func (q *Queries) GetIssueChatThreadByRootMessage(ctx context.Context, arg GetIs
 	return i, err
 }
 
+const getLatestFeishuTopicQuestion = `-- name: GetLatestFeishuTopicQuestion :one
+SELECT m.channel_message_id, c.content
+FROM channel_delivery d
+JOIN activity_log a ON a.id = d.id AND a.workspace_id = d.workspace_id AND a.issue_id = d.issue_id
+JOIN channel_delivery_message m ON m.delivery_id = d.id AND m.ordinal = 0
+JOIN comment c ON c.id = m.source_comment_id AND c.workspace_id = d.workspace_id AND c.issue_id = d.issue_id
+JOIN issue_chat_thread t ON t.installation_id = d.installation_id AND t.issue_id = d.issue_id
+    AND t.workspace_id = d.workspace_id AND t.chat_id = $1
+WHERE d.workspace_id = $2 AND d.issue_id = $3 AND d.installation_id = $4
+    AND t.root_message_id = $5 AND d.destination_chat_id = t.chat_id
+    AND a.action = 'channel_notification' AND a.details->>'event' IN ('human_required', 'discovery_question')
+    AND m.status = 'sent' AND m.channel_message_id IS NOT NULL AND c.deleted_at IS NULL
+    AND m.created_at <= a.created_at AND a.created_at <= $6
+    AND m.sent_at >= t.created_at AND m.sent_at <= $6
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 1
+`
+
+type GetLatestFeishuTopicQuestionParams struct {
+	ChatID         string             `json:"chat_id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	IssueID        pgtype.UUID        `json:"issue_id"`
+	InstallationID pgtype.UUID        `json:"installation_id"`
+	RootMessageID  string             `json:"root_message_id"`
+	TriggerTime    pgtype.Timestamptz `json:"trigger_time"`
+}
+
+type GetLatestFeishuTopicQuestionRow struct {
+	ChannelMessageID pgtype.Text `json:"channel_message_id"`
+	Content          string      `json:"content"`
+}
+
+// The first sent part identifies the question in Feishu, even for multipart
+// notifications. Only a question delivered to this issue's group is eligible.
+func (q *Queries) GetLatestFeishuTopicQuestion(ctx context.Context, arg GetLatestFeishuTopicQuestionParams) (GetLatestFeishuTopicQuestionRow, error) {
+	row := q.db.QueryRow(ctx, getLatestFeishuTopicQuestion,
+		arg.ChatID,
+		arg.WorkspaceID,
+		arg.IssueID,
+		arg.InstallationID,
+		arg.RootMessageID,
+		arg.TriggerTime,
+	)
+	var i GetLatestFeishuTopicQuestionRow
+	err := row.Scan(&i.ChannelMessageID, &i.Content)
+	return i, err
+}
+
 const getLatestIssueDirectChatForUser = `-- name: GetLatestIssueDirectChatForUser :one
 SELECT COALESCE(destination_chat_id, '') AS chat_id
 FROM channel_delivery
@@ -3150,7 +3197,7 @@ func (q *Queries) GetProactiveDeliveryByKey(ctx context.Context, arg GetProactiv
 }
 
 const getSentProactiveIssueCommentForTaskAndKey = `-- name: GetSentProactiveIssueCommentForTaskAndKey :one
-SELECT c.id, c.issue_id, c.author_type, c.author_id, c.content, c.type, c.created_at, c.updated_at, c.parent_id, c.workspace_id, c.resolved_at, c.resolved_by_type, c.resolved_by_id, c.source_task_id, c.quick_action_id, c.via_plugin_id, c.revision, c.recovery_settled_at, c.deleted_at, c.suppressed_agent_ids
+SELECT c.id, c.issue_id, c.author_type, c.author_id, c.content, c.type, c.created_at, c.updated_at, c.parent_id, c.workspace_id, c.resolved_at, c.resolved_by_type, c.resolved_by_id, c.source_task_id, c.quick_action_id, c.via_plugin_id, c.revision, c.recovery_settled_at, c.deleted_at, c.suppressed_agent_ids, c.feishu_discussion
 FROM comment c
 JOIN channel_delivery_message m ON m.source_comment_id = c.id
 JOIN channel_delivery d ON d.id = m.delivery_id
@@ -3208,6 +3255,7 @@ func (q *Queries) GetSentProactiveIssueCommentForTaskAndKey(ctx context.Context,
 		&i.RecoverySettledAt,
 		&i.DeletedAt,
 		&i.SuppressedAgentIds,
+		&i.FeishuDiscussion,
 	)
 	return i, err
 }

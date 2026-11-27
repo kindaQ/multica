@@ -3,12 +3,15 @@ package handler
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
@@ -17,6 +20,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 type commentNotificationClient struct {
@@ -482,7 +486,7 @@ func TestGroupCreatedIssueRepliesAndNotifications(t *testing.T) {
 			}
 			dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", f.issue)
 			dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", f.task)
-			ingester := lark.NewIssueIngester(h.Queries, testPool, h.TaskService, nil)
+			ingester := lark.NewIssueIngester(h.Queries, testPool, h.TaskService, nil, nil, nil)
 			result, err := ingester.IngestIssueMessage(ctx, engine.IssueIngressParams{
 				IssueID:      parseUUID(f.issue),
 				Installation: engine.ResolvedInstallation{ID: parseUUID(installation), WorkspaceID: parseUUID(testWorkspaceID), AgentID: parseUUID(f.agent)},
@@ -503,6 +507,85 @@ func TestGroupCreatedIssueRepliesAndNotifications(t *testing.T) {
 			_, err = h.Queries.TryClaimIssueChatThread(ctx, db.TryClaimIssueChatThreadParams{WorkspaceID: d.WorkspaceID, InstallationID: d.InstallationID, IssueID: d.IssueID, ChatID: "oc_private"})
 			if !errors.Is(err, pgx.ErrNoRows) {
 				t.Fatalf("another conversation claimed the same issue: %v", err)
+			}
+		})
+	}
+}
+
+type clarificationHistoryClient struct {
+	lark.APIClient
+	since string
+	err   error
+}
+
+func (c *clarificationHistoryClient) DecryptAppSecret(lark.Installation) (string, error) {
+	return "test", nil
+}
+func (c *clarificationHistoryClient) ListChatMessages(_ context.Context, _ lark.InstallationCredentials, p lark.ListMessagesParams) ([]lark.LarkMessage, error) {
+	c.since = p.SinceMessageID
+	if c.err != nil {
+		return nil, c.err
+	}
+	return []lark.LarkMessage{{ThreadID: "topic", MessageID: "early-answer", MessageType: "text", SenderID: "pm",
+		SenderType: "user", Content: `{"text":"保留历史成绩"}`, CreateTime: "1000"}}, nil
+}
+func (*clarificationHistoryClient) BatchGetUsers(context.Context, lark.InstallationCredentials, []string) (map[string]string, error) {
+	return map[string]string{"pm": "产品"}, nil
+}
+
+func TestFeishuClarificationReachesTaskWithoutPostingDiscussion(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want []string
+	}{
+		{"full topic", nil, []string{"历史成绩如何处理？", "[产品]: 保留历史成绩"}},
+		{"unavailable topic", errors.New("history unavailable"), []string{"history incomplete", "最近的一条答复"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			f, h, _ := commentNotificationFixture(t)
+			var installation string
+			dbfx.QueryRow(t, "SELECT id::text FROM channel_installation WHERE agent_id=$1", f.agent).Scan(&installation)
+			dbfx.Insert(t, "issue_chat_thread", testutil.Cols{"workspace_id": testWorkspaceID, "installation_id": installation,
+				"issue_id": f.issue, "chat_id": "group", "root_message_id": "root"})
+			question := f.comment(t, "历史成绩如何处理？")
+			delivery := f.delivery(t, question, "question-notification", "sent")
+			dbfx.Exec(t, "UPDATE channel_delivery SET installation_id=$2, destination_chat_id='group' WHERE id=$1", delivery, installation)
+			dbfx.Exec(t, "UPDATE channel_delivery_message SET channel_message_id='sent-question',sent_at=now() WHERE delivery_id=$1", delivery)
+			f.event(t, delivery, "human_required")
+			dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", f.task)
+			dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", f.issue)
+			client := &clarificationHistoryClient{err: tc.err}
+			lm := lark.InboundMessage{ChatType: lark.ChatTypeGroup, ChatID: "group", ThreadID: "topic", RootID: "root",
+				MessageID: "mention", AddressedToBot: true, CreateTime: strconv.FormatInt(time.Now().Add(time.Second).UnixMilli(), 10),
+				CommandBody: "按答复更新 PRD", SelectedDiscussion: "https://example.test/prd", RecentDiscussion: "最近的一条答复"}
+			raw, err := json.Marshal(lm)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := lark.NewIssueIngester(h.Queries, testPool, h.TaskService, nil, client, client).IngestIssueMessage(ctx, engine.IssueIngressParams{
+				IssueID: parseUUID(f.issue), Installation: engine.ResolvedInstallation{ID: parseUUID(installation),
+					WorkspaceID: parseUUID(testWorkspaceID), AgentID: parseUUID(f.agent), Platform: lark.Installation{}},
+				Sender: engine.ResolvedIdentity{UserID: parseUUID(testUserID)}, Message: channel.InboundMessage{
+					MessageID: lm.MessageID, Raw: raw, CommandText: lm.CommandBody, Source: channel.Source{ChatID: "group", ThreadID: "topic", ChatType: channel.ChatTypeGroup}},
+			})
+			if err != nil || client.since != "sent-question" {
+				t.Fatalf("ingest=%+v question=%q err=%v", result, client.since, err)
+			}
+			comment, err := h.Queries.GetComment(ctx, result.CommentID)
+			if err != nil || comment.Content != lm.CommandBody || dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id=$1 AND author_type='member'", f.issue) != 1 {
+				t.Fatalf("visible comment=%q err=%v", comment.Content, err)
+			}
+			publicJSON, err := json.Marshal(comment)
+			if err != nil || strings.Contains(string(publicJSON), lm.SelectedDiscussion) {
+				t.Fatal("discussion exposed in the comment response")
+			}
+			claim := claimCommentDeliveryFixture(t, commentDeliveryFixture{runtimeID: f.runtime}, protocol.DaemonCapabilityCoalescedCommentsV1)
+			for _, text := range append([]string{lm.CommandBody, lm.SelectedDiscussion}, tc.want...) {
+				if strings.Count(claim.TriggerCommentContent, text) != 1 {
+					t.Fatalf("claim missing or duplicating %q: %q", text, claim.TriggerCommentContent)
+				}
 			}
 		})
 	}

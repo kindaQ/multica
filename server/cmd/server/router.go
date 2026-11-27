@@ -684,7 +684,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				feishuResolvers := lark.NewFeishuResolverSet(
 					cs, feishuSession, auditLogger, resolverReplier, typingIndicator, mediaResolver,
 				)
-				feishuResolvers.Issue = lark.NewIssueIngester(queries, pool, h.TaskService, bus)
+				feishuResolvers.Issue = lark.NewIssueIngester(queries, pool, h.TaskService, bus, larkClient, installSvc)
 				channelRouter.Register(channel.TypeFeishu, feishuResolvers)
 				slog.Info("lark inbound pipeline wired", "connector", connectorLabel)
 

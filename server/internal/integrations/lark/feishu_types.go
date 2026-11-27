@@ -60,6 +60,11 @@ type InboundMessage struct {
 	// THIS, not the enriched Body.
 	CommandBody string
 
+	// Kept separately so an Issue task can receive background without copying
+	// it into the member's visible comment or parsing it as a command.
+	RecentDiscussion   string `json:",omitempty"`
+	SelectedDiscussion string `json:",omitempty"`
+
 	// HasSelectedContext is set when enrichment renders an explicitly selected
 	// quote or forward; automatic recent context does not set it.
 	HasSelectedContext bool

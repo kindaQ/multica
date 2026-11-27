@@ -11,6 +11,9 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         overrides:
+          - column: "*.feishu_discussion"
+            go_type: "github.com/jackc/pgx/v5/pgtype.Text"
+            go_struct_tag: 'json:"-"'
           - column: "issue_wakeup.condition"
             go_type: "encoding/json.RawMessage"
             nullable: true

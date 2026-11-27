@@ -705,18 +705,9 @@ func (c *httpAPIClient) GetMessage(ctx context.Context, creds InstallationCreden
 // silently gets the max rather than a 400 from Lark.
 const larkListMessagesMaxPageSize = 50
 
-// ListChatMessages retrieves a bounded, recent window of messages via
-// GET /open-apis/im/v1/messages. Where GetMessage fetches a single message
-// by id, this lists a conversation; it backs the enricher's group-context
-// prefetch. The container is chat (container_id_type=chat) by default, or a
-// single Lark topic (container_id_type=thread) when p.ThreadID is set — the
-// thread container keeps a topic @-mention from seeing sibling topics that
-// share the chat_id (#5835). We pass sort_type=ByCreateTimeDesc so the
-// newest messages come first and a small page_size captures "the last N"
-// without paginating, keeping the inbound ACK path's fan-out to a single
-// round-trip. user_id_type=open_id matches the identifiers the rest of the
-// package keys on; body.content is forwarded verbatim for the enricher's
-// flattener to interpret.
+// ListChatMessages reads the most recent page in a chat or topic. When
+// SinceMessageID identifies a clarification in that topic, it continues
+// through older pages until it reaches the clarification.
 func (c *httpAPIClient) ListChatMessages(ctx context.Context, creds InstallationCredentials, p ListMessagesParams) ([]LarkMessage, error) {
 	if p.ChatID == "" {
 		return nil, errors.New("lark http client: missing chat_id")
@@ -746,30 +737,43 @@ func (c *httpAPIClient) ListChatMessages(ctx context.Context, creds Installation
 	q.Set("sort_type", "ByCreateTimeDesc")
 	q.Set("page_size", strconv.Itoa(size))
 	q.Set("user_id_type", "open_id")
-	path := "/open-apis/im/v1/messages?" + q.Encode()
-
-	var resp struct {
-		Code int    `json:"code"`
-		Msg  string `json:"msg"`
-		Data struct {
-			Items []larkRESTMessageItem `json:"items"`
-		} `json:"data"`
-	}
-	if err := c.doAuthedJSON(ctx, creds, http.MethodGet, path, nil, &resp); err != nil {
-		return nil, fmt.Errorf("lark http client: list chat messages: %w", err)
-	}
-	if resp.Code != 0 {
-		if isTokenError(resp.Code) {
-			c.invalidateToken(creds.AppID)
+	var items []LarkMessage
+	seenPages := make(map[string]bool)
+	for {
+		var resp struct {
+			Code int    `json:"code"`
+			Msg  string `json:"msg"`
+			Data struct {
+				Items     []larkRESTMessageItem `json:"items"`
+				HasMore   bool                  `json:"has_more"`
+				PageToken string                `json:"page_token"`
+			} `json:"data"`
 		}
-		return nil, fmt.Errorf("lark http client: list chat messages: code=%d msg=%q", resp.Code, resp.Msg)
+		path := "/open-apis/im/v1/messages?" + q.Encode()
+		if err := c.doAuthedJSON(ctx, creds, http.MethodGet, path, nil, &resp); err != nil {
+			return nil, fmt.Errorf("lark http client: list chat messages: %w", err)
+		}
+		if resp.Code != 0 {
+			if isTokenError(resp.Code) {
+				c.invalidateToken(creds.AppID)
+			}
+			return nil, fmt.Errorf("lark http client: list chat messages: code=%d msg=%q", resp.Code, resp.Msg)
+		}
+		for _, it := range resp.Data.Items {
+			if p.ThreadID != "" && it.ThreadID == p.ThreadID && p.SinceMessageID != "" && it.MessageID == p.SinceMessageID {
+				return items, nil
+			}
+			items = append(items, it.normalize())
+		}
+		if p.SinceMessageID == "" || p.ThreadID == "" {
+			return items, nil
+		}
+		if !resp.Data.HasMore || resp.Data.PageToken == "" || seenPages[resp.Data.PageToken] {
+			return nil, errors.New("lark: clarification message not found in topic history")
+		}
+		seenPages[resp.Data.PageToken] = true
+		q.Set("page_token", resp.Data.PageToken)
 	}
-
-	out := make([]LarkMessage, 0, len(resp.Data.Items))
-	for _, it := range resp.Data.Items {
-		out = append(out, it.normalize())
-	}
-	return out, nil
 }
 
 // DownloadMessageResource obtains a binary message resource (image, video,

@@ -3,6 +3,7 @@ package lark
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -169,5 +170,38 @@ func TestHTTPClient_ListChatMessagesMissingChatID(t *testing.T) {
 	c := newTestClient(fake, time.Now)
 	if _, err := c.ListChatMessages(context.Background(), testCreds(), ListMessagesParams{}); err == nil {
 		t.Fatalf("want error for empty chat id")
+	}
+}
+
+func TestListTopicRepliesSinceQuestion(t *testing.T) {
+	fake := newLarkFake(t)
+	fake.stubToken("tok", 7200)
+	var pages []string
+	fake.mux.HandleFunc("/open-apis/im/v1/messages", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("container_id_type") != "thread" || q.Get("container_id") != "topic" || q.Get("sort_type") != "ByCreateTimeDesc" {
+			t.Errorf("wrong topic lookup: %v", q)
+		}
+		page := q.Get("page_token")
+		pages = append(pages, page)
+		var ids []string
+		if page == "older" {
+			ids = []string{"2", "1", "question", "before"}
+		} else {
+			for i := 12; i >= 3; i-- {
+				ids = append(ids, strconv.Itoa(i))
+			}
+		}
+		var items []map[string]string
+		for _, id := range ids {
+			items = append(items, map[string]string{"thread_id": "topic", "message_id": id})
+		}
+		writeJSON(w, map[string]any{"data": map[string]any{"items": items, "has_more": page == "", "page_token": "older"}})
+	})
+	got, err := newTestClient(fake, time.Now).ListChatMessages(context.Background(), testCreds(), ListMessagesParams{
+		ChatID: "group", ThreadID: "topic", PageSize: 10, SinceMessageID: "question",
+	})
+	if err != nil || len(got) != 12 || got[0].MessageID != "12" || got[11].MessageID != "1" || len(pages) != 2 {
+		t.Fatalf("replies=%v pages=%v err=%v", got, pages, err)
 	}
 }

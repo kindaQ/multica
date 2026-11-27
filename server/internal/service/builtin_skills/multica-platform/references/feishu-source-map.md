@@ -34,3 +34,5 @@
 
 - `server/internal/integrations/lark/proactive_attachments.go`: saves proactive post images from the sent message on their Issue comment and checks all message parts before treating retries as complete.
 - `server/internal/handler/lark_comment_notification_test.go`: verifies internal-comment rejection, proactive image persistence, supplements with images/files, concurrent deduplication, and partial-send recovery.
+
+- `inbound_enricher.go` and `issue_discussion.go` collect the reference messages for an addressed Issue turn. `GetLatestFeishuTopicQuestion` in `channel.sql` identifies the delivered clarification. The claim handler in `daemon.go` includes the discussion as reference material in the task input.

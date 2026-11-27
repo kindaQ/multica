@@ -49,7 +49,7 @@ func IssueSteerCapability(metadata []byte) bool {
 
 // PrepareIssueSteer is called inside the source-comment transaction when available.
 // It never creates, cancels or queues an execution. Unsupported is a business result.
-func (s *TaskService) PrepareIssueSteer(ctx context.Context, q *db.Queries, issue db.Issue, agentID, commentID, deliveryID pgtype.UUID, text string) (db.TaskLiveInput, string, error) {
+func (s *TaskService) PrepareIssueSteer(ctx context.Context, q *db.Queries, issue db.Issue, agentID, commentID, deliveryID pgtype.UUID, text, discussion string) (db.TaskLiveInput, string, error) {
 	var empty db.TaskLiveInput
 	if strings.TrimSpace(text) == "" {
 		return empty, "请在 /steer 后填写要插入的指令。", nil
@@ -94,7 +94,7 @@ func (s *TaskService) PrepareIssueSteer(ctx context.Context, q *db.Queries, issu
 	input, err := q.CreateTaskLiveInput(ctx, db.CreateTaskLiveInputParams{
 		ID: dbid.NewV7(), WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, AgentID: agentID,
 		TaskID: task.ID, RuntimeID: task.RuntimeID, CommentID: commentID, ReceiptCommentID: receipt.ID,
-		DeliveryID: deliveryID, Content: text,
+		DeliveryID: deliveryID, Content: text + protocol.FeishuDiscussionBlock(discussion),
 	})
 	return input, IssueSteerReceipt("pending"), err
 }

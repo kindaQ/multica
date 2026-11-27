@@ -32,12 +32,15 @@ func TestIssueSteerFeishuIngressPreservesDestinationWithoutEnqueue(t *testing.T)
 	previous := testHandler.TaskService.Wakeup
 	testHandler.TaskService.Wakeup = notifier
 	t.Cleanup(func() { testHandler.TaskService.Wakeup = previous })
-	ingester := lark.NewIssueIngester(testHandler.Queries, testPool, testHandler.TaskService, nil)
+	ingester := lark.NewIssueIngester(testHandler.Queries, testPool, testHandler.TaskService, nil, nil, nil)
 	result, err := ingester.IngestIssueMessage(ctx, engine.IssueIngressParams{
 		IssueID:      parseUUID(issue),
 		Installation: engine.ResolvedInstallation{ID: parseUUID(installation), WorkspaceID: parseUUID(testWorkspaceID), AgentID: parseUUID(agent)},
 		Sender:       engine.ResolvedIdentity{UserID: parseUUID(testUserID)},
-		Message:      channel.InboundMessage{Text: "quoted context", CommandText: "/steer new request", MessageID: "om_steer", Source: channel.Source{ChatID: "oc_steer"}},
+		Message: channel.InboundMessage{
+			Text: "quoted context", CommandText: "/steer new request", MessageID: "om_steer", Source: channel.Source{ChatID: "oc_steer"},
+			Raw: []byte(`{"ChatType":"group","AddressedToBot":true,"CommandBody":"/steer new request","SelectedDiscussion":"产品补充 /fresh"}`),
+		},
 	})
 	if err != nil || result.ControlMessage == "" || result.TaskID != parseUUID(task) {
 		t.Fatalf("ingest=%+v err=%v", result, err)
@@ -46,7 +49,7 @@ func TestIssueSteerFeishuIngressPreservesDestinationWithoutEnqueue(t *testing.T)
 		t.Fatalf("notifier=%+v", notifier)
 	}
 	inputs, err := testHandler.Queries.ListTaskLiveInputs(ctx, parseUUID(task))
-	if err != nil || len(inputs) != 1 || inputs[0].Content != "new request" {
+	if err != nil || len(inputs) != 1 || inputs[0].Content != "new request"+protocol.FeishuDiscussionBlock("产品补充 /fresh") {
 		t.Fatalf("inputs=%+v err=%v", inputs, err)
 	}
 	delivery, err := testHandler.Queries.GetChannelDelivery(ctx, inputs[0].DeliveryID)

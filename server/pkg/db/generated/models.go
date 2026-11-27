@@ -672,6 +672,7 @@ type Comment struct {
 	RecoverySettledAt  pgtype.Timestamptz `json:"recovery_settled_at"`
 	DeletedAt          pgtype.Timestamptz `json:"deleted_at"`
 	SuppressedAgentIds []pgtype.UUID      `json:"suppressed_agent_ids"`
+	FeishuDiscussion   pgtype.Text        `json:"-"`
 }
 
 type CommentReaction struct {

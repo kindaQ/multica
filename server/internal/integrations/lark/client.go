@@ -95,12 +95,9 @@ type APIClient interface {
 	// chat share one chat_id but must stay isolated (#5835). Empty ThreadID
 	// keeps the chat-level container_id_type=chat window.
 	//
-	// Results come back newest-first (sort_type=ByCreateTimeDesc), capped
-	// at p.PageSize (Lark hard-caps a page at 50); the caller orders and
-	// trims for rendering. Only a single page is fetched — pagination is
-	// deliberately not exposed so the inbound ACK path's HTTP fan-out
-	// stays a single round-trip. Like GetMessage, this is a thin transport
-	// adapter: flattening and block assembly are the enricher's job.
+	// Results come back newest-first, with at most 50 messages per page.
+	// Ordinary mentions read one page. An Issue clarification uses
+	// SinceMessageID to read back to the question in the same topic.
 	ListChatMessages(ctx context.Context, creds InstallationCredentials, p ListMessagesParams) ([]LarkMessage, error)
 
 	// DownloadMessageResource downloads one binary resource attached to a
@@ -160,10 +157,7 @@ type ReactionLister interface {
 }
 
 // ListMessagesParams selects a bounded, recent window of messages in a
-// single Lark chat for the group-context prefetch. Only the fields the
-// enricher needs today are exposed (ChatID, ThreadID, PageSize, EndTime);
-// start_time and page_token are intentionally omitted until a caller
-// needs them.
+// single Lark chat for the group-context prefetch. Topic clarification can span multiple pages.
 type ListMessagesParams struct {
 	ChatID ChatID
 	// ThreadID, when non-empty, scopes the list to a single Lark topic
@@ -174,6 +168,8 @@ type ListMessagesParams struct {
 	// is ignored on this path — the caller anchors the window client-side.
 	// Empty keeps the chat-level container.
 	ThreadID string
+	// SinceMessageID stops a topic history read at this message, exclusive.
+	SinceMessageID string
 	// PageSize is how many of the most-recent messages to fetch. The
 	// client clamps it into Lark's valid 1..50 range.
 	PageSize int

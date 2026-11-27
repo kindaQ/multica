@@ -25,7 +25,7 @@ func (h *Handler) triggerIssueSteer(ctx context.Context, issue db.Issue, comment
 			return
 		}
 		defer tx.Rollback(ctx)
-		input, notice, err := h.TaskService.PrepareIssueSteer(ctx, h.Queries.WithTx(tx), issue, triggers[0].Agent.ID, comment.ID, pgtype.UUID{}, text)
+		input, notice, err := h.TaskService.PrepareIssueSteer(ctx, h.Queries.WithTx(tx), issue, triggers[0].Agent.ID, comment.ID, pgtype.UUID{}, text, "")
 		if err == nil {
 			err = tx.Commit(ctx)
 		}

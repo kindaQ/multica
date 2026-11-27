@@ -21,14 +21,16 @@ import (
 // IssueIngester owns the atomic issue-route boundary. Remote sends and event
 // publication happen only after the database transaction commits.
 type IssueIngester struct {
-	q     *db.Queries
-	tx    engine.TxStarter
-	tasks *service.TaskService
-	bus   *events.Bus
+	q      *db.Queries
+	tx     engine.TxStarter
+	tasks  *service.TaskService
+	bus    *events.Bus
+	client APIClient
+	creds  CredentialsResolver
 }
 
-func NewIssueIngester(q *db.Queries, tx engine.TxStarter, tasks *service.TaskService, bus *events.Bus) *IssueIngester {
-	return &IssueIngester{q: q, tx: tx, tasks: tasks, bus: bus}
+func NewIssueIngester(q *db.Queries, tx engine.TxStarter, tasks *service.TaskService, bus *events.Bus, client APIClient, creds CredentialsResolver) *IssueIngester {
+	return &IssueIngester{q: q, tx: tx, tasks: tasks, bus: bus, client: client, creds: creds}
 }
 
 func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIngressParams) (engine.IssueIngressResult, error) {
@@ -38,6 +40,7 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 	if !p.IssueID.Valid || !p.Installation.AgentID.Valid || !p.Sender.UserID.Valid {
 		return engine.IssueIngressResult{}, errors.New("issue, agent, and sender are required")
 	}
+	discussion := i.discussionForTask(ctx, p)
 	tx, err := i.tx.Begin(ctx)
 	if err != nil {
 		return engine.IssueIngressResult{}, fmt.Errorf("begin: %w", err)
@@ -70,13 +73,14 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 		commentContent = sharedSenderContent(p.Message.Source.SenderID, content)
 	}
 	comment, err := qtx.CreateComment(ctx, db.CreateCommentParams{
-		IssueID:     issue.ID,
-		WorkspaceID: issue.WorkspaceID,
-		AuthorType:  "member",
-		AuthorID:    p.Sender.UserID,
-		Content:     commentContent,
-		Type:        "comment",
-		ParentID:    parentCommentID,
+		IssueID:          issue.ID,
+		WorkspaceID:      issue.WorkspaceID,
+		AuthorType:       "member",
+		AuthorID:         p.Sender.UserID,
+		Content:          commentContent,
+		FeishuDiscussion: textOrNull(discussion),
+		Type:             "comment",
+		ParentID:         parentCommentID,
 	})
 	if err != nil {
 		return engine.IssueIngressResult{}, fmt.Errorf("create member comment: %w", err)
@@ -90,7 +94,7 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 		if p.Message.ForceFresh {
 			steerText += " /fresh"
 		}
-		liveInput, controlMessage, err = i.tasks.PrepareIssueSteer(ctx, qtx, issue, p.Installation.AgentID, comment.ID, pgtype.UUID{}, steerText)
+		liveInput, controlMessage, err = i.tasks.PrepareIssueSteer(ctx, qtx, issue, p.Installation.AgentID, comment.ID, pgtype.UUID{}, steerText, discussion)
 		task.ID = liveInput.TaskID
 	} else if p.Message.ForceFresh {
 		task, err = i.tasks.EnqueueTaskForMentionFreshWithQueries(ctx, qtx, issue, p.Installation.AgentID, comment.ID)
@@ -177,6 +181,12 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 }
 
 func issueInboundCommentContent(message channel.InboundMessage) string {
+	if lm, err := larkMsgFromRaw(message); err == nil && lm.ChatType == ChatTypeGroup && lm.AddressedToBot && lm.CommandBody == "" && (message.CommandText == lm.Body || message.CommandText == "") {
+		if lm.MessageType == larkMsgTypeMergeForward {
+			return "[转发消息]"
+		}
+		return "@机器人"
+	}
 	if content := strings.TrimSpace(message.CommandText); content != "" {
 		return content
 	}

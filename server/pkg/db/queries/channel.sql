@@ -2116,3 +2116,21 @@ SELECT EXISTS (
   AND binding.installation_id = sqlc.arg(installation_id)
   AND binding.config->>'chat_id' = sqlc.arg(chat_id)::text
 ) AS matches;
+
+-- name: GetLatestFeishuTopicQuestion :one
+-- The first sent part identifies the question in Feishu, even for multipart
+-- notifications. Only a question delivered to this issue's group is eligible.
+SELECT m.channel_message_id, c.content
+FROM channel_delivery d
+JOIN activity_log a ON a.id = d.id AND a.workspace_id = d.workspace_id AND a.issue_id = d.issue_id
+JOIN channel_delivery_message m ON m.delivery_id = d.id AND m.ordinal = 0
+JOIN comment c ON c.id = m.source_comment_id AND c.workspace_id = d.workspace_id AND c.issue_id = d.issue_id
+JOIN issue_chat_thread t ON t.installation_id = d.installation_id AND t.issue_id = d.issue_id
+    AND t.workspace_id = d.workspace_id AND t.chat_id = @chat_id
+WHERE d.workspace_id = @workspace_id AND d.issue_id = @issue_id AND d.installation_id = @installation_id
+    AND t.root_message_id = @root_message_id AND d.destination_chat_id = t.chat_id
+    AND a.action = 'channel_notification' AND a.details->>'event' IN ('human_required', 'discovery_question')
+    AND m.status = 'sent' AND m.channel_message_id IS NOT NULL AND c.deleted_at IS NULL
+    AND m.created_at <= a.created_at AND a.created_at <= @trigger_time
+    AND m.sent_at >= t.created_at AND m.sent_at <= @trigger_time
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 1;

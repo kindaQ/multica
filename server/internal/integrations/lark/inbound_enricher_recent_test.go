@@ -912,3 +912,37 @@ func TestEnrichRecentContextSkippedCases(t *testing.T) {
 		})
 	}
 }
+
+func TestIssueDiscussionSeparatesMentionQuoteAndTopicReplies(t *testing.T) {
+	fake := newEnricherFake()
+	fake.byChat["group"] = []LarkMessage{
+		threadTextMsg("answer", "pm", "保留历史成绩", "2000", "topic"),
+		threadTextMsg("prd", "pm", "PRD 链接", "1000", "topic"),
+		threadTextMsg("sibling", "dev", "其他需求", "2100", "other"),
+	}
+	fake.byID["prd"] = fake.byChat["group"][1:2]
+	fake.userNames = map[string]string{"pm": "产品"}
+	input := InboundMessage{ChatType: ChatTypeGroup, ChatID: "group", ThreadID: "topic", ParentID: "prd",
+		MessageID: "mention", AddressedToBot: true, MessageType: "text", CreateTime: "3000",
+		Body: "按答复更新", CommandBody: "按答复更新"}
+	for _, command := range []string{"按答复更新", ""} {
+		input.Body, input.CommandBody = command, command
+		out := enrich(t, fake, input, groupCfg())
+		message := channelMessageFromLark(out)
+		if message.CommandText == "" {
+			message.CommandText = message.Text // Engine fallback for a bare mention.
+		}
+		want := command
+		if want == "" {
+			want = "@机器人"
+		}
+		if got := issueInboundCommentContent(message); got != want {
+			t.Fatalf("visible comment = %q, want %q", got, want)
+		}
+		bg := joinDiscussion(out.RecentDiscussion, out.SelectedDiscussion)
+		if strings.Count(bg, "保留历史成绩") != 1 || strings.Count(bg, "PRD 链接") != 1 ||
+			strings.Contains(bg, "其他需求") || strings.Contains(bg, "按答复更新") {
+			t.Fatalf("background = %s", bg)
+		}
+	}
+}
