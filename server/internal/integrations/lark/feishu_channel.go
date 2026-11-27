@@ -140,7 +140,6 @@ func channelMessageFromLark(lm InboundMessage) channel.InboundMessage {
 		HasSelectedContext: lm.HasSelectedContext,
 		ReplyTo:            reply,
 		AddressedToBot:     lm.AddressedToBot,
-		HasMentions:        lm.HasMentions,
 		ForceFresh:         lm.ForceFreshSession,
 		Source: channel.Source{
 			ChannelType: channel.TypeFeishu,

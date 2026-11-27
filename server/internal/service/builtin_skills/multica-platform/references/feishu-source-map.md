@@ -19,7 +19,7 @@
 
 ## Issue replies
 
-- `ws_frame_decoder.go` and `admission.go`: require an explicit mention of the installed bot in group topics before processing quotes, commands or Issue comments.
+- `ws_frame_decoder.go` and `admission.go`: accept direct messages without a mention and require an explicit bot mention in groups and group topics before routing.
 
 - `issue_ingester.go`, `delivery_service.go`, and `GetFeishuIssueOriginGroup` in `channel.sql`: route replies and notifications to the issue creation group.
 

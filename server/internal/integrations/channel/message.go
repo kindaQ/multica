@@ -170,9 +170,6 @@ type InboundMessage struct {
 	// arrays, parent ids) stay in Raw.
 	AddressedToBot bool
 
-	// HasMentions reports explicit mentions in the incoming message itself.
-	HasMentions bool
-
 	// ForceFresh asks the core to start a fresh agent session for this message
 	// instead of resuming the prior one. Router recognizes the shared /clear text
 	// command; adapters may also set this flag for a native platform affordance.

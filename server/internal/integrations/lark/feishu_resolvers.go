@@ -48,7 +48,7 @@ func larkMsgFromRaw(msg channel.InboundMessage) (InboundMessage, error) {
 func NewFeishuResolverSet(store *ChannelStore, session *engine.ChatSession, audit AuditLogger, replier OutcomeReplier, typing *TypingIndicatorManager, media engine.MediaResolver) engine.ResolverSet {
 	set := engine.ResolverSet{
 		Installation: &feishuInstallationResolver{store: store},
-		Admission:    &feishuAdmission{q: store},
+		Admission:    feishuAdmission{},
 		Identity:     &feishuIdentityResolver{store: store},
 		Route:        NewRouteResolver(store),
 		Dedup:        &feishuDeduper{store: store},
