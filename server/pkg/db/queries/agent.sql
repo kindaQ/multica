@@ -392,6 +392,14 @@ SELECT
 WHERE lock_task_owner_rows($1, $3, $2)
 RETURNING *;
 
+-- name: DeferChannelCommentTaskForMedia :one
+-- Called in the mention creation transaction, before any daemon can claim it.
+UPDATE agent_task_queue
+SET status = 'deferred', fire_at = @fire_at,
+    context = COALESCE(context, '{}'::jsonb) || '{"channel_issue_media_pending":true}'::jsonb
+WHERE id = @id AND status = 'queued' AND trigger_comment_id IS NOT NULL
+RETURNING id;
+
 -- name: PromoteDeferredChannelIssueTask :one
 -- Early promotion is idempotent at the service layer: a task already promoted
 -- by the fire_at sweeper no longer matches and is treated as settled.

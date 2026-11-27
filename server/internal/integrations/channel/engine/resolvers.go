@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -141,6 +142,7 @@ type RouteResolver interface {
 }
 
 type IssueIngressParams struct {
+	MediaFireAt     time.Time
 	Installation    ResolvedInstallation
 	Sender          ResolvedIdentity
 	Message         channel.InboundMessage
@@ -276,6 +278,7 @@ type ChannelChatStartedEvent struct {
 // placeholders iff nobody edited the description first. Media downloads must
 // never run inside this transaction.
 type BindMediaParams struct {
+	CommentID            pgtype.UUID
 	MessageID            pgtype.UUID
 	SessionID            pgtype.UUID
 	WorkspaceID          pgtype.UUID
@@ -375,10 +378,9 @@ type MediaResolver interface {
 	// plain ingest path: no marker, no deferred run, no semaphore slot.
 	HasMedia(msg channel.InboundMessage) bool
 	// ResolveMedia downloads the platform media and uploads it to object
-	// storage. chatMessageID is the durable chat_message that owns the pending
-	// intent; the Router decides whether the resulting refs belong to that
-	// message or to an issue created from the same turn.
-	ResolveMedia(ctx context.Context, inst ResolvedInstallation, sender ResolvedIdentity, sessionID, chatMessageID pgtype.UUID, msg channel.InboundMessage) channel.InboundMessage
+	// storage. ownerID identifies the persisted Chat message or Issue comment
+	// that triggered the download.
+	ResolveMedia(ctx context.Context, inst ResolvedInstallation, sender ResolvedIdentity, sessionID, ownerID pgtype.UUID, msg channel.InboundMessage) channel.InboundMessage
 }
 
 // MediaIntentLedger persists upload intent BEFORE the object is written. The
@@ -401,7 +403,7 @@ type MediaIntentLedger interface {
 type RecordPendingMediaObjectParams struct {
 	StorageKey     string
 	WorkspaceID    pgtype.UUID
-	ChatMessageID  pgtype.UUID
+	ChatMessageID  pgtype.UUID // Inbound owner ID, including Issue comments on an Issue route.
 	StorageURL     string
 	InstallationID pgtype.UUID
 }

@@ -11,6 +11,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addFeishuCommentMediaContext = `-- name: AddFeishuCommentMediaContext :execrows
+UPDATE comment
+SET feishu_discussion = concat_ws(E'\n\n', $1::text, NULLIF(feishu_discussion, ''))
+WHERE id = $2 AND issue_id = $3 AND workspace_id = $4 AND deleted_at IS NULL
+`
+
+type AddFeishuCommentMediaContextParams struct {
+	MediaText   string      `json:"media_text"`
+	ID          pgtype.UUID `json:"id"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) AddFeishuCommentMediaContext(ctx context.Context, arg AddFeishuCommentMediaContextParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addFeishuCommentMediaContext,
+		arg.MediaText,
+		arg.ID,
+		arg.IssueID,
+		arg.WorkspaceID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bumpCommentRevision = `-- name: BumpCommentRevision :one
 UPDATE comment
 SET revision = revision + 1,

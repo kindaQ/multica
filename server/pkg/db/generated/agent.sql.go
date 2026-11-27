@@ -3520,6 +3520,27 @@ func (q *Queries) CreateSystemUserAgent(ctx context.Context, arg CreateSystemUse
 	return i, err
 }
 
+const deferChannelCommentTaskForMedia = `-- name: DeferChannelCommentTaskForMedia :one
+UPDATE agent_task_queue
+SET status = 'deferred', fire_at = $1,
+    context = COALESCE(context, '{}'::jsonb) || '{"channel_issue_media_pending":true}'::jsonb
+WHERE id = $2 AND status = 'queued' AND trigger_comment_id IS NOT NULL
+RETURNING id
+`
+
+type DeferChannelCommentTaskForMediaParams struct {
+	FireAt pgtype.Timestamptz `json:"fire_at"`
+	ID     pgtype.UUID        `json:"id"`
+}
+
+// Called in the mention creation transaction, before any daemon can claim it.
+func (q *Queries) DeferChannelCommentTaskForMedia(ctx context.Context, arg DeferChannelCommentTaskForMediaParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, deferChannelCommentTaskForMedia, arg.FireAt, arg.ID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const deleteSystemAgentByID = `-- name: DeleteSystemAgentByID :exec
 DELETE FROM agent
 WHERE id = $1 AND kind = 'system' AND system_key LIKE 'agent_builder:%'

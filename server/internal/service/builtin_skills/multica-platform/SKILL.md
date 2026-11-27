@@ -67,7 +67,7 @@ and `multica feishu pairing revoke <pairing-id>` to remove access. Codes expire
 after one hour. Agents cannot approve pairing through task credentials.
 Ordinary group messages and unrelated quotes do not request pairing. Shared
 users continue tasks by replying to bot messages in their conversation or issue topic.
-Direct messages require no mention. In group chats and group topics, explicitly @mention the Feishu bot. Multica routes the message to the appropriate agent. On an Issue, the mention supplies the comment. Quoted and recent group discussion accompanies the task as background. A clarification in the Issue topic includes replies since the latest request for input.
+Direct messages require no mention. In group chats and group topics, explicitly @mention the Feishu bot. Multica routes the message to the appropriate agent. On an Issue, the mention supplies the comment. Quoted and recent group discussion accompanies the task as background. To share a file, upload it, then quote the file message and @mention the bot. The file becomes an attachment on that Chat message or Issue comment. A clarification in the Issue topic includes replies since the latest request for input.
 
 **Read before you write.** Start with the read-only commands the reference you
 opened names — most domains have a `list` and a `get` that take `--output json`

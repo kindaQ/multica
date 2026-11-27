@@ -499,6 +499,11 @@ WHERE issue_id = @issue_id
 ORDER BY created_at ASC, id ASC
 LIMIT 1;
 
+-- name: AddFeishuCommentMediaContext :execrows
+UPDATE comment
+SET feishu_discussion = concat_ws(E'\n\n', @media_text::text, NULLIF(feishu_discussion, ''))
+WHERE id = @id AND issue_id = @issue_id AND workspace_id = @workspace_id AND deleted_at IS NULL;
+
 -- name: UpdateComment :one
 WITH locked_issue AS MATERIALIZED (
     -- Keep the global issue -> child lock order used by issue teardown. The

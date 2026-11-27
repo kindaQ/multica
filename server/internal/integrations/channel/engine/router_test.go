@@ -1429,13 +1429,8 @@ func TestRouter_MediaFinalizationExpiredDeadlineDoesNotLogResolutionFailure(t *t
 		ResolverSet{Session: h.binder, Media: h.media},
 		h.inst.inst,
 		h.ident.id,
-		messageID,
 		p2pMessage(t),
-		h.binder.ensureID,
-		db.Issue{},
-		pgtype.Text{},
-		"",
-		pgtype.UUID{},
+		mediaTarget{messageID: messageID, sessionID: h.binder.ensureID},
 		false,
 		time.Now().Add(-time.Second),
 	)
@@ -2397,4 +2392,33 @@ func TestRouter_AdmissionBeforeUnboundSender(t *testing.T) {
 		t.Fatalf("drop=%s", reason)
 	}
 
+}
+
+func TestRouterIssueCommentWaitsForMedia(t *testing.T) {
+	h := newHarness(t)
+	issueID := uuidFromString(t, "77777777-7777-4777-8777-777777777777")
+	commentID := uuidFromString(t, "66666666-6666-4666-8666-666666666666")
+	taskID := uuidFromString(t, "88888888-8888-4888-8888-888888888888")
+	h.route.result = RouteResolution{IssueID: issueID}
+	h.issueIngest.result = IssueIngressResult{CommentID: commentID, TaskID: taskID, DedupMarked: true}
+	release := make(chan struct{})
+	h.media.release = release
+	if err := h.router.Handle(context.Background(), p2pMessage(t)); err != nil {
+		t.Fatal(err)
+	}
+	if !h.issueIngest.params.MediaFireAt.After(time.Now()) || h.binder.boundMedia().CommentID.Valid {
+		t.Fatal("the comment must wait for the detached download")
+	}
+	close(release)
+	if !waitFor(time.Second, func() bool {
+		h.tasks.mu.Lock()
+		defer h.tasks.mu.Unlock()
+		return len(h.tasks.issueTaskPromotions) == 1 && h.tasks.issueTaskPromotions[0] == taskID
+	}) {
+		t.Fatal("the comment task was not promoted")
+	}
+	got := h.binder.boundMedia()
+	if got.IssueID != issueID || got.CommentID != commentID || got.SessionID.Valid || len(got.MediaRefs) != 1 || h.tasks.promotionCalls() != 0 {
+		t.Fatalf("unexpected binding: %+v", got)
+	}
 }

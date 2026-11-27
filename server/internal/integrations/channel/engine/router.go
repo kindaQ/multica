@@ -449,13 +449,20 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 			}
 		}
 		if resolved.IssueID.Valid {
-			if _, steer := service.ParseIssueSteer(commandTextForSteer(msg)); steer && set.Media != nil && set.Media.HasMedia(msg) {
+			hasMedia := set.Media != nil && set.Media.HasMedia(msg)
+			if _, steer := service.ParseIssueSteer(commandTextForSteer(msg)); steer && hasMedia {
 				return Result{Outcome: OutcomeControl, InstallationID: inst.ID, Sender: msg.Source.SenderID, Message: "当前 /steer 仅支持纯文本，请去掉附件后重新发送。"}, finalizeMark, nil
 			}
 			if set.Issue == nil {
 				return Result{}, finalizeRelease, errors.New("channel router: issue route selected without issue ingester")
 			}
+			var mediaDeadline, fireAt time.Time
+			if hasMedia {
+				mediaDeadline = time.Now().Add(r.mediaTimeout)
+				fireAt = mediaDeadline.Add(mediaFinalizeTimeout)
+			}
 			ingested, ingestErr := set.Issue.IngestIssueMessage(ctx, IssueIngressParams{
+				MediaFireAt:     fireAt,
 				Installation:    inst,
 				Sender:          identity,
 				Message:         msg,
@@ -473,6 +480,12 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 			}
 			if ingested.ControlMessage != "" {
 				return Result{Outcome: OutcomeControl, InstallationID: inst.ID, Sender: msg.Source.SenderID, IssueID: resolved.IssueID, Message: ingested.ControlMessage}, finalize, nil
+			}
+			if hasMedia {
+				r.enqueueMedia(set, inst, identity, msg, mediaTarget{
+					messageID: ingested.CommentID, commentID: ingested.CommentID, issueTaskID: ingested.TaskID,
+					issue: db.Issue{ID: resolved.IssueID, WorkspaceID: inst.WorkspaceID},
+				}, mediaDeadline)
 			}
 			return Result{
 				Outcome:        OutcomeIngested,
@@ -744,10 +757,10 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 		// Scheduling the command as a chat run too makes the agent execute the
 		// same /issue input again. A synchronous issue command is terminal.
 		if resolveMedia {
-			r.enqueueMedia(set, inst, identity, appendRes.MessageID, msg, sessionID, mediaIssue, pgtype.Text{
-				String: appendRes.IssueCommand.Description,
-				Valid:  true,
-			}, msg.CommandText, deferredIssueTaskID, localMediaDeadline)
+			r.enqueueMedia(set, inst, identity, msg, mediaTarget{
+				messageID: appendRes.MessageID, sessionID: sessionID, issue: mediaIssue, issueTaskID: deferredIssueTaskID,
+				issueDescriptionBase: pgtype.Text{String: appendRes.IssueCommand.Description, Valid: true}, issueCommandText: msg.CommandText,
+			}, localMediaDeadline)
 		}
 		return res, postAppendFinalize, nil
 	}
@@ -795,7 +808,7 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 	}
 	res.runScheduled = !msg.SkipAgentRun && (startTaskCommitted || !startChat)
 	if resolveMedia {
-		r.enqueueMedia(set, inst, identity, appendRes.MessageID, msg, sessionID, mediaIssue, pgtype.Text{}, "", deferredIssueTaskID, localMediaDeadline)
+		r.enqueueMedia(set, inst, identity, msg, mediaTarget{messageID: appendRes.MessageID, sessionID: sessionID, issue: mediaIssue, issueTaskID: deferredIssueTaskID}, localMediaDeadline)
 	}
 	if appendRes.BecameVisible && !startChat {
 		r.notifyChatCreated(
@@ -829,12 +842,14 @@ func (r *Router) notifyChatCreated(inst ResolvedInstallation, creatorID pgtype.U
 	}
 }
 
-// enqueueMedia detaches remote media I/O from Handle while preserving message
-// order within a chat session. Run scheduling is independent and durable: the
-// task service defers a task to the persisted media deadline, then media
-// completion promotes it early.
-func (r *Router) enqueueMedia(set ResolverSet, inst ResolvedInstallation, identity ResolvedIdentity, chatMessageID pgtype.UUID, msg channel.InboundMessage, sessionID pgtype.UUID, issue db.Issue, issueDescriptionBase pgtype.Text, issueCommandText string, issueTaskID pgtype.UUID, deadline time.Time) {
-	r.enqueueMediaJob(set, inst, identity, chatMessageID, msg, sessionID, issue, issueDescriptionBase, issueCommandText, issueTaskID, true, deadline)
+type mediaTarget struct {
+	messageID            pgtype.UUID
+	sessionID            pgtype.UUID
+	commentID            pgtype.UUID
+	issueTaskID          pgtype.UUID
+	issue                db.Issue
+	issueDescriptionBase pgtype.Text
+	issueCommandText     string
 }
 
 // enqueueMediaFinalization clears the durable media-pending marker without
@@ -855,12 +870,17 @@ func (r *Router) enqueueMediaFinalization(set ResolverSet, inst ResolvedInstalla
 		// A channel_command message cannot join or gate a chat task's input
 		// batch, so clearing its own pending marker need not wait behind the
 		// session's ordered remote-media queue.
-		r.resolveAndBindMedia(set, inst, identity, chatMessageID, msg, sessionID, db.Issue{}, pgtype.Text{}, "", pgtype.UUID{}, false, deadline)
+		r.resolveAndBindMedia(set, inst, identity, msg, mediaTarget{messageID: chatMessageID, sessionID: sessionID}, false, deadline)
 	}()
 }
 
-func (r *Router) enqueueMediaJob(set ResolverSet, inst ResolvedInstallation, identity ResolvedIdentity, chatMessageID pgtype.UUID, msg channel.InboundMessage, sessionID pgtype.UUID, issue db.Issue, issueDescriptionBase pgtype.Text, issueCommandText string, issueTaskID pgtype.UUID, resolveRemote bool, deadline time.Time) {
-	key := keyForSession(sessionID)
+// enqueueMedia orders downloads by Chat or Issue and keeps remote I/O off the connector ACK path.
+func (r *Router) enqueueMedia(set ResolverSet, inst ResolvedInstallation, identity ResolvedIdentity, msg channel.InboundMessage, target mediaTarget, deadline time.Time) {
+	queueID := target.sessionID
+	if target.commentID.Valid {
+		queueID = target.issue.ID
+	}
+	key := keyForSession(queueID)
 	done := make(chan struct{})
 
 	r.mediaQueueMu.Lock()
@@ -900,7 +920,7 @@ func (r *Router) enqueueMediaJob(set ResolverSet, inst ResolvedInstallation, ide
 				expired = true
 			}
 		}
-		if !expired && resolveRemote {
+		if !expired {
 			select {
 			case r.mediaSem <- struct{}{}:
 				defer func() { <-r.mediaSem }()
@@ -914,13 +934,13 @@ func (r *Router) enqueueMediaJob(set ResolverSet, inst ResolvedInstallation, ide
 				// sees the dead deadline and runs only the empty finalize.
 			}
 		}
-		r.resolveAndBindMedia(set, inst, identity, chatMessageID, msg, sessionID, issue, issueDescriptionBase, issueCommandText, issueTaskID, resolveRemote, deadline)
+		r.resolveAndBindMedia(set, inst, identity, msg, target, true, deadline)
 	}()
 }
 
 const mediaFinalizeTimeout = 5 * time.Second
 
-func (r *Router) resolveAndBindMedia(set ResolverSet, inst ResolvedInstallation, identity ResolvedIdentity, chatMessageID pgtype.UUID, msg channel.InboundMessage, sessionID pgtype.UUID, issue db.Issue, issueDescriptionBase pgtype.Text, issueCommandText string, issueTaskID pgtype.UUID, resolveRemote bool, deadline time.Time) {
+func (r *Router) resolveAndBindMedia(set ResolverSet, inst ResolvedInstallation, identity ResolvedIdentity, msg channel.InboundMessage, target mediaTarget, resolveRemote bool, deadline time.Time) {
 	ctx, cancel := context.WithDeadline(r.mediaCtx, deadline)
 	defer cancel()
 
@@ -931,7 +951,7 @@ func (r *Router) resolveAndBindMedia(set ResolverSet, inst ResolvedInstallation,
 		// Skipped entirely when the budget expired while queued (or on
 		// shutdown): resolving on a dead context would only churn through
 		// intent writes that immediately fail.
-		resolved = set.Media.ResolveMedia(ctx, inst, identity, sessionID, chatMessageID, msg)
+		resolved = set.Media.ResolveMedia(ctx, inst, identity, target.sessionID, target.messageID, msg)
 	}
 	finalizeCtx, finalizeCancel := context.WithTimeout(context.Background(), mediaFinalizeTimeout)
 	defer finalizeCancel()
@@ -948,13 +968,14 @@ func (r *Router) resolveAndBindMedia(set ResolverSet, inst ResolvedInstallation,
 			"error", err)
 	}
 	bindRes, bindErr := set.Session.BindMedia(finalizeCtx, BindMediaParams{
-		MessageID:            chatMessageID,
-		SessionID:            sessionID,
+		MessageID:            target.messageID,
+		CommentID:            target.commentID,
+		SessionID:            target.sessionID,
 		WorkspaceID:          inst.WorkspaceID,
 		Sender:               identity.UserID,
-		IssueID:              issue.ID,
-		IssueDescriptionBase: issueDescriptionBase,
-		IssueCommandText:     issueCommandText,
+		IssueID:              target.issue.ID,
+		IssueDescriptionBase: target.issueDescriptionBase,
+		IssueCommandText:     target.issueCommandText,
 		Body:                 resolved.Text,
 		MediaRefs:            resolved.MediaRefs,
 	})
@@ -963,8 +984,8 @@ func (r *Router) resolveAndBindMedia(set ResolverSet, inst ResolvedInstallation,
 		if msg.Source.ChatType == channel.ChatTypeGroup {
 			creatorID = inst.InstallerUserID
 		}
-		r.lifecycle.ChannelChatTitleInitialized(inst.WorkspaceID, creatorID, sessionID, bindRes.InitialTitle)
-		r.lifecycle.GenerateChannelChatTitle(inst.WorkspaceID, creatorID, sessionID, bindRes.InitialTitle, bindRes.TitleSource)
+		r.lifecycle.ChannelChatTitleInitialized(inst.WorkspaceID, creatorID, target.sessionID, bindRes.InitialTitle)
+		r.lifecycle.GenerateChannelChatTitle(inst.WorkspaceID, creatorID, target.sessionID, bindRes.InitialTitle, bindRes.TitleSource)
 	}
 	if bindErr != nil {
 		// Never delete inline: the attachments may or may not have landed
@@ -977,20 +998,23 @@ func (r *Router) resolveAndBindMedia(set ResolverSet, inst ResolvedInstallation,
 			"message_id", msg.MessageID,
 			"err", bindErr)
 	}
-	if bindErr == nil && issue.ID.Valid && len(resolved.MediaRefs) > 0 {
-		r.issues.PublishAttachmentsChanged(finalizeCtx, issue, identity.UserID)
+	if bindErr == nil && target.issue.ID.Valid && len(resolved.MediaRefs) > 0 {
+		r.issues.PublishAttachmentsChanged(finalizeCtx, target.issue, identity.UserID)
 	}
-	if issueTaskID.Valid {
-		if err := r.tasks.PromoteDeferredChannelIssueTask(finalizeCtx, issueTaskID); err != nil {
+	if target.issueTaskID.Valid {
+		if err := r.tasks.PromoteDeferredChannelIssueTask(finalizeCtx, target.issueTaskID); err != nil {
 			r.logger.Warn("channel router: media-ready issue task promotion failed",
 				"channel_type", string(msg.Source.ChannelType),
 				"event_id", msg.EventID,
 				"message_id", msg.MessageID,
-				"task_id", util.UUIDToString(issueTaskID),
+				"task_id", util.UUIDToString(target.issueTaskID),
 				"err", err)
 		}
 	}
-	if err := r.tasks.PromoteChannelChatTasksIfMediaReady(finalizeCtx, sessionID); err != nil {
+	if !target.sessionID.Valid {
+		return
+	}
+	if err := r.tasks.PromoteChannelChatTasksIfMediaReady(finalizeCtx, target.sessionID); err != nil {
 		r.logger.Warn("channel router: media-ready task promotion failed",
 			"channel_type", string(msg.Source.ChannelType),
 			"event_id", msg.EventID,

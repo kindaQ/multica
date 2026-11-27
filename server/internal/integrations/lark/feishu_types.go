@@ -49,6 +49,8 @@ type InboundMessage struct {
 	// quoted replies off ParentID.
 	ParentID string
 	RootID   string
+	// Only the explicitly quoted message supplies additional downloadable media.
+	QuotedMedia *quotedMessageMedia `json:",omitempty"`
 
 	// ThreadID is the Lark topic (话题) id, populated only for messages posted
 	// inside a thread, so a non-empty value signals an in-thread @-mention.
@@ -68,6 +70,11 @@ type InboundMessage struct {
 	// HasSelectedContext is set when enrichment renders an explicitly selected
 	// quote or forward; automatic recent context does not set it.
 	HasSelectedContext bool
+}
+
+type quotedMessageMedia struct {
+	MessageType string
+	Content     string
 }
 
 // Outcome categorizes what the inbound pipeline decided. The OutcomeReplier

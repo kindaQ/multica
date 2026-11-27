@@ -590,3 +590,60 @@ func TestFeishuClarificationReachesTaskWithoutPostingDiscussion(t *testing.T) {
 		})
 	}
 }
+
+func TestFeishuFileOnIssueCommentReachesAgent(t *testing.T) {
+	for _, downloaded := range []bool{true, false} {
+		t.Run(fmt.Sprintf("downloaded=%t", downloaded), func(t *testing.T) {
+			ctx := context.Background()
+			f, h, _ := commentNotificationFixture(t)
+			var installation string
+			dbfx.QueryRow(t, "SELECT id::text FROM channel_installation WHERE agent_id=$1", f.agent).Scan(&installation)
+			dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", f.task)
+			dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", f.issue)
+			inst := engine.ResolvedInstallation{ID: parseUUID(installation), WorkspaceID: parseUUID(testWorkspaceID), AgentID: parseUUID(f.agent)}
+			request := "请阅读这份文档"
+			result, err := lark.NewIssueIngester(h.Queries, testPool, h.TaskService, nil, nil, nil).IngestIssueMessage(ctx, engine.IssueIngressParams{
+				IssueID: parseUUID(f.issue), Installation: inst, Sender: engine.ResolvedIdentity{UserID: parseUUID(testUserID)}, MediaFireAt: time.Now().Add(time.Minute),
+				Message: channel.InboundMessage{MessageID: "file-reply", CommandText: request, Source: channel.Source{ChatID: "group", ThreadID: "topic", ChatType: channel.ChatTypeGroup}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task, err := h.Queries.GetAgentTask(ctx, result.TaskID)
+			if err != nil || task.Status != "deferred" || !task.FireAt.Valid {
+				t.Fatalf("task status=%s err=%v", task.Status, err)
+			}
+			in := engine.BindMediaInput{MessageID: result.CommentID, CommentID: result.CommentID, IssueID: parseUUID(f.issue), WorkspaceID: inst.WorkspaceID, Sender: parseUUID(testUserID)}
+			dbfx.Cleanup(t, "DELETE FROM attachment WHERE comment_id=$1", result.CommentID)
+			if downloaded {
+				key := "workspaces/test/lark/" + uuidToString(result.CommentID)
+				ref := channel.MediaRef{StorageKey: key, StorageURL: "https://example.test/" + key, Filename: "PRD.pdf", MimeType: "application/pdf", SizeBytes: 9, Type: channel.MsgTypeFile}
+				dbfx.Exec(t, "INSERT INTO channel_media_pending_object(storage_key,workspace_id,chat_message_id,storage_url) VALUES ($1,$2,$3,$4)", key, testWorkspaceID, result.CommentID, ref.StorageURL)
+				in.MediaRefs = []channel.MediaRef{ref}
+			}
+			binder := engine.NewChatSession(h.Queries, testPool, channel.TypeFeishu, engine.SessionTitles{})
+			if err := binder.BindMediaRefs(ctx, in); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.TaskService.PromoteDeferredChannelIssueTask(ctx, result.TaskID); err != nil {
+				t.Fatal(err)
+			}
+			comment, err := h.Queries.GetComment(ctx, result.CommentID)
+			if err != nil || comment.Content != request || dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id=$1 AND author_type='member'", f.issue) != 1 {
+				t.Fatalf("visible comment=%q err=%v", comment.Content, err)
+			}
+			attachments, err := h.Queries.ListAttachmentsByComment(ctx, db.ListAttachmentsByCommentParams{CommentID: result.CommentID, WorkspaceID: inst.WorkspaceID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			claim := claimCommentDeliveryFixture(t, commentDeliveryFixture{runtimeID: f.runtime}, protocol.DaemonCapabilityCoalescedCommentsV1)
+			if downloaded {
+				if len(attachments) != 1 || attachments[0].IssueID != in.IssueID || attachments[0].Filename != "PRD.pdf" || !strings.Contains(claim.TriggerCommentContent, "multica attachment download "+uuidToString(attachments[0].ID)) {
+					t.Fatalf("refs=%v prompt=%q", attachments, claim.TriggerCommentContent)
+				}
+			} else if len(attachments) != 0 || !strings.Contains(claim.TriggerCommentContent, "attachment unavailable") {
+				t.Fatalf("failed download refs=%v prompt=%q", attachments, claim.TriggerCommentContent)
+			}
+		})
+	}
+}

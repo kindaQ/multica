@@ -854,3 +854,45 @@ func TestChannelMsgType(t *testing.T) {
 		}
 	}
 }
+
+func TestFeishuQuoteDownloadsTheSelectedFile(t *testing.T) {
+	ctx := context.Background()
+	original := LarkMessage{MessageID: "file-message", MessageType: "file", Content: `{"file_key":"selected-key","file_name":"PRD.pdf"}`}
+	api := newEnricherFake()
+	api.byID[original.MessageID] = []LarkMessage{original}
+	api.byChat["group"] = []LarkMessage{{MessageID: "another-file", MessageType: "file", Content: `{"file_key":"unselected-key"}`}}
+	enricher := NewInboundEnricher(api, InboundEnricherConfig{RecentContextSize: 5})
+	sender := &fakeSender{downloaded: DownloadedResource{Data: []byte("%PDF-test"), ContentType: "application/pdf"}}
+	storage := &fakeMediaStorage{}
+	resolver := NewFeishuMediaResolver(sender, fakeCreds{secret: "test"}, storage, &fakeMediaLedger{}, newDiscardLogger())
+	inst := testMediaInstallation(t)
+	fileEvent := channelMessageFromLark(InboundMessage{ChatType: ChatTypeGroup, ChatID: "group", MessageID: original.MessageID, MessageType: "file", Content: original.Content})
+	admission := feishuAdmission{}
+	if accepted, err := admission.Accept(ctx, inst, fileEvent); err != nil || accepted {
+		t.Fatalf("unaddressed file accepted=%v err=%v", accepted, err)
+	}
+	reply := InboundMessage{MessageID: "reply", MessageType: "text", ChatType: ChatTypeGroup, ChatID: "group", ThreadID: "topic", Body: "请阅读文档", CommandBody: "请阅读文档", AddressedToBot: true, ParentID: original.MessageID}
+	msg := channelMessageFromLark(enricher.Enrich(ctx, reply, InstallationCredentials{}))
+	if accepted, err := admission.Accept(ctx, inst, msg); err != nil || !accepted || !resolver.HasMedia(msg) {
+		t.Fatalf("quoted file missing on accepted instruction: accepted=%v err=%v", accepted, err)
+	}
+	got := resolver.ResolveMedia(ctx, inst, engine.ResolvedIdentity{}, inst.ID, inst.AgentID, msg)
+	want := DownloadResourceParams{MessageID: original.MessageID, FileKey: "selected-key", Type: "file"}
+	if len(sender.downloadCalls) != 1 || sender.downloadCalls[0] != want || len(got.MediaRefs) != 1 || got.MediaRefs[0].Filename != "PRD.pdf" || len(storage.uploads) != 1 || string(storage.uploads[0].data) != "%PDF-test" {
+		t.Fatalf("calls=%v refs=%v uploads=%v", sender.downloadCalls, got.MediaRefs, storage.uploads)
+	}
+	if strings.Contains(msg.Text, "selected-key") || !strings.Contains(msg.Text, "PRD.pdf") || msg.CommandText != reply.CommandBody {
+		t.Fatalf("instruction=%q text=%q", msg.CommandText, msg.Text)
+	}
+
+	for _, parent := range []LarkMessage{{MessageID: "another-file", MessageType: "file", Content: original.Content}, {MessageID: original.MessageID, MessageType: "file", Content: original.Content, Deleted: true}} {
+		api.byID[original.MessageID] = []LarkMessage{parent}
+		if resolver.HasMedia(channelMessageFromLark(enricher.Enrich(ctx, reply, InstallationCredentials{}))) {
+			t.Fatalf("unexpected quoted media from %+v", parent)
+		}
+	}
+	reply.ParentID = ""
+	if resolver.HasMedia(channelMessageFromLark(enricher.Enrich(ctx, reply, InstallationCredentials{}))) {
+		t.Fatal("a file in recent discussion must not be downloaded")
+	}
+}

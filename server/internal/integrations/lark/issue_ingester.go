@@ -104,6 +104,14 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 	if err != nil {
 		return engine.IssueIngressResult{}, fmt.Errorf("create explicit issue task: %w", err)
 	}
+	if !p.MediaFireAt.IsZero() && !steering {
+		_, err := qtx.DeferChannelCommentTaskForMedia(ctx, db.DeferChannelCommentTaskForMediaParams{
+			ID: task.ID, FireAt: pgtype.Timestamptz{Time: p.MediaFireAt, Valid: true},
+		})
+		if err != nil {
+			return engine.IssueIngressResult{}, fmt.Errorf("defer comment task for media: %w", err)
+		}
+	}
 	if task.ID.Valid {
 		deliveryTaskID := task.ID
 		if steering {
@@ -176,7 +184,9 @@ func (i *IssueIngester) IngestIssueMessage(ctx context.Context, p engine.IssueIn
 		i.tasks.PublishIssueSteer(ctx, liveInput)
 		return engine.IssueIngressResult{CommentID: comment.ID, TaskID: task.ID, DedupMarked: p.ClaimToken.Valid, ControlMessage: controlMessage}, nil
 	}
-	i.tasks.PublishTaskQueued(ctx, task)
+	if p.MediaFireAt.IsZero() {
+		i.tasks.PublishTaskQueued(ctx, task)
+	}
 	return engine.IssueIngressResult{CommentID: comment.ID, TaskID: task.ID, DedupMarked: p.ClaimToken.Valid}, nil
 }
 

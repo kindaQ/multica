@@ -62,7 +62,7 @@ func (r *feishuMediaResolver) HasMedia(msg channel.InboundMessage) bool {
 	return len(mediaResourcesFromMessage(lm)) > 0
 }
 
-func (r *feishuMediaResolver) ResolveMedia(ctx context.Context, inst engine.ResolvedInstallation, _ engine.ResolvedIdentity, _ pgtype.UUID, chatMessageID pgtype.UUID, msg channel.InboundMessage) channel.InboundMessage {
+func (r *feishuMediaResolver) ResolveMedia(ctx context.Context, inst engine.ResolvedInstallation, _ engine.ResolvedIdentity, _ pgtype.UUID, ownerID pgtype.UUID, msg channel.InboundMessage) channel.InboundMessage {
 	lm, err := larkMsgFromRaw(msg)
 	if err != nil {
 		r.logMediaWarn("lark media ingest skipped: raw decode failed", InboundMessage{MessageID: msg.MessageID}, err)
@@ -87,7 +87,7 @@ func (r *feishuMediaResolver) ResolveMedia(ctx context.Context, inst engine.Reso
 		return msg
 	}
 	for resIndex, res := range resources {
-		key := mediaObjectKey(inst, chatMessageID, res)
+		key := mediaObjectKey(inst, ownerID, res)
 		link := r.storage.ObjectURL(key)
 		// Persist the upload intent BEFORE any write can happen. Every
 		// failure from here on — download error, upload error (even one the
@@ -96,7 +96,7 @@ func (r *feishuMediaResolver) ResolveMedia(ctx context.Context, inst engine.Reso
 		ok, err := r.ledger.RecordPendingMediaObject(ctx, engine.RecordPendingMediaObjectParams{
 			StorageKey:     key,
 			WorkspaceID:    inst.WorkspaceID,
-			ChatMessageID:  chatMessageID,
+			ChatMessageID:  ownerID,
 			StorageURL:     link,
 			InstallationID: inst.ID,
 		})
@@ -145,17 +145,11 @@ func (r *feishuMediaResolver) ResolveMedia(ctx context.Context, inst engine.Reso
 	return msg
 }
 
-// mediaObjectKey derives the object key from the CHAT message the object will
-// be attached to, not from the platform message alone: a platform message can
-// be ingested twice (the inbound dedup row is reclaimable once its claim is 60s
-// stale, and vacuumed after 24h), and a shared key would run the second ingest
-// into the first one's ledger row. That row may be a tombstone — the intent
-// upsert refuses anything that has left 'pending', so the second ingest would
-// silently drop its media for as long as the re-delete schedule runs. A key
-// per chat message keeps the ingests independent; nothing leaks, because each
-// one's objects are covered by its own ledger row.
-func mediaObjectKey(inst engine.ResolvedInstallation, chatMessageID pgtype.UUID, res larkMediaResource) string {
-	sum := sha256.Sum256([]byte(uuidString(chatMessageID) + "\x00" + res.messageID + "\x00" + res.fetchType + "\x00" + res.key))
+// Scope the storage key to the persisted Chat message or Issue comment.
+// A new ingestion of the same Feishu message must not reuse an object
+// whose previous upload is already owned by the reconciler.
+func mediaObjectKey(inst engine.ResolvedInstallation, ownerID pgtype.UUID, res larkMediaResource) string {
+	sum := sha256.Sum256([]byte(uuidString(ownerID) + "\x00" + res.messageID + "\x00" + res.fetchType + "\x00" + res.key))
 	return path.Join(
 		"workspaces",
 		uuidString(inst.WorkspaceID),
@@ -232,6 +226,15 @@ type larkMediaResource struct {
 }
 
 func mediaResourcesFromMessage(lm InboundMessage) []larkMediaResource {
+	resources := mediaResourcesFromContent(lm)
+	if lm.QuotedMedia != nil {
+		parent := InboundMessage{MessageID: lm.ParentID, MessageType: lm.QuotedMedia.MessageType, Content: lm.QuotedMedia.Content}
+		resources = append(resources, mediaResourcesFromContent(parent)...)
+	}
+	return resources
+}
+
+func mediaResourcesFromContent(lm InboundMessage) []larkMediaResource {
 	var payload struct {
 		ImageKey    string `json:"image_key"`
 		FileKey     string `json:"file_key"`
@@ -372,7 +375,7 @@ func mediaFilename(lm InboundMessage, res larkMediaResource, got DownloadedResou
 	case channel.MsgTypeAudio:
 		prefix = "feishu-audio"
 	}
-	name := prefix + "-" + safePathSegment(lm.MessageID)
+	name := prefix + "-" + safePathSegment(firstNonEmpty(res.messageID, lm.MessageID))
 	if index > 0 {
 		name += "-" + strconv.Itoa(index+1)
 	}

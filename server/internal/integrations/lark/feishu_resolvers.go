@@ -287,6 +287,7 @@ func (r *feishuSessionBinder) AppendMessage(ctx context.Context, p engine.Append
 
 func (r *feishuSessionBinder) BindMedia(ctx context.Context, p engine.BindMediaParams) (engine.BindMediaResult, error) {
 	in := engine.BindMediaInput{
+		CommentID:            p.CommentID,
 		MessageID:            p.MessageID,
 		SessionID:            p.SessionID,
 		WorkspaceID:          p.WorkspaceID,

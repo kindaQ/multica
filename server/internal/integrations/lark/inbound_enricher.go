@@ -185,15 +185,16 @@ func (e *inboundEnricher) Enrich(ctx context.Context, msg InboundMessage, creds 
 	// can resolve display names for EVERY speaker across ALL blocks in a
 	// single Contact batch — otherwise a quoted/forwarded sender that
 	// isn't in the recent window would fall back to "User N".
-	var recentItems []LarkMessage
-	var recentErr error
-	if wantRecent {
-		recentItems, recentErr = e.fetchRecentItems(ctx, creds, msg, "")
-	}
 	var quotedItems []LarkMessage
 	var quotedErr error
 	if msg.ParentID != "" {
 		quotedItems, quotedErr = e.client.GetMessage(ctx, creds, msg.ParentID)
+	}
+	// Fetch the selected message before spending the enrichment budget on history.
+	var recentItems []LarkMessage
+	var recentErr error
+	if wantRecent {
+		recentItems, recentErr = e.fetchRecentItems(ctx, creds, msg, "")
 	}
 	var forwardItems []LarkMessage
 	var forwardErr error
@@ -231,7 +232,7 @@ func (e *inboundEnricher) Enrich(ctx context.Context, msg InboundMessage, creds 
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
 		}
-		msg.SelectedDiscussion = e.renderQuotedBlock(msg.ParentID, quotedItems, quotedErr, names)
+		msg.SelectedDiscussion, msg.QuotedMedia = e.renderQuotedBlock(msg.ParentID, quotedItems, quotedErr, names)
 		b.WriteString(msg.SelectedDiscussion)
 		msg.HasSelectedContext = true
 	}
@@ -565,15 +566,15 @@ func recentContextUnavailableLine(category string) string {
 // sentinel and its children). A fetch error / empty / deleted parent
 // degrades to the documented error block. Speakers are labeled from
 // `names` (the shared, already-resolved map), falling back to "User N".
-func (e *inboundEnricher) renderQuotedBlock(parentID string, items []LarkMessage, err error, names map[string]string) string {
+func (e *inboundEnricher) renderQuotedBlock(parentID string, items []LarkMessage, err error, names map[string]string) (string, *quotedMessageMedia) {
 	if err != nil || len(items) == 0 {
 		e.logger.Warn("lark enricher: quoted parent fetch failed",
 			"parent_id", parentID, "items", len(items), "err", err)
-		return quotedErrorBlock(parentID)
+		return quotedErrorBlock(parentID), nil
 	}
 	parent := items[0]
 	if parent.Deleted {
-		return quotedErrorBlock(parentID)
+		return quotedErrorBlock(parentID), nil
 	}
 
 	labeler := newSpeakerLabeler(names)
@@ -581,13 +582,23 @@ func (e *inboundEnricher) renderQuotedBlock(parentID string, items []LarkMessage
 
 	if parent.MessageType == larkMsgTypeMergeForward {
 		inner := e.renderForwardedItems(items, parentID, names)
-		return wrapQuoted(parentID, sender, larkMsgTypeMergeForward, inner)
+		return wrapQuoted(parentID, sender, larkMsgTypeMergeForward, inner), nil
 	}
 	text := e.flattenMessage(parent)
 	if text == "" {
 		text = "[empty message]"
 	}
-	return wrapQuoted(parentID, sender, parent.MessageType, text)
+	var media *quotedMessageMedia
+	if parent.MessageID == parentID {
+		resources := mediaResourcesFromContent(InboundMessage{MessageID: parentID, MessageType: parent.MessageType, Content: parent.Content})
+		if len(resources) > 0 {
+			media = &quotedMessageMedia{MessageType: parent.MessageType, Content: parent.Content}
+			if name := cleanFilename(resources[0].filename); parent.MessageType == "file" && name != "" {
+				text += " " + strconv.Quote(name)
+			}
+		}
+	}
+	return wrapQuoted(parentID, sender, parent.MessageType, text), media
 }
 
 // renderForwardedItems renders the children of a forward whose own

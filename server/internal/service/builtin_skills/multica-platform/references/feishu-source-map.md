@@ -27,6 +27,7 @@
 - `server/internal/integrations/lark/outbound.go` and `delivery_service.go`: exclude internal comments and their attachments from automatic forwarding and explicit comment supplements.
 - `server/internal/handler/lark.go`: returns a specific error for internal-comment supplements, directing the caller to send a separate user-facing notification.
 - `server/internal/integrations/lark/outbound_test.go`: verifies notes and handoffs remain local while ordinary replies, member mentions and Issue references are delivered.
+- `inbound_enricher.go` and `media_ingest.go` in `server/internal/integrations/lark/` use the explicitly quoted message to download its file. The channel media binder attaches it to the invoking Chat message or Issue comment before task execution.
 - `server/internal/integrations/lark/outbound_attachments.go`: combines supported images with the comment in a rich-text post, sends files into its topic, and associates every message with the original comment.
 - `server/internal/integrations/lark/http_media.go`: uploads image/file resources using the destination Bot and sends file messages.
 - `server/internal/integrations/lark/outbound_attachments_test.go` and `http_media_test.go`: verify mixed attachments, partial retries, quoted-file routing, multipart uploads and authentication refresh.

@@ -263,6 +263,10 @@ func (f *fakeSessionQueries) ClearChatMessageChannelMediaPending(context.Context
 	return nil
 }
 
+func (f *fakeSessionQueries) AddFeishuCommentMediaContext(context.Context, db.AddFeishuCommentMediaContextParams) (int64, error) {
+	return 1, nil
+}
+
 func (f *fakeSessionQueries) LockIssueForChannelMediaBind(_ context.Context, arg db.LockIssueForChannelMediaBindParams) (pgtype.UUID, error) {
 	if f.issueLookupErr != nil {
 		return pgtype.UUID{}, f.issueLookupErr

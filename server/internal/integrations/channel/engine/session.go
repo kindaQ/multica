@@ -63,6 +63,7 @@ type SessionQueries interface {
 	ClearChatMessageChannelMediaPending(ctx context.Context, arg db.ClearChatMessageChannelMediaPendingParams) error
 	LockIssueForChannelMediaBind(ctx context.Context, arg db.LockIssueForChannelMediaBindParams) (pgtype.UUID, error)
 	UpdateChatMessageContentForChannelMedia(ctx context.Context, arg db.UpdateChatMessageContentForChannelMediaParams) (int64, error)
+	AddFeishuCommentMediaContext(context.Context, db.AddFeishuCommentMediaContextParams) (int64, error)
 	MaterializeIssueChannelMediaMarkdown(ctx context.Context, arg db.MaterializeIssueChannelMediaMarkdownParams) (db.Issue, error)
 	CreateAttachment(ctx context.Context, arg db.CreateAttachmentParams) (db.Attachment, error)
 	LinkAttachmentsToChatMessage(ctx context.Context, arg db.LinkAttachmentsToChatMessageParams) ([]pgtype.UUID, error)
@@ -171,6 +172,9 @@ func (a dbSessionQueries) LockIssueForChannelMediaBind(ctx context.Context, arg 
 }
 func (a dbSessionQueries) UpdateChatMessageContentForChannelMedia(ctx context.Context, arg db.UpdateChatMessageContentForChannelMediaParams) (int64, error) {
 	return a.q.UpdateChatMessageContentForChannelMedia(ctx, arg)
+}
+func (a dbSessionQueries) AddFeishuCommentMediaContext(ctx context.Context, arg db.AddFeishuCommentMediaContextParams) (int64, error) {
+	return a.q.AddFeishuCommentMediaContext(ctx, arg)
 }
 func (a dbSessionQueries) MaterializeIssueChannelMediaMarkdown(ctx context.Context, arg db.MaterializeIssueChannelMediaMarkdownParams) (db.Issue, error) {
 	return a.q.MaterializeIssueChannelMediaMarkdown(ctx, arg)
@@ -525,8 +529,8 @@ func (s *ChatSession) StartSession(ctx context.Context, in StartSessionInput) (S
 		ChatSessionID: session.ID, InstallationID: in.InstallationID,
 		ChannelType: string(s.channelType), ChannelChatID: in.BindingKey,
 		ChatType: string(in.ChatType), Config: config, RouteRevision: nextRevision,
-		AgentID:              in.AgentID,
-		HistoryStartMessageID: startMessageID,
+		AgentID:                in.AgentID,
+		HistoryStartMessageID:  startMessageID,
 		HistoryBoundaryPending: in.HistoryBoundaryPending && in.MessageID == "",
 	})
 	if err != nil {
@@ -624,13 +628,14 @@ func utilUUID(id pgtype.UUID) string {
 	return uuid.UUID(id.Bytes).String()
 }
 
-// BindMediaInput links already-uploaded media to either an /issue target or a
-// durable chat message in a short database-only transaction. A valid
+// BindMediaInput attaches uploaded media to a Chat message, an Issue created
+// by /issue, or a comment on an existing Issue. A valid
 // IssueDescriptionBase permits inline replacement only while the issue still
 // has its exact creation-time description; otherwise issue media appends as a
 // concurrency-safe fallback. Remote downloads/uploads happen before this call
 // and outside the connector ACK path.
 type BindMediaInput struct {
+	CommentID            pgtype.UUID
 	MessageID            pgtype.UUID
 	SessionID            pgtype.UUID
 	WorkspaceID          pgtype.UUID
@@ -933,7 +938,7 @@ func (s *ChatSession) BindMediaRefsWithResult(ctx context.Context, in BindMediaI
 	}
 	defer tx.Rollback(ctx)
 	qtx := s.q.WithTx(tx)
-	if len(in.MediaRefs) > 0 {
+	if len(in.MediaRefs) > 0 || in.CommentID.Valid {
 		if err := s.bindMediaRefs(ctx, qtx, in, &result); err != nil {
 			_ = tx.Rollback(ctx)
 			if clearErr := s.clearMediaPending(ctx, s.q, in); clearErr != nil {
@@ -955,6 +960,9 @@ func (s *ChatSession) BindMediaRefsWithResult(ctx context.Context, in BindMediaI
 }
 
 func (s *ChatSession) clearMediaPending(ctx context.Context, q SessionQueries, in BindMediaInput) error {
+	if in.CommentID.Valid {
+		return nil // Issue comments gate the task itself, not a chat message.
+	}
 	if err := q.ClearChatMessageChannelMediaPending(ctx, db.ClearChatMessageChannelMediaPendingParams{
 		ID:            in.MessageID,
 		ChatSessionID: in.SessionID,
@@ -1038,6 +1046,7 @@ func (s *ChatSession) bindMediaRefs(ctx context.Context, qtx SessionQueries, in 
 			ID:            pgtype.UUID{Bytes: id, Valid: true},
 			WorkspaceID:   in.WorkspaceID,
 			IssueID:       in.IssueID,
+			CommentID:     in.CommentID,
 			ChatSessionID: chatSessionID,
 			UploaderType:  "member",
 			UploaderID:    in.Sender,
@@ -1051,6 +1060,26 @@ func (s *ChatSession) bindMediaRefs(ctx context.Context, qtx SessionQueries, in 
 		}
 		ids = append(ids, att.ID)
 		created = append(created, createdMedia{id: att.ID, ref: ref, filename: filename})
+	}
+	if in.CommentID.Valid {
+		files := make([]string, 0, len(created))
+		for _, media := range created {
+			files = append(files, fmt.Sprintf("%q: multica attachment download %s", media.filename, uuid.UUID(media.id.Bytes)))
+		}
+		text := strings.Join(files, "\n")
+		if text == "" {
+			text = "[Feishu attachment unavailable]"
+		}
+		rows, err := qtx.AddFeishuCommentMediaContext(ctx, db.AddFeishuCommentMediaContextParams{
+			ID: in.CommentID, IssueID: in.IssueID, WorkspaceID: in.WorkspaceID, MediaText: text,
+		})
+		if err != nil {
+			return fmt.Errorf("attach media to comment context: %w", err)
+		}
+		if rows != 1 {
+			return errors.New("target comment is no longer available")
+		}
+		return nil
 	}
 	if len(ids) == 0 {
 		return nil
