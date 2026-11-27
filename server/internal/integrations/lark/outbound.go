@@ -187,7 +187,8 @@ type CredentialsResolver interface {
 // PatcherConfig tunes the outbound Patcher. Defaults via withDefaults;
 // tests typically override Renderer / Now / Logger.
 type PatcherConfig struct {
-	AttachmentStorage AttachmentStorage
+	AttachmentStorage   AttachmentStorage
+	CommentTransactions deliveryTxStarter
 	// Renderer drives the error card template used on the EventTaskFailed
 	// path. The success path (EventChatDone) bypasses the renderer
 	// entirely — it sends the raw assistant reply as a plain text IM
@@ -526,16 +527,42 @@ func (p *Patcher) processIssueComment(ctx context.Context, e events.Event) error
 	if isInternalIssueComment(comment.content) {
 		return nil
 	}
-	// A proactive push persists the pushed content as the task's issue comment
-	// and sends that content to the channel itself. The comment event that
-	// follows would have the receipt send it a second time.
-	if dq, ok := p.queries.(deliveryQueries); ok {
-		delivered, err := dq.CommentHasProactiveDeliveryMessage(ctx, comment.id)
-		if err != nil {
-			return fmt.Errorf("check proactive comment delivery: %w", err)
-		} else if delivered {
-			return nil
-		}
+	if p.cfg.CommentTransactions == nil {
+		return p.forwardIssueComment(ctx, dq, comment)
+	}
+	workspaceID, err := util.ParseUUID(e.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	tx, err := p.cfg.CommentTransactions.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	store := NewChannelStore(db.New(tx))
+	// Supplements lock the same comment before selecting a delivery. Hold it
+	// until the receipt is visible so either sender can reuse the first send.
+	row, err := store.GetCommentForNotificationUpdate(ctx, db.GetCommentForNotificationUpdateParams{ID: comment.id, WorkspaceID: workspaceID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && row.DeletedAt.Valid) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	scoped := *p
+	scoped.queries = store
+	sendErr := scoped.forwardIssueComment(ctx, store, comment)
+	// Preserve successful parts when an attachment fails.
+	return errors.Join(sendErr, tx.Commit(ctx))
+}
+
+func (p *Patcher) forwardIssueComment(ctx context.Context, dq deliveryQueries, comment deliveryComment) error {
+	delivered, err := dq.CommentHasProactiveDeliveryMessage(ctx, comment.id)
+	if err != nil {
+		return fmt.Errorf("check proactive comment delivery: %w", err)
+	}
+	if delivered {
+		return nil
 	}
 	if p.typingIndicator != nil {
 		p.typingIndicator.ReconcileTask(ctx, comment.taskID)

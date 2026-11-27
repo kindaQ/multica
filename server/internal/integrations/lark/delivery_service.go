@@ -377,7 +377,7 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 			return ProactivePushResult{}, err
 		}
 	}
-	duplicate := delivery.Status == "sent" && notificationPartsSent(messages, key, attachments)
+	duplicate := notificationPartsSent(messages, key, attachments)
 	// Supplements for earlier deliveries also follow the creation group.
 	if delivery.Kind == "proactive_push" || target.chatType == string(ChatTypeGroup) {
 		delivery.ChatType = textOrNull(target.chatType)

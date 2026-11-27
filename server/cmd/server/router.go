@@ -612,7 +612,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				// wrap *db.Queries internally, so they keep taking queries.
 				cs := lark.NewChannelStore(queries)
 				h.LarkDelivery = lark.NewDeliveryService(queries, cs, installSvc, larkClient, pool, store)
-				patcher := lark.NewPatcher(cs, installSvc, larkClient, lark.PatcherConfig{AttachmentStorage: store})
+				patcher := lark.NewPatcher(cs, installSvc, larkClient, lark.PatcherConfig{AttachmentStorage: store, CommentTransactions: pool})
 				patcher.Register(bus)
 
 				// Typing indicator: shows a "processing" reaction on the user's

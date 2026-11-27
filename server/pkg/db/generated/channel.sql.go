@@ -2810,7 +2810,7 @@ SELECT d.id, d.workspace_id, d.installation_id, d.channel_type, d.kind, d.reques
 JOIN channel_delivery_message m ON m.delivery_id = d.id
 WHERE d.workspace_id = $1 AND d.issue_id = $2
   AND d.installation_id = $3 AND m.source_comment_id = $4
-  AND (d.kind = 'proactive_push' OR (m.status = 'sent' AND m.channel_message_id IS NOT NULL))
+  AND (d.kind IN ('proactive_push', 'conversation_reply') OR (m.status = 'sent' AND m.channel_message_id IS NOT NULL))
 ORDER BY (m.status = 'sent' AND m.channel_message_id IS NOT NULL) DESC, d.created_at DESC
 LIMIT 1
 `
@@ -2822,8 +2822,8 @@ type GetNotificationForCommentParams struct {
 	CommentID      pgtype.UUID `json:"comment_id"`
 }
 
-// Reuse an existing proactive attempt, including a failed send. A successful
-// reply through another delivery also satisfies an explicit supplement.
+// Reuse the original comment delivery, including a failed attempt, so a
+// supplement retries with the same Feishu request identifiers.
 func (q *Queries) GetNotificationForComment(ctx context.Context, arg GetNotificationForCommentParams) (ChannelDelivery, error) {
 	row := q.db.QueryRow(ctx, getNotificationForComment,
 		arg.WorkspaceID,
