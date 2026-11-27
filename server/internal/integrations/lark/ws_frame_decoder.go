@@ -133,6 +133,7 @@ func (d *LarkJSONFrameDecoder) Decode(payload []byte, inst Installation) (Inboun
 	msg.CommandBody = msg.Body
 
 	if msg.ChatType == ChatTypeGroup {
+		msg.HasMentions = len(evt.Message.Mentions) > 0
 		msg.AddressedToBot = containsMention(evt.Message.Mentions, inst.BotOpenID, botUnionID)
 	}
 

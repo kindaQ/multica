@@ -32,6 +32,7 @@ type InboundMessage struct {
 	// chat task.
 	ForceFreshSession bool
 	AddressedToBot    bool
+	HasMentions       bool
 
 	// MessageType is the raw Lark msg_type ("text", "post", "merge_forward",
 	// "image", "interactive", …). The decoder populates it so the inbound

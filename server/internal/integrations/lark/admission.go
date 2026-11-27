@@ -28,7 +28,8 @@ func (a *feishuAdmission) Accept(ctx context.Context, inst engine.ResolvedInstal
 	if msg.AddressedToBot || isRouteCommand(strings.TrimSpace(msg.CommandText)) {
 		return true, nil
 	}
-	if msg.ReplyTo == nil {
+	// A topic or quote supplies context; an explicit mention identifies the recipient.
+	if msg.HasMentions || msg.ReplyTo == nil {
 		return false, nil
 	}
 	if msg.ReplyTo.MessageID != "" {

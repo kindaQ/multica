@@ -19,6 +19,8 @@
 
 ## Issue replies
 
+- `ws_frame_decoder.go` and `admission.go`: a group message that mentions only other people is excluded from quoted-message and issue-topic routing.
+
 - `issue_ingester.go`, `delivery_service.go`, and `GetFeishuIssueOriginGroup` in `channel.sql`: route replies and notifications to the issue creation group.
 
 - `server/internal/integrations/lark/internal_comment.go`: identifies internal `/note` comments and agent/squad handoffs using the same command and mention boundaries as Issue routing.

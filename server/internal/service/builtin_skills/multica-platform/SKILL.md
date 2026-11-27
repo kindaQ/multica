@@ -67,6 +67,7 @@ and `multica feishu pairing revoke <pairing-id>` to remove access. Codes expire
 after one hour. Agents cannot approve pairing through task credentials.
 Ordinary group messages and unrelated quotes do not request pairing. Shared
 users continue tasks by replying to bot messages in their conversation or issue topic.
+Group replies that mention only other people stay in Feishu.
 
 **Read before you write.** Start with the read-only commands the reference you
 opened names — most domains have a `list` and a `get` that take `--output json`
