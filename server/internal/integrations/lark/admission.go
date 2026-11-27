@@ -12,7 +12,6 @@ import (
 )
 
 type admissionStore interface {
-	issueTopicLookup
 	IsChannelChatReply(context.Context, db.IsChannelChatReplyParams) (bool, error)
 	GetChannelDeliveryRouteByMessageID(context.Context, db.GetChannelDeliveryRouteByMessageIDParams) (db.ChannelDelivery, error)
 }
@@ -25,29 +24,21 @@ func (a *feishuAdmission) Accept(ctx context.Context, inst engine.ResolvedInstal
 	if msg.Source.ChatType != channel.ChatTypeGroup {
 		return false, nil
 	}
+	if msg.Source.ThreadID != "" {
+		return msg.AddressedToBot, nil
+	}
 	if msg.AddressedToBot || isRouteCommand(strings.TrimSpace(msg.CommandText)) {
 		return true, nil
 	}
-	// A topic or quote supplies context; an explicit mention identifies the recipient.
-	if msg.HasMentions || msg.ReplyTo == nil {
+	if msg.HasMentions || msg.ReplyTo == nil || msg.ReplyTo.MessageID == "" {
 		return false, nil
 	}
-	if msg.ReplyTo.MessageID != "" {
-		d, err := a.q.GetChannelDeliveryRouteByMessageID(ctx, db.GetChannelDeliveryRouteByMessageIDParams{InstallationID: inst.ID, ChannelMessageID: textOrNull(msg.ReplyTo.MessageID)})
-		if err == nil {
-			return quotedDeliveryMatches(d, inst.WorkspaceID, msg.Source.ChatID), nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return false, err
-		}
+	d, err := a.q.GetChannelDeliveryRouteByMessageID(ctx, db.GetChannelDeliveryRouteByMessageIDParams{InstallationID: inst.ID, ChannelMessageID: textOrNull(msg.ReplyTo.MessageID)})
+	if err == nil {
+		return quotedDeliveryMatches(d, inst.WorkspaceID, msg.Source.ChatID), nil
 	}
-	if msg.ReplyTo.MessageID != "" {
-		known, err := a.q.IsChannelChatReply(ctx, db.IsChannelChatReplyParams{InstallationID: inst.ID, MessageID: msg.ReplyTo.MessageID, ChatID: msg.Source.ChatID})
-		if err != nil || known {
-			return known, err
-		}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return false, err
 	}
-
-	_, ok, err := issueForTopic(ctx, a.q, inst.WorkspaceID, inst.ID, msg)
-	return ok, err
+	return a.q.IsChannelChatReply(ctx, db.IsChannelChatReplyParams{InstallationID: inst.ID, MessageID: msg.ReplyTo.MessageID, ChatID: msg.Source.ChatID})
 }

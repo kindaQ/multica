@@ -71,19 +71,15 @@ type admissionQueries struct {
 	chatReply   bool
 	delivery    db.ChannelDelivery
 	deliveryErr error
-	thread      db.IssueChatThread
-	threadErr   error
+	chatErr     error
 }
 
 func (s admissionQueries) IsChannelChatReply(context.Context, db.IsChannelChatReplyParams) (bool, error) {
-	return s.chatReply, nil
+	return s.chatReply, s.chatErr
 }
 
 func (s admissionQueries) GetChannelDeliveryRouteByMessageID(context.Context, db.GetChannelDeliveryRouteByMessageIDParams) (db.ChannelDelivery, error) {
 	return s.delivery, s.deliveryErr
-}
-func (s admissionQueries) GetIssueChatThreadByRootMessage(context.Context, db.GetIssueChatThreadByRootMessageParams) (db.IssueChatThread, error) {
-	return s.thread, s.threadErr
 }
 
 func TestFeishuAdmission(t *testing.T) {
@@ -97,7 +93,7 @@ func TestFeishuAdmission(t *testing.T) {
 	}{
 		{name: "normal bot chat reply", message: channel.InboundMessage{Source: group, ReplyTo: &channel.ReplyCtx{MessageID: "om_chat"}}, q: admissionQueries{deliveryErr: pgx.ErrNoRows, chatReply: true}, want: true},
 		{name: "ordinary group message", message: channel.InboundMessage{Source: group}},
-		{name: "unrelated quote", message: channel.InboundMessage{Source: group, ReplyTo: &channel.ReplyCtx{MessageID: "om_other"}}, q: admissionQueries{deliveryErr: pgx.ErrNoRows, threadErr: pgx.ErrNoRows}},
+		{name: "unrelated quote", message: channel.InboundMessage{Source: group, ReplyTo: &channel.ReplyCtx{MessageID: "om_other"}}, q: admissionQueries{deliveryErr: pgx.ErrNoRows}},
 		{name: "mention", message: channel.InboundMessage{Source: group, AddressedToBot: true}, want: true},
 		{name: "exact route command", message: channel.InboundMessage{Source: group, CommandText: "/route --agent planner"}, want: true},
 		{name: "route prefix is not command", message: channel.InboundMessage{Source: group, CommandText: "/routefoo"}},
@@ -107,8 +103,8 @@ func TestFeishuAdmission(t *testing.T) {
 		{name: "issue notification with different stored chat", message: channel.InboundMessage{Source: group, ReplyTo: &channel.ReplyCtx{MessageID: "om_bot"}}, q: admissionQueries{delivery: db.ChannelDelivery{WorkspaceID: inst.WorkspaceID, RouteType: "issue", IssueID: binderUUID(3), DestinationChatID: textOrNull("oc_other")}}, want: true},
 		{name: "issue notification from other workspace", message: channel.InboundMessage{Source: group, ReplyTo: &channel.ReplyCtx{MessageID: "om_bot"}}, q: admissionQueries{delivery: db.ChannelDelivery{WorkspaceID: binderUUID(4), RouteType: "issue", IssueID: binderUUID(3), DestinationChatID: textOrNull(group.ChatID)}}},
 		{name: "delivery from other chat", message: channel.InboundMessage{Source: group, ReplyTo: &channel.ReplyCtx{MessageID: "om_bot"}}, q: admissionQueries{delivery: db.ChannelDelivery{WorkspaceID: inst.WorkspaceID, DestinationChatID: textOrNull("oc_other")}}},
-		{name: "bot issue topic", message: channel.InboundMessage{Source: channel.Source{ChatID: group.ChatID, ChatType: group.ChatType, ThreadID: "omt_topic"}, ReplyTo: &channel.ReplyCtx{RootID: "om_root"}}, q: admissionQueries{thread: db.IssueChatThread{ChatID: group.ChatID, IssueID: binderUUID(3)}}, want: true},
-		{name: "topic from other chat", message: channel.InboundMessage{Source: channel.Source{ChatID: group.ChatID, ChatType: group.ChatType, ThreadID: "omt_topic"}, ReplyTo: &channel.ReplyCtx{RootID: "om_root"}}, q: admissionQueries{thread: db.IssueChatThread{ChatID: "oc_other", IssueID: binderUUID(3)}}},
+		{name: "topic quote without bot mention", message: channel.InboundMessage{Source: channel.Source{ChatID: group.ChatID, ChatType: group.ChatType, ThreadID: "omt_topic"}, ReplyTo: &channel.ReplyCtx{MessageID: "om_bot"}}, q: admissionQueries{delivery: db.ChannelDelivery{WorkspaceID: inst.WorkspaceID, RouteType: "issue", IssueID: binderUUID(3)}}},
+		{name: "topic route command without bot mention", message: channel.InboundMessage{Source: channel.Source{ChatID: group.ChatID, ChatType: group.ChatType, ThreadID: "omt_topic"}, CommandText: "/route --agent planner"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := (&feishuAdmission{q: tc.q}).Accept(context.Background(), inst, tc.message)
@@ -132,9 +128,9 @@ func TestFeishuAdmissionReleasesOnLookupFailure(t *testing.T) {
 	lookupErr := errors.New("database unavailable")
 	for _, q := range []admissionQueries{
 		{deliveryErr: lookupErr},
-		{deliveryErr: pgx.ErrNoRows, threadErr: lookupErr},
+		{deliveryErr: pgx.ErrNoRows, chatErr: lookupErr},
 	} {
-		msg := channel.InboundMessage{Source: channel.Source{ChatID: "oc_group", ChatType: channel.ChatTypeGroup, ThreadID: "omt_topic"}, ReplyTo: &channel.ReplyCtx{MessageID: "om_parent", RootID: "om_root"}}
+		msg := channel.InboundMessage{Source: channel.Source{ChatID: "oc_group", ChatType: channel.ChatTypeGroup}, ReplyTo: &channel.ReplyCtx{MessageID: "om_parent"}}
 		accepted, err := (&feishuAdmission{q: q}).Accept(context.Background(), engine.ResolvedInstallation{}, msg)
 		if accepted || !errors.Is(err, lookupErr) {
 			t.Fatalf("accepted=%v err=%v", accepted, err)

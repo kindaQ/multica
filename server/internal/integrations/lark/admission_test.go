@@ -5,21 +5,19 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/multica-ai/multica/server/internal/integrations/channel/engine"
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func TestFeishuIssueTopicMentionRecipients(t *testing.T) {
 	inst := engine.ResolvedInstallation{WorkspaceID: binderUUID(2)}
 	for _, tc := range []struct {
-		name, mentions   string
-		quoteBot, accept bool
+		name, mentions string
+		accept         bool
 	}{
-		{"only another member", `[{"id":{"open_id":"ou_member"}}]`, false, false},
-		{"only another member under a bot reply", `[{"id":{"open_id":"ou_member"}}]`, true, false},
-		{"bot and member", `[{"id":{"open_id":"ou_member"}},{"id":{"open_id":"ou_bot"}}]`, false, true},
-		{"topic follow-up without mentions", `[]`, false, true},
+		{"only another member", `[{"id":{"open_id":"ou_member"}}]`, false},
+		{"only the bot", `[{"id":{"open_id":"ou_bot"}}]`, true},
+		{"bot and member", `[{"id":{"open_id":"ou_member"}},{"id":{"open_id":"ou_bot"}}]`, true},
+		{"topic follow-up without mentions", `[]`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			event := fmt.Sprintf(`{"header":{"event_type":"im.message.receive_v1"},"event":{"message":{
@@ -29,15 +27,7 @@ func TestFeishuIssueTopicMentionRecipients(t *testing.T) {
 			if err != nil || !ok {
 				t.Fatalf("decode ok=%v err=%v", ok, err)
 			}
-			store := admissionQueries{
-				deliveryErr: pgx.ErrNoRows,
-				thread:      db.IssueChatThread{ChatID: "oc_group", IssueID: binderUUID(3)},
-			}
-			if tc.quoteBot {
-				store.deliveryErr = nil
-				store.delivery = db.ChannelDelivery{WorkspaceID: inst.WorkspaceID, RouteType: "issue", IssueID: binderUUID(3)}
-			}
-			got, err := (&feishuAdmission{q: store}).Accept(context.Background(), inst, channelMessageFromLark(message))
+			got, err := (&feishuAdmission{}).Accept(context.Background(), inst, channelMessageFromLark(message))
 			if err != nil || got != tc.accept {
 				t.Fatalf("admission=%v want=%v err=%v", got, tc.accept, err)
 			}

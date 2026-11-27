@@ -19,7 +19,7 @@
 
 ## Issue replies
 
-- `ws_frame_decoder.go` and `admission.go`: a group message that mentions only other people is excluded from quoted-message and issue-topic routing.
+- `ws_frame_decoder.go` and `admission.go`: require an explicit mention of the installed bot in group topics before processing quotes, commands or Issue comments.
 
 - `issue_ingester.go`, `delivery_service.go`, and `GetFeishuIssueOriginGroup` in `channel.sql`: route replies and notifications to the issue creation group.
 
