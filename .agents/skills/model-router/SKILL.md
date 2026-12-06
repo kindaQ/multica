@@ -42,15 +42,19 @@ and model, and are reused across tasks. Prefer an existing slot whose
 capability and model fit the task. Reuse is the default — do not create a new
 slot just because a task is new.
 
-Choose by intent, using the model catalog as evidence, not by model name alone:
+Choose the model by task type using this mapping:
 
-- Code, refactors, debugging: prefer a default-capable coding model from a
-  code-capable provider (for example codex or claude).
-- Analysis, reasoning-heavy work: prefer a model whose catalog exposes
-  reasoning/thinking levels and pick the slot that matches the depth needed.
-- Short, cheap, high-volume work: prefer a non-default, lighter model.
-- When two slots are comparable, prefer the one already used successfully for
-  a similar task. Check `multica agent tasks <slot-agent-id>` if useful.
+| Task type | Model |
+|---|---|
+| Docs and writing | hy4flash |
+| Code, refactors, debugging | gpt-6.1-sol |
+| Short, lightweight Q&A | gpt-6-luna |
+
+If a task does not fit these three types, pick the closest one. Find the
+runtime_id that actually offers the chosen model from `multica models` output
+and use it when creating the slot. Never invent a model id or runtime_id.
+When two existing slots both fit, prefer the one already used successfully for
+a similar task (`multica agent tasks <slot-agent-id>`).
 
 ## Step 3: create a slot only when needed
 
