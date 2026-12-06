@@ -1,14 +1,14 @@
 ---
 name: model-router
-description: "Use when a task would benefit from choosing a model by intent, or when delegating a one-off task to a specialized model. Teaches how to query available models, pick or create a model slot, and dispatch the task with a runtime prompt."
+description: "Use when a task would benefit from choosing a model by intent, or when delegating a one-off task to a specialized model. Teaches how to query available models, pick or create a dynamic agent, and dispatch the task with a runtime prompt."
 allowed-tools: Bash(multica *)
 ---
 
 # Model router
 
-Pick the right model for a task and delegate it to a reusable slot agent. The
-slot holds only a thin behavioral boundary; the real role and task arrive at
-run time in the issue description.
+Pick the right model for a task and delegate it to a reusable dynamic agent.
+The agent holds only a thin behavioral boundary; the real role and task arrive
+at run time in the issue description.
 
 ## When to use
 
@@ -29,16 +29,16 @@ already excluded — this list is the real, usable inventory.
 
 For one provider: `multica models --runtime codex --output json`.
 
-## Step 2: pick a slot
+## Step 2: pick a dynamic agent
 
 ```bash
-multica slot list --output json
+multica dynamic-agent list --output json
 ```
 
-Slots are named `agent:<capability>:<provider>:<model>`, are bound to a runtime
-and model, and are reused across tasks. Prefer an existing slot whose
-capability and model fit the task. Reuse is the default — do not create a new
-slot just because a task is new.
+Dynamic agents are named `agent:<capability>:<provider>:<model>`, are bound to
+a runtime and model, and are reused across tasks. Prefer an existing agent
+whose capability and model fit the task. Reuse is the default — do not create
+a new agent just because a task is new.
 
 Choose the model by task type using this mapping:
 
@@ -49,16 +49,16 @@ Choose the model by task type using this mapping:
 
 If a task does not fit these two types, pick the closest one. Find the
 runtime_id that actually offers the chosen model from `multica models` output
-and use it when creating the slot. Never invent a model id or runtime_id.
-When two existing slots both fit, prefer the one already used successfully for
-a similar task (`multica agent tasks <slot-agent-id>`).
+and use it when creating the agent. Never invent a model id or runtime_id.
+When two existing agents both fit, prefer the one already used successfully
+for a similar task (`multica agent tasks <agent-id>`).
 
-## Step 3: create a slot only when needed
+## Step 3: create a dynamic agent only when needed
 
-Create a slot when no existing one matches the required capability or model:
+Create an agent when no existing one matches the required capability or model:
 
 ```bash
-multica slot create <capability> \
+multica dynamic-agent create <capability> \
   --runtime-id <runtime-id> \
   --model <model-id> \
   --provider <provider> \
@@ -68,13 +68,13 @@ multica slot create <capability> \
 
 Use a short, stable capability token (`code`, `analysis`, `general`, `docs`).
 Bind skills for durable capability (a code-review skill, a data skill); the
-slot's instructions stay thin on purpose.
+agent's instructions stay thin on purpose.
 
 ## Step 4: delegate with a runtime prompt
 
 ```bash
 multica delegate \
-  --slot 'agent:code:codex:gpt-6.1-sol' \
+  --dynamic-agent 'agent:code:codex:gpt-6.1-sol' \
   --prompt '<full task prompt>' \
   --title '<short title>' \
   --parent <current-issue-id> \
@@ -82,11 +82,11 @@ multica delegate \
 ```
 
 Write `--prompt` as the complete task: role, goal, inputs, constraints and
-expected output. This is the real instruction the runner sees; the slot's own
+expected output. This is the real instruction the runner sees; the agent's own
 instructions only keep it in scope. Use `--prompt-file` for long prompts.
 
 The command creates one issue with the prompt as its description and assigns
-it to the slot agent. It does not create or archive agents. `--parent` makes
+it to the dynamic agent. It does not create or archive agents. `--parent` makes
 the delegated issue a child of the current one, so the platform wakes the
 parent assignee when it closes — prefer this over blocking on `--wait`. When
 woken, read the child's comments for the result. `--wait` is only for cases

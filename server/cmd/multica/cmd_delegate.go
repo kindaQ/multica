@@ -13,23 +13,23 @@ import (
 )
 
 var delegateCmd = &cobra.Command{
-	Use:   "delegate --prompt <text> --slot <slot-name>",
-	Short: "Delegate a one-off task to a model slot agent",
-	Long: "Creates an issue whose description is the runtime task prompt and assigns it to a model slot agent. " +
-		"The slot's instructions stay thin; the real role and task come from --prompt at run time. " +
-		"The slot agent is reused across delegations — no agent is created or destroyed here.",
+	Use:   "delegate --prompt <text> --dynamic-agent <agent-name>",
+	Short: "Delegate a one-off task to a dynamic agent",
+	Long: "Creates an issue whose description is the runtime task prompt and assigns it to a dynamic agent. " +
+		"The agent's instructions stay thin; the real role and task come from --prompt at run time. " +
+		"The dynamic agent is reused across delegations — no agent is created or destroyed here.",
 	RunE: runDelegate,
 }
 
 type delegateResult struct {
-	IssueID     string `json:"issue_id"`
-	Identifier  string `json:"identifier"`
-	Slot        string `json:"slot"`
-	AgentID     string `json:"agent_id"`
-	Model       string `json:"model"`
-	RunID       string `json:"run_id,omitempty"`
-	RunStatus   string `json:"run_status,omitempty"`
-	RunMessages []struct {
+	IssueID      string `json:"issue_id"`
+	Identifier   string `json:"identifier"`
+	DynamicAgent string `json:"dynamic_agent"`
+	AgentID      string `json:"agent_id"`
+	Model        string `json:"model"`
+	RunID        string `json:"run_id,omitempty"`
+	RunStatus    string `json:"run_status,omitempty"`
+	RunMessages  []struct {
 		Seq     int    `json:"seq"`
 		Type    string `json:"type"`
 		Content string `json:"content"`
@@ -40,7 +40,7 @@ type delegateResult struct {
 func init() {
 	delegateCmd.Flags().String("prompt", "", "Task prompt, injected at run time as the issue description (required)")
 	delegateCmd.Flags().String("prompt-file", "", "Read the task prompt from a UTF-8 file")
-	delegateCmd.Flags().String("slot", "", "Slot agent name (required, e.g. agent:code:codex:gpt-6.2-sol)")
+	delegateCmd.Flags().String("dynamic-agent", "", "Dynamic agent name (required, e.g. agent:code:codex:gpt-6.1-sol)")
 	delegateCmd.Flags().String("title", "", "Issue title (default: derived from the prompt)")
 	delegateCmd.Flags().String("parent", "", "Parent issue id or identifier; makes the delegated issue a child so the parent assignee is woken when it closes")
 	delegateCmd.Flags().Bool("wait", false, "Wait for the delegated run to finish and print its result")
@@ -69,26 +69,26 @@ func runDelegate(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("provide --prompt or --prompt-file")
 	}
 
-	slotName, _ := cmd.Flags().GetString("slot")
-	if slotName == "" {
-		return fmt.Errorf("--slot is required")
+	agentName, _ := cmd.Flags().GetString("dynamic-agent")
+	if agentName == "" {
+		return fmt.Errorf("--dynamic-agent is required")
 	}
 
-	// Resolve the slot agent by name. Reusing an existing agent is the whole
+	// Resolve the dynamic agent by name. Reusing an existing agent is the whole
 	// point: delegate never creates or archives agents.
-	slots, err := loadSlots(ctx, client)
+	agents, err := loadDynamicAgents(ctx, client)
 	if err != nil {
-		return fmt.Errorf("list slots: %w", err)
+		return fmt.Errorf("list dynamic agents: %w", err)
 	}
-	var slot *slotAgent
-	for i := range slots {
-		if slots[i].Name == slotName {
-			slot = &slots[i]
+	var agent *dynamicAgent
+	for i := range agents {
+		if agents[i].Name == agentName {
+			agent = &agents[i]
 			break
 		}
 	}
-	if slot == nil {
-		return fmt.Errorf("slot %q not found; create it with 'multica slot create' first", slotName)
+	if agent == nil {
+		return fmt.Errorf("dynamic agent %q not found; create it with 'multica dynamic-agent create' first", agentName)
 	}
 
 	title, _ := cmd.Flags().GetString("title")
@@ -107,7 +107,7 @@ func runDelegate(cmd *cobra.Command, _ []string) error {
 		"title":           title,
 		"description":     prompt,
 		"assignee_type":   "agent",
-		"assignee_id":     slot.ID,
+		"assignee_id":     agent.ID,
 		"allow_duplicate": true,
 	}
 
@@ -129,11 +129,11 @@ func runDelegate(cmd *cobra.Command, _ []string) error {
 	}
 
 	result := delegateResult{
-		IssueID:    issue.ID,
-		Identifier: issue.Identifier,
-		Slot:       slot.Name,
-		AgentID:    slot.ID,
-		Model:      slot.Model,
+		IssueID:      issue.ID,
+		Identifier:   issue.Identifier,
+		DynamicAgent: agent.Name,
+		AgentID:      agent.ID,
+		Model:        agent.Model,
 	}
 
 	wait, _ := cmd.Flags().GetBool("wait")
@@ -179,7 +179,7 @@ func runDelegate(cmd *cobra.Command, _ []string) error {
 	if output == "json" {
 		return cli.PrintJSON(os.Stdout, result)
 	}
-	fmt.Printf("Delegated %s to slot %s (model %s)\n", result.Identifier, result.Slot, result.Model)
+	fmt.Printf("Delegated %s to dynamic agent %s (model %s)\n", result.Identifier, result.DynamicAgent, result.Model)
 	if wait {
 		fmt.Printf("Run %s: %s\n", result.RunID, result.RunStatus)
 		for _, m := range result.RunMessages {
