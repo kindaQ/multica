@@ -64,6 +64,8 @@ func init() {
 	daemonCmd.GroupID = groupRuntime
 	runtimeCmd.GroupID = groupRuntime
 	modelsCmd.GroupID = groupRuntime
+	slotCmd.GroupID = groupRuntime
+	delegateCmd.GroupID = groupCore
 
 	// Additional commands
 	authCmd.GroupID = groupAdditional
@@ -90,6 +92,8 @@ func init() {
 	rootCmd.AddCommand(daemonCmd)
 	rootCmd.AddCommand(runtimeCmd)
 	rootCmd.AddCommand(modelsCmd)
+	rootCmd.AddCommand(slotCmd)
+	rootCmd.AddCommand(delegateCmd)
 	rootCmd.AddCommand(authCmd)
 	rootCmd.AddCommand(userCmd)
 	rootCmd.AddCommand(loginCmd)
