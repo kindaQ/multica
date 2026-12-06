@@ -13,7 +13,7 @@ run time in the issue description.
 ## When to use
 
 - A task clearly fits a capability that a different model handles better
-  (code, data analysis, long-context reading, fast short answers).
+  (code, data analysis, long-context reading).
 - The user asks to delegate, fan out, or use a specific model for a subtask.
 
 ## Step 1: see what is available
@@ -46,9 +46,8 @@ Choose the model by task type using this mapping:
 |---|---|
 | Docs and writing | hy4flash |
 | Code, refactors, debugging | gpt-6.1-sol |
-| Short, lightweight Q&A | gpt-6-luna |
 
-If a task does not fit these three types, pick the closest one. Find the
+If a task does not fit these two types, pick the closest one. Find the
 runtime_id that actually offers the chosen model from `multica models` output
 and use it when creating the slot. Never invent a model id or runtime_id.
 When two existing slots both fit, prefer the one already used successfully for
