@@ -12,12 +12,12 @@ import (
 )
 
 // Slot agents are ordinary agents with a reserved naming convention. No
-// server-side changes are needed: a slot is identified by the "slot:" prefix
+// server-side changes are needed: a slot is identified by the "agent:" prefix
 // on the agent name, and the rest of the name encodes capability, provider
 // and model. Keeping this as a convention means the user sees and manages
 // slots as normal agents in the UI, and the orchestrating agent can discover
 // them with the existing `multica agent list` API.
-const slotPrefix = "slot:"
+const slotPrefix = "agent:"
 
 // slotInstructions is deliberately thin. The real role and task arrive at
 // run time in the issue description (the task prompt). A slot only fixes the

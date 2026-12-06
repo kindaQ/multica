@@ -37,7 +37,7 @@ For one provider: `multica models --runtime codex --output json`.
 multica slot list --output json
 ```
 
-Slots are named `slot:<capability>:<provider>:<model>`, are bound to a runtime
+Slots are named `agent:<capability>:<provider>:<model>`, are bound to a runtime
 and model, and are reused across tasks. Prefer an existing slot whose
 capability and model fit the task. Reuse is the default — do not create a new
 slot just because a task is new.
@@ -73,7 +73,7 @@ slot's instructions stay thin on purpose.
 
 ```bash
 multica delegate \
-  --slot 'slot:code:codex:gpt-6.2-sol' \
+  --slot 'agent:code:codex:gpt-6.2-sol' \
   --prompt '<full task prompt>' \
   --title '<short title>' \
   [--wait --timeout 600] \

@@ -40,7 +40,7 @@ type delegateResult struct {
 func init() {
 	delegateCmd.Flags().String("prompt", "", "Task prompt, injected at run time as the issue description (required)")
 	delegateCmd.Flags().String("prompt-file", "", "Read the task prompt from a UTF-8 file")
-	delegateCmd.Flags().String("slot", "", "Slot agent name (required, e.g. slot:code:codex:gpt-6.2-sol)")
+	delegateCmd.Flags().String("slot", "", "Slot agent name (required, e.g. agent:code:codex:gpt-6.2-sol)")
 	delegateCmd.Flags().String("title", "", "Issue title (default: derived from the prompt)")
 	delegateCmd.Flags().Bool("wait", false, "Wait for the delegated run to finish and print its result")
 	delegateCmd.Flags().Int("timeout", 600, "Seconds to wait with --wait")
