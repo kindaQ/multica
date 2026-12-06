@@ -43,8 +43,8 @@ export function useUnbindAgentsAndDeleteRuntime(wsId: string) {
 }
 
 // useUpdateRuntime patches editable fields on a runtime (visibility, custom
-// name). Invalidates the runtime list so the picker disabled-state and
-// display names recompute.
+// name, enabled). Invalidates the runtime list so the picker disabled-state
+// and display names recompute.
 export function useUpdateRuntime(wsId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -58,6 +58,8 @@ export function useUpdateRuntime(wsId: string) {
         // Empty string clears the custom name; omit to leave unchanged.
         custom_name?: string;
         apply_to_machine?: boolean;
+        // Opts the runtime in or out of model discovery.
+        enabled?: boolean;
       };
     }) => api.updateRuntime(runtimeId, patch),
     onSettled: () => {
