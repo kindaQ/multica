@@ -91,7 +91,7 @@ polls the run and returns the final status and messages.
 ## Rules
 
 - Never invent a model id or runtime id. Use only what `multica models` returns.
-- Do not delegate a task you have not scoped. An vague prompt produces an
+- Do not delegate a task you have not scoped. A vague prompt produces an
   unreliable result regardless of model.
 - Keep accountability: review the delegated result before acting on it.
 - If a delegated run fails, inspect `multica issue runs <issue-id>` and
