@@ -77,7 +77,7 @@ multica delegate \
   --slot 'agent:code:codex:gpt-6.1-sol' \
   --prompt '<full task prompt>' \
   --title '<short title>' \
-  [--wait --timeout 600] \
+  --parent <current-issue-id> \
   --output json
 ```
 
@@ -86,8 +86,11 @@ expected output. This is the real instruction the runner sees; the slot's own
 instructions only keep it in scope. Use `--prompt-file` for long prompts.
 
 The command creates one issue with the prompt as its description and assigns
-it to the slot agent. It does not create or archive agents. With `--wait` it
-polls the run and returns the final status and messages.
+it to the slot agent. It does not create or archive agents. `--parent` makes
+the delegated issue a child of the current one, so the platform wakes the
+parent assignee when it closes — prefer this over blocking on `--wait`. When
+woken, read the child's comments for the result. `--wait` is only for cases
+that must collect the result within the same turn.
 
 ## Rules
 

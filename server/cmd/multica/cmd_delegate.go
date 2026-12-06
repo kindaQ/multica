@@ -42,6 +42,7 @@ func init() {
 	delegateCmd.Flags().String("prompt-file", "", "Read the task prompt from a UTF-8 file")
 	delegateCmd.Flags().String("slot", "", "Slot agent name (required, e.g. agent:code:codex:gpt-6.2-sol)")
 	delegateCmd.Flags().String("title", "", "Issue title (default: derived from the prompt)")
+	delegateCmd.Flags().String("parent", "", "Parent issue id or identifier; makes the delegated issue a child so the parent assignee is woken when it closes")
 	delegateCmd.Flags().Bool("wait", false, "Wait for the delegated run to finish and print its result")
 	delegateCmd.Flags().Int("timeout", 600, "Seconds to wait with --wait")
 	delegateCmd.Flags().String("output", "table", "Output format: table or json")
@@ -108,6 +109,16 @@ func runDelegate(cmd *cobra.Command, _ []string) error {
 		"assignee_type":   "agent",
 		"assignee_id":     slot.ID,
 		"allow_duplicate": true,
+	}
+
+	// A child issue wakes its parent's assignee when it closes. That is how
+	// the orchestrator gets the result without blocking on delegate --wait.
+	if parentRef, _ := cmd.Flags().GetString("parent"); parentRef != "" {
+		parentIssue, err := resolveIssueRef(ctx, client, parentRef)
+		if err != nil {
+			return fmt.Errorf("resolve parent issue: %w", err)
+		}
+		body["parent_issue_id"] = parentIssue.ID
 	}
 	var issue struct {
 		ID         string `json:"id"`
