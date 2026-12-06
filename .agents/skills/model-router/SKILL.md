@@ -15,8 +15,6 @@ run time in the issue description.
 - A task clearly fits a capability that a different model handles better
   (code, data analysis, long-context reading, fast short answers).
 - The user asks to delegate, fan out, or use a specific model for a subtask.
-- Not for trivial tasks you can do directly, and not to route work you must
-  stay accountable for without review.
 
 ## Step 1: see what is available
 
@@ -77,7 +75,7 @@ slot's instructions stay thin on purpose.
 
 ```bash
 multica delegate \
-  --slot 'agent:code:codex:gpt-6.2-sol' \
+  --slot 'agent:code:codex:gpt-6.1-sol' \
   --prompt '<full task prompt>' \
   --title '<short title>' \
   [--wait --timeout 600] \
