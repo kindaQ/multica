@@ -27,6 +27,7 @@ var codexCopiedFiles = []string{
 	"config.json",
 	"config.toml",
 	"instructions.md",
+	"AGENTS.md",
 }
 
 const (

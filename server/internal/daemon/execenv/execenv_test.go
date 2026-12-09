@@ -2643,6 +2643,7 @@ func TestPrepareCodexHomeSeedsFromShared(t *testing.T) {
 	os.WriteFile(filepath.Join(sharedHome, "config.json"), []byte(`{"model":"o3"}`), 0o644)
 	os.WriteFile(filepath.Join(sharedHome, "config.toml"), []byte(`model = "o3"`), 0o644)
 	os.WriteFile(filepath.Join(sharedHome, "instructions.md"), []byte("Be helpful."), 0o644)
+	os.WriteFile(filepath.Join(sharedHome, "AGENTS.md"), []byte("Use two-character words."), 0o644)
 	os.WriteFile(filepath.Join(sharedHome, "models_cache.json"), []byte(`{"models":["gpt-test"]}`), 0o644)
 	sharedPluginCache := filepath.Join(sharedHome, "plugins", "cache")
 	if err := os.MkdirAll(filepath.Join(sharedPluginCache, "superpowers"), 0o755); err != nil {
@@ -2731,6 +2732,14 @@ func TestPrepareCodexHomeSeedsFromShared(t *testing.T) {
 	data, _ = os.ReadFile(filepath.Join(codexHome, "instructions.md"))
 	if string(data) != "Be helpful." {
 		t.Errorf("instructions.md content = %q", data)
+	}
+
+	// AGENTS.md is the user's global instructions for Codex. The per-task
+	// CODEX_HOME must carry a copy so Codex can see it alongside the workdir
+	// AGENTS.md (which holds Multica's runtime brief).
+	data, _ = os.ReadFile(filepath.Join(codexHome, "AGENTS.md"))
+	if string(data) != "Use two-character words." {
+		t.Errorf("AGENTS.md content = %q", data)
 	}
 
 	// models_cache.json is a task-local snapshot so Codex can skip a cold model
@@ -3425,6 +3434,9 @@ func TestPrepareCodexHome_RefreshesStaleCopiedConfigOnReuse(t *testing.T) {
 	// Cannot use t.Parallel() with t.Setenv.
 
 	sharedHome := t.TempDir()
+	if err := os.WriteFile(filepath.Join(sharedHome, "AGENTS.md"), []byte("old global rules"), 0o644); err != nil {
+		t.Fatalf("seed shared AGENTS.md: %v", err)
+	}
 	oldConfig := `model_provider = "old-provider"
 
 [model_providers.old-provider]
@@ -3464,6 +3476,9 @@ env_key = "NEW_API_KEY"
 	}
 	if err := os.WriteFile(filepath.Join(sharedHome, "instructions.md"), []byte("new instructions"), 0o644); err != nil {
 		t.Fatalf("rotate shared instructions.md: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(sharedHome, "AGENTS.md"), []byte("new global rules"), 0o644); err != nil {
+		t.Fatalf("rotate shared AGENTS.md: %v", err)
 	}
 
 	// Resume path: same per-task codex-home, re-prepared.
@@ -3516,6 +3531,15 @@ env_key = "NEW_API_KEY"
 	}
 	if string(data) != "new instructions" {
 		t.Errorf("per-task instructions.md content = %q, want refreshed contents", data)
+	}
+
+	// AGENTS.md must reflect the user's updated global rules on resume.
+	data, err = os.ReadFile(filepath.Join(codexHome, "AGENTS.md"))
+	if err != nil {
+		t.Fatalf("read per-task AGENTS.md: %v", err)
+	}
+	if string(data) != "new global rules" {
+		t.Errorf("per-task AGENTS.md content = %q, want refreshed contents", data)
 	}
 }
 
