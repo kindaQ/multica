@@ -52,11 +52,49 @@ func (h *Handler) retainedMemoryTask(w http.ResponseWriter, r *http.Request, job
 	writeJSON(w, 200, map[string]any{"detail": projectmemory.EvidenceDetail(data)})
 }
 
+// uniqueMemorySources drops model-authored notes and duplicate references.
+func uniqueMemorySources(in []projectmemory.Source) []projectmemory.Source {
+	out := make([]projectmemory.Source, 0, len(in))
+	seen := make(map[projectmemory.Source]bool)
+	for _, source := range in {
+		source.Note = ""
+		if source == (projectmemory.Source{}) || seen[source] {
+			continue
+		}
+		seen[source] = true
+		out = append(out, source)
+	}
+	return out
+}
+
+// batchMemorySources builds provenance for one interaction batch. Earlier
+// revisions are intentionally not inherited: re-appending them made a single
+// memory accumulate hundreds of references to the same source.
+func batchMemorySources(evidence []projectmemory.Evidence, sourceKind, sourceID string) []projectmemory.Source {
+	in := make([]projectmemory.Source, 0, len(evidence))
+	for _, item := range evidence {
+		if item.ID == "" {
+			continue
+		}
+		source := projectmemory.Source{TaskID: item.TaskID, MessageID: item.ID}
+		if sourceKind == "issue" {
+			source.IssueID = sourceID
+		} else if sourceKind == "chat" {
+			source.ChatSessionID = sourceID
+		}
+		in = append(in, source)
+	}
+	return uniqueMemorySources(in)
+}
+
 // automaticMemorySources attaches references to the reviewed material, not
 // model-authored claims about which message proves an individual statement.
 func (h *Handler) automaticMemorySources(r *http.Request, q *db.Queries, scope memoryScope, previous []projectmemory.Source) ([]projectmemory.Source, error) {
-	sources := make([]projectmemory.Source, 0, len(previous))
+	sources := uniqueMemorySources(previous)
 	seen := make(map[projectmemory.Source]bool)
+	for _, source := range sources {
+		seen[source] = true
+	}
 	add := func(source projectmemory.Source) {
 		source.Note = ""
 		if source == (projectmemory.Source{}) || seen[source] {
@@ -64,9 +102,6 @@ func (h *Handler) automaticMemorySources(r *http.Request, q *db.Queries, scope m
 		}
 		seen[source] = true
 		sources = append(sources, source)
-	}
-	for _, source := range previous {
-		add(source)
 	}
 	if r.Header.Get("X-Actor-Source") != "task_token" {
 		return sources, nil
@@ -90,19 +125,10 @@ func (h *Handler) automaticMemorySources(r *http.Request, q *db.Queries, scope m
 			if err := json.Unmarshal(job.SourcePayload, &evidence); err != nil {
 				return nil, err
 			}
-			for _, item := range evidence {
-				if item.ID == "" {
-					continue
-				}
-				source := projectmemory.Source{TaskID: item.TaskID, MessageID: item.ID}
-				if interaction.SourceKind == "issue" {
-					source.IssueID = uuidToString(interaction.SourceID)
-				} else if interaction.SourceKind == "chat" {
-					source.ChatSessionID = uuidToString(interaction.SourceID)
-				}
-				add(source)
-			}
-			return sources, nil
+			// Each interaction job reviews one batch. Rebuild sources from this
+			// batch instead of appending to previous revisions, so provenance
+			// does not grow without bound across refinements.
+			return batchMemorySources(evidence, interaction.SourceKind, uuidToString(interaction.SourceID)), nil
 		}
 		if job.SourceTaskID.Valid {
 			task, err = q.GetAgentTask(r.Context(), job.SourceTaskID)

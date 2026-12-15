@@ -24,7 +24,7 @@ export function MemoryCard({ projectId, memory, scopeLabel, jobs = [], onRefineQ
   const pending = mutations.save.isPending || mutations.remove.isPending || mutations.request.isPending;
   const editError = mutations.save.error || mutations.remove.error;
   const reset = () => { setDraft(memory); setConfirmDelete(false); mutations.save.reset(); mutations.remove.reset(); };
-  const supplemental = memory.applicability || memory.sources.length > 0;
+  const supplemental = memory.applicability;
   return (
     <article aria-labelledby={headingId} className="min-w-0 space-y-4 rounded-lg border border-border p-5">
       <div className="flex items-start justify-between gap-3">
@@ -61,7 +61,6 @@ export function MemoryCard({ projectId, memory, scopeLabel, jobs = [], onRefineQ
           <details className="text-body-sm">
             <summary className="cursor-pointer text-muted-foreground">{t(($) => $.memory.details)}</summary>
             <label className="mt-3 flex flex-col gap-2">{t(($) => $.memory.fields.applicability)}<Textarea rows={3} value={draft.applicability} onChange={(e) => setDraft({ ...draft, applicability: e.target.value })} /></label>
-            <MemorySources memory={memory} />
           </details>
           <p className="text-caption text-muted-foreground">{t(($) => $.memory.edit_hint)}</p>
           {confirmDelete && <p className="text-body-sm text-destructive">{t(($) => $.memory.delete_hint)}</p>}
@@ -83,16 +82,9 @@ export function MemoryCard({ projectId, memory, scopeLabel, jobs = [], onRefineQ
           {supplemental && <details className="text-body-sm">
             <summary className="cursor-pointer text-muted-foreground">{t(($) => $.memory.details)}</summary>
             {memory.applicability && <div className="mt-3 space-y-1"><p className="font-medium">{t(($) => $.memory.fields.applicability)}</p><p className="whitespace-pre-wrap break-words text-muted-foreground">{memory.applicability}</p></div>}
-            <MemorySources memory={memory} />
           </details>}
         </>
       )}
     </article>
   );
-}
-
-function MemorySources({ memory }: { memory: ProjectMemory }) {
-  const { t } = useT("projects");
-  if (!memory.sources.length) return null;
-  return <div className="mt-3 space-y-1"><p className="font-medium">{t(($) => $.memory.sources)}</p><ul className="list-disc space-y-1 pl-5 text-muted-foreground">{memory.sources.map((source, index) => <li key={index} className="break-words">{source.note || source.issue_id || source.chat_session_id || source.task_id || source.message_id}</li>)}</ul></div>;
 }
