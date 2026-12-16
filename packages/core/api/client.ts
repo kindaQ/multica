@@ -1,3 +1,6 @@
+import { ProjectListResponseSchema } from "./schemas";
+import { WorkspaceSchema } from "./workspace-schema";
+import { ProjectMemoryCountSchema, ProjectMemoriesSchema, ProjectMemorySchema, MemoryJobSchema, EMPTY_PROJECT_MEMORIES, type ProjectMemoryWrite, type ProjectMemory, type MemoryJob } from "./memory-schemas";
 import type {
   InstanceAdmin, InstanceAgent, InstanceIssue, InstanceOverview, InstanceRuntime,
   InstanceUser, InstanceWorkspace, InstanceIssueFilters, InstanceAdminDimensionDetail,
@@ -463,9 +466,7 @@ import {
   ListProjectMembersResponseSchema,
   ListPrivateProjectsResponseSchema,
   ProjectSubscriptionSchema,
-  ListProjectsResponseSchema,
   EMPTY_PROJECT,
-  EMPTY_LIST_PROJECTS_RESPONSE,
   SearchProjectsResponseSchema,
   SearchIndexManifestSchema,
   SearchIndexSnapshotPageSchema,
@@ -4084,10 +4085,13 @@ export class ApiClient {
   }
 
   async updateWorkspace(id: string, data: { name?: string; description?: string; context?: string; settings?: Record<string, unknown>; repos?: WorkspaceRepo[]; issue_prefix?: string; avatar_url?: string }): Promise<Workspace> {
-    return this.fetch(`/api/workspaces/${id}`, {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${id}`, {
       method: "PATCH",
       body: JSON.stringify(data),
     });
+    const result = parseWithFallback<Workspace | null>(raw, WorkspaceSchema.nullable(), null, { endpoint: "PATCH /api/workspaces/{id}" });
+    if (!result) throw new Error("Invalid workspace response");
+    return result;
   }
 
   async listPluginInstallations(workspaceId: string): Promise<PluginInstallationListResponse> {
@@ -5250,7 +5254,7 @@ export class ApiClient {
     if (params?.status) search.set("status", params.status);
     if (params?.include_archived) search.set("include_archived", "true");
     const raw = await this.fetch<unknown>(`/api/projects?${search}`);
-    return parseWithFallback(raw, ListProjectsResponseSchema, EMPTY_LIST_PROJECTS_RESPONSE, {
+    return parseWithFallback(raw, ProjectListResponseSchema, { projects: [], total: 0 }, {
       endpoint: "GET /api/projects",
     });
   }
@@ -7154,5 +7158,77 @@ export class ApiClient {
 
   async revokeInstanceAdmin(email: string): Promise<void> {
     await this.fetch(`/api/admin/admins/${encodeURIComponent(email)}`, { method: "DELETE" });
+  }
+
+  async countProjectMemories(projectId: string) {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/memories/count`);
+    const result = parseWithFallback<{ count: number } | null>(raw, ProjectMemoryCountSchema.nullable(), null, { endpoint: "GET /api/projects/{id}/memories/count" });
+    if (!result) throw new Error("Invalid memory count response");
+    return result;
+  }
+
+  async listProjectMemories(projectId: string, search = "", offset = 0) {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/memories?search=${encodeURIComponent(search)}&offset=${offset}`);
+    return parseWithFallback(raw, ProjectMemoriesSchema, EMPTY_PROJECT_MEMORIES, { endpoint: "GET /api/projects/{id}/memories" });
+  }
+
+  async saveProjectMemory(projectId: string, data: ProjectMemoryWrite, id?: string) {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/memories${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", body: JSON.stringify(data) });
+    const result = parseWithFallback<ProjectMemory | null>(raw, ProjectMemorySchema.nullable(), null, { endpoint: "SAVE /api/projects/{id}/memories" });
+    if (!result) throw new Error("Invalid memory response. Reload before retrying.");
+    return result;
+  }
+
+  async deleteProjectMemory(projectId: string, id: string, revision: number): Promise<void> {
+    await this.fetch(`/api/projects/${projectId}/memories/${id}?revision=${revision}`, { method: "DELETE" });
+  }
+
+  async requestProjectMemory(projectId: string, request: string) {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/memories/requests`, { method: "POST", body: JSON.stringify({ request }) });
+    const result = parseWithFallback<MemoryJob | null>(raw, MemoryJobSchema.nullable(), null, { endpoint: "POST /api/projects/{id}/memories/requests" });
+    if (!result) throw new Error("Invalid memory request response. Reload before retrying.");
+    return result;
+  }
+
+  async retryMemoryJob(workspaceId: string, jobId: string, projectId?: string) {
+    const base = projectId ? `/api/projects/${projectId}/memories` : `/api/workspaces/${workspaceId}/shared-memories`;
+    const raw = await this.fetch<unknown>(`${base}/jobs/${jobId}/retry`, { method: "POST" });
+    const result = parseWithFallback<MemoryJob | null>(raw, MemoryJobSchema.nullable(), null, { endpoint: "POST memories/jobs/retry" });
+    if (!result) throw new Error("Invalid memory retry response");
+    return result;
+  }
+
+  async countSharedMemories(workspaceId: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/shared-memories/count`);
+    const result = parseWithFallback<{ count: number } | null>(raw, ProjectMemoryCountSchema.nullable(), null, { endpoint: "GET /api/workspaces/{id}/shared-memories/count" });
+    if (!result) throw new Error("Invalid memory count response");
+    return result;
+  }
+
+  async listSharedMemories(workspaceId: string, search = "", offset = 0) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/shared-memories?search=${encodeURIComponent(search)}&offset=${offset}`);
+    return parseWithFallback(raw, ProjectMemoriesSchema, EMPTY_PROJECT_MEMORIES, { endpoint: "GET /api/workspaces/{id}/shared-memories" });
+  }
+
+  async saveSharedMemory(workspaceId: string, data: ProjectMemoryWrite, id?: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/shared-memories${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", body: JSON.stringify(data) });
+    const result = parseWithFallback<ProjectMemory | null>(raw, ProjectMemorySchema.nullable(), null, { endpoint: "SAVE /api/workspaces/{id}/shared-memories" });
+    if (!result) throw new Error("Invalid memory response. Reload before retrying.");
+    return result;
+  }
+
+  async deleteSharedMemory(workspaceId: string, id: string, revision: number): Promise<void> {
+    await this.fetch(`/api/workspaces/${workspaceId}/shared-memories/${id}?revision=${revision}`, { method: "DELETE" });
+  }
+
+  async requestSharedMemory(workspaceId: string, request: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/shared-memories/requests`, { method: "POST", body: JSON.stringify({ request }) });
+    const result = parseWithFallback<MemoryJob | null>(raw, MemoryJobSchema.nullable(), null, { endpoint: "POST /api/workspaces/{id}/shared-memories/requests" });
+    if (!result) throw new Error("Invalid memory request response. Reload before retrying.");
+    return result;
+  }
+
+  async clearWorkspaceMemories(id: string): Promise<void> {
+    return this.fetch(`/api/workspaces/${id}/memories`, { method: "DELETE" });
   }
 }

@@ -410,6 +410,7 @@ type AgentTaskResponse struct {
 	ReassignedToTaskID       string                 `json:"reassigned_to_task_id,omitempty"`
 	ReassignedToAgentID      string                 `json:"reassigned_to_agent_id,omitempty"`
 	CancelledBy              *TaskCancellationActor `json:"cancelled_by,omitempty"`
+	MemoryJobID              string                 `json:"memory_job_id,omitempty"`
 
 	ID                   string                 `json:"id"`
 	AgentID              string                 `json:"agent_id"`

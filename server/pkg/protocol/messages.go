@@ -21,6 +21,10 @@ const (
 	// two-section quick-create prompt that keeps a new instruction separate
 	// from immutable historical source context.
 	DaemonCapabilitySourceContextQuickCreateV1 = "source_context_quick_create_v1"
+	// DaemonCapabilityProjectMemoryV1 and WorkspaceMemoryV1 advertise that the
+	// daemon can run project/workspace memory review tasks.
+	DaemonCapabilityProjectMemoryV1  = "project-memory-v1"
+	DaemonCapabilityWorkspaceMemoryV1 = "workspace-memory-v1"
 
 	// DaemonCapabilityRPCV1 advertises that the daemon can carry
 	// request/response RPCs over the WebSocket control connection (MUL-4257).
