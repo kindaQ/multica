@@ -46,10 +46,10 @@ type Installation struct {
 	ID                     pgtype.UUID
 	WorkspaceID            pgtype.UUID
 	AgentID                pgtype.UUID
-	TargetType          string
-	TargetID            pgtype.UUID
-	TargetName          string
-	CurrentLeaderID     pgtype.UUID
+	TargetType             string
+	TargetID               pgtype.UUID
+	TargetName             string
+	CurrentLeaderID        pgtype.UUID
 	AppID                  string
 	AppSecretEncrypted     []byte
 	TenantKey              pgtype.Text

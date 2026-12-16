@@ -109,5 +109,3 @@ func (c *httpAPIClient) UploadMessageMedia(ctx context.Context, p UploadMediaPar
 	}
 	return "", errors.New("media upload authentication failed")
 }
-
-

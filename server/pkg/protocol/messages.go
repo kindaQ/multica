@@ -23,14 +23,14 @@ const (
 	DaemonCapabilitySourceContextQuickCreateV1 = "source_context_quick_create_v1"
 	// DaemonCapabilityProjectMemoryV1 and WorkspaceMemoryV1 advertise that the
 	// daemon can run project/workspace memory review tasks.
-	DaemonCapabilityProjectMemoryV1  = "project-memory-v1"
+	DaemonCapabilityProjectMemoryV1   = "project-memory-v1"
 	DaemonCapabilityWorkspaceMemoryV1 = "workspace-memory-v1"
 
 	// DaemonCapabilityRPCV1 advertises that the daemon can carry
 	// request/response RPCs over the WebSocket control connection (MUL-4257).
 	// Gated so only daemons+servers that both support it route claim over WS;
 	// everyone else keeps using the HTTP claim endpoint.
-	DaemonCapabilityRPCV1 = "rpc-v1"
+	DaemonCapabilityRPCV1        = "rpc-v1"
 	DaemonCapabilityCodexSteerV1 = "codex-steer-v1"
 	DaemonCapabilityIssueSteerV1 = "issue-steer-v1"
 	// DaemonCapabilityTaskTerminalHintV1 is a server capability, sent in the
@@ -420,14 +420,17 @@ const (
 // the omitempty tags only elide fields for the legacy paths that broadcast
 // without a row.
 type ChatDonePayload struct {
-	ChatSessionID string            `json:"chat_session_id"`
-	TaskID        string            `json:"task_id"`
-	MessageID     string            `json:"message_id,omitempty"`
-	Content       string            `json:"content,omitempty"`
-	ElapsedMs     int64             `json:"elapsed_ms,omitempty"`
-	CreatedAt     string            `json:"created_at,omitempty"`
-	MessageKind   string            `json:"message_kind,omitempty"`
-	QuickActions  []ChatQuickAction `json:"quick_actions,omitempty"`
+	ChatSessionID string `json:"chat_session_id"`
+	TaskID        string `json:"task_id"`
+	// IssueID, when set, files this reply into the issue's Lark topic. Only
+	// channel task replies carry it; a plain direct-chat reply leaves it empty.
+	IssueID      string            `json:"issue_id,omitempty"`
+	MessageID    string            `json:"message_id,omitempty"`
+	Content      string            `json:"content,omitempty"`
+	ElapsedMs    int64             `json:"elapsed_ms,omitempty"`
+	CreatedAt    string            `json:"created_at,omitempty"`
+	MessageKind  string            `json:"message_kind,omitempty"`
+	QuickActions []ChatQuickAction `json:"quick_actions,omitempty"`
 	// QuickActionsPending tells clients a chat:quick_actions supplement will
 	// follow for this turn (render a placeholder). Never true when
 	// QuickActions is already populated.

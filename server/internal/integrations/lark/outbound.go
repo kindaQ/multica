@@ -1,14 +1,14 @@
 package lark
 
 import (
-	"strings"
-	"strconv"
-	"crypto/sha256"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -243,10 +243,10 @@ type Patcher struct {
 	mediaPending   chan struct{}
 	// mediaSlots bounds concurrent transfers. Per-patcher, like the two
 	// admission tiers above, so all three limits share one scope.
-	mediaSlots  chan struct{}
-	mediaBudget time.Duration
-	spawn       func(func())
-	cfg         PatcherConfig
+	mediaSlots   chan struct{}
+	mediaBudget  time.Duration
+	spawn        func(func())
+	cfg          PatcherConfig
 	commentSlots chan struct{}
 }
 
@@ -263,6 +263,7 @@ func NewPatcher(queries PatcherQueries, credentials CredentialsResolver, client 
 		mediaPending:   make(chan struct{}, maxPendingAttachmentDeliveries),
 		mediaSlots:     make(chan struct{}, maxConcurrentAttachmentDeliveries),
 		mediaBudget:    attachmentBudget,
+		commentSlots:   make(chan struct{}, 4),
 		spawn:          func(f func()) { go f() },
 	}
 	// A type assertion rather than a fifth constructor argument: the
@@ -393,6 +394,15 @@ func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
 
 	switch e.Type {
 	case protocol.EventChatDone:
+		// Resolve which issue this task's reply belongs to and stamp it on the
+		// payload so sendChatReply can file the answer into the issue's Lark
+		// topic. Only channel tasks in an opted-in workspace get an issue id.
+		if threadCtx := p.resolveIssueThreadContext(ctx, inst.WorkspaceID, task); threadCtx.issueID.Valid {
+			if cp, ok := e.Payload.(protocol.ChatDonePayload); ok {
+				cp.IssueID = uuidString(threadCtx.issueID)
+				e.Payload = cp
+			}
+		}
 		return p.sendChatReply(ctx, creds, binding, mentionOpenID(binding), inst.WorkspaceID, e.Payload)
 	case protocol.EventTaskFailed:
 		fields, _ := e.Payload.(map[string]any)
@@ -520,6 +530,26 @@ func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentia
 		return nil
 	}
 	target := threadReplyTarget(binding)
+	// Files the reply into the issue's Lark topic when the workspace opted in.
+	// The issue identity rides on the payload for channel tasks; a plain chat
+	// reply carries no issue_id and keeps the upstream thread target. The
+	// first reply posts the topic's entry message (which becomes the root) and
+	// hangs under it; a later reply reuses the installed root. dropAnchor
+	// releases the claim if Lark refuses an in-thread send.
+	var dropAnchor func()
+	if issueID, ierr := util.ParseUUID(chatDoneIssueID(payload)); ierr == nil && issueID.Valid {
+		topicTarget, drop := p.issueTopicTarget(ctx, issueThreadParams{
+			WorkspaceID:    workspaceID,
+			InstallationID: binding.InstallationID,
+			IssueID:        issueID,
+			ChatID:         string(outboundChatID(binding)),
+			ChatType:       binding.ChatType,
+		}, outboundChatID(binding), creds)
+		if topicTarget.MessageID != "" {
+			target = topicTarget
+			dropAnchor = drop
+		}
+	}
 	// Own the complete reply before any external write. The background file
 	// worker inherits this lease; duplicate events cannot repeat the text while
 	// waiting for the files or after the provider's UUID window has expired.
@@ -620,7 +650,7 @@ func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentia
 	if markdown {
 		op = "send markdown card"
 	}
-	if err := sendWithReplyFallback(p.cfg.Logger, op, target, send); err != nil {
+	if err := sendWithThreadFallback(p.cfg.Logger, op, target, send, dropAnchor); err != nil {
 		return err
 	}
 	// Without a card, images take the standalone path in outbound_media.go.
@@ -893,6 +923,21 @@ func chatDoneContent(payload any) string {
 	return ""
 }
 
+// chatDoneIssueID returns the issue a chat reply belongs to, when the caller
+// supplied one. A plain direct-chat reply carries none and keeps its upstream
+// routing; channel task replies carry it so the answer can be filed into the
+// issue's Lark topic.
+func chatDoneIssueID(payload any) string {
+	switch p := payload.(type) {
+	case protocol.ChatDonePayload:
+		return p.IssueID
+	case map[string]any:
+		s, _ := p["issue_id"].(string)
+		return s
+	}
+	return ""
+}
+
 func errorMessageFromPayload(payload any) string {
 	if m, ok := payload.(map[string]any); ok {
 		if s, ok := m["error"].(string); ok {
@@ -1003,7 +1048,10 @@ func (p *Patcher) deliveryFooter(ctx context.Context, delivery db.ChannelDeliver
 	}
 	issueIdentifier := ""
 	if delivery.IssueID.Valid {
-		if q, ok := p.queries.(interface{ GetIssue(context.Context, pgtype.UUID) (db.Issue, error); GetWorkspace(context.Context, pgtype.UUID) (db.Workspace, error) }); ok {
+		if q, ok := p.queries.(interface {
+			GetIssue(context.Context, pgtype.UUID) (db.Issue, error)
+			GetWorkspace(context.Context, pgtype.UUID) (db.Workspace, error)
+		}); ok {
 			if issue, err := q.GetIssue(ctx, delivery.IssueID); err == nil && issue.WorkspaceID == delivery.WorkspaceID {
 				issueIdentifier = "#" + strconv.Itoa(int(issue.Number))
 				if workspace, err := q.GetWorkspace(ctx, delivery.WorkspaceID); err == nil {
@@ -1021,7 +1069,6 @@ func deliveryRequestUUID(delivery db.ChannelDelivery, key string) string {
 	sum := sha256.Sum256([]byte(uuidString(delivery.ID) + ":" + key))
 	return fmt.Sprintf("%x", sum[:16])
 }
-
 
 func sendWithThreadFallback(log *slog.Logger, op string, target ReplyTarget, send func(ReplyTarget) error, onThreadUnsupported ...func()) error {
 	err := send(target)
@@ -1047,7 +1094,6 @@ func sendWithThreadFallback(log *slog.Logger, op string, target ReplyTarget, sen
 	}
 	return fmt.Errorf("%s: %w", op, err)
 }
-
 
 func (p *Patcher) processIssueComment(ctx context.Context, e events.Event) error {
 	dq, ok := p.queries.(deliveryQueries)
@@ -1324,7 +1370,6 @@ func (p *Patcher) processIssueTerminal(ctx context.Context, taskID pgtype.UUID, 
 	}
 	return nil
 }
-
 
 func (p *Patcher) deliverComment(e events.Event) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

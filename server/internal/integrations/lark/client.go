@@ -185,7 +185,7 @@ type ListMessagesParams struct {
 	// message's time so the prefetch is anchored to the @-mention moment
 	// rather than whatever is newest by the time the fetch runs. Ignored
 	// when ThreadID is set (the thread container rejects end_time).
-	EndTime int64
+	EndTime        int64
 	SinceMessageID string // stops topic history read at this message (exclusive)
 }
 
@@ -347,7 +347,7 @@ type BindingPromptParams struct {
 	OpenID         OpenID
 	// BindURL is the absolute URL the user clicks. The token is
 	// embedded in the URL by the caller; the client never sees it.
-	BindURL string
+	BindURL  string
 	Approved bool // pre-approved pairing; sends a status card instead of a code
 }
 

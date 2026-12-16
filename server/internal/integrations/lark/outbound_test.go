@@ -1566,13 +1566,49 @@ func TestPatcherStillRepliesInOrdinaryGroupWithoutTrigger(t *testing.T) {
 	}
 }
 
-
 type fakeIssueDeliveryQueries struct {
 	*fakePatcherQueries
 	deliveries    []db.ChannelDelivery
 	statusUpdates []db.SetChannelDeliveryStatusParams
 	// commentDelivered marks the comment as already carried by a delivery.
 	commentDelivered bool
+}
+
+func (f *fakeIssueDeliveryQueries) GetOrCreateChannelDelivery(context.Context, db.GetOrCreateChannelDeliveryParams) (db.GetOrCreateChannelDeliveryRow, error) {
+	return db.GetOrCreateChannelDeliveryRow{}, nil
+}
+
+func (f *fakeIssueDeliveryQueries) ListChannelDeliveriesByTask(context.Context, pgtype.UUID) ([]db.ChannelDelivery, error) {
+	return append([]db.ChannelDelivery(nil), f.deliveries...), nil
+}
+
+// CommentHasProactiveDeliveryMessage reports whether a channel delivery already
+// carried this comment, so the receipt path knows to skip it.
+func (f *fakeIssueDeliveryQueries) CommentHasProactiveDeliveryMessage(context.Context, pgtype.UUID) (bool, error) {
+	return f.commentDelivered, nil
+}
+
+func (f *fakeIssueDeliveryQueries) CreateChannelDeliveryMessage(context.Context, db.CreateChannelDeliveryMessageParams) (db.ChannelDeliveryMessage, error) {
+	return db.ChannelDeliveryMessage{}, nil
+}
+
+func (f *fakeIssueDeliveryQueries) MarkChannelDeliveryMessageSent(context.Context, db.MarkChannelDeliveryMessageSentParams) (int64, error) {
+	return 1, nil
+}
+
+func (f *fakeIssueDeliveryQueries) MarkChannelDeliveryMessageFailed(context.Context, db.MarkChannelDeliveryMessageFailedParams) (int64, error) {
+	return 1, nil
+}
+
+func (f *fakeIssueDeliveryQueries) SetChannelDeliveryStatus(_ context.Context, arg db.SetChannelDeliveryStatusParams) (int64, error) {
+	f.statusUpdates = append(f.statusUpdates, arg)
+	for i := range f.deliveries {
+		if f.deliveries[i].ID == arg.ID {
+			f.deliveries[i].Status = arg.Status
+			f.deliveries[i].TerminalReason = arg.TerminalReason
+		}
+	}
+	return 1, nil
 }
 
 func (f *fakePatcherQueries) ListAttachmentsByComment(ctx context.Context, arg db.ListAttachmentsByCommentParams) ([]db.Attachment, error) {

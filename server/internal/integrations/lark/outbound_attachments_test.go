@@ -294,13 +294,3 @@ func TestPartialCommentDeliveryDoesNotSuppressRemainingAttachments(t *testing.T)
 		t.Fatalf("proactive notification must retain ownership: skip=%v err=%v", skip, err)
 	}
 }
-
-func (q *attachmentDeliveryQueries) GetOrCreateChannelDelivery(_ context.Context, _ db.GetOrCreateChannelDeliveryParams) (db.GetOrCreateChannelDeliveryRow, error) {
-	return db.GetOrCreateChannelDeliveryRow{}, nil
-}
-func (q *attachmentDeliveryQueries) ListChannelDeliveriesByTask(_ context.Context, _ pgtype.UUID) ([]db.ChannelDelivery, error) {
-	return nil, nil
-}
-func (q *attachmentDeliveryQueries) SetChannelDeliveryStatus(_ context.Context, arg db.SetChannelDeliveryStatusParams) (int64, error) {
-	return 1, nil
-}

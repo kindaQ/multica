@@ -869,7 +869,7 @@ func TestSendChatReplyOpensIssueTopic(t *testing.T) {
 		ChannelChatID:  "oc_chat",
 		ChatType:       string(ChatTypeP2P),
 	}
-	payload := map[string]any{"content": "登录已经修好了。"}
+	payload := map[string]any{"content": "登录已经修好了。", "issue_id": uuidString(issueID)}
 
 	t.Run("the first reply posts the entry message and replies under it", func(t *testing.T) {
 		stub := &stubIssueThreadQueries{

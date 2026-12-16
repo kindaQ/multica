@@ -32,7 +32,7 @@ type UploadMediaParams struct {
 }
 
 type SendFileParams struct {
-	FileType    string
+	FileType       string
 	UUID           string
 	InstallationID InstallationCredentials
 	ChatID         ChatID

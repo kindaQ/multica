@@ -1475,7 +1475,6 @@ func bindingPromptTemplate(bindURL string) (string, error) {
 	return string(raw), nil
 }
 
-
 func (c *httpAPIClient) SendPostMessage(ctx context.Context, p SendPostParams) (string, error) {
 	if p.ChatID == "" && p.OpenID == "" {
 		return "", errors.New("lark http client: missing chat_id or open_id")

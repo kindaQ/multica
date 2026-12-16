@@ -1,7 +1,6 @@
 package lark
 
 import (
-	"github.com/jackc/pgx/v5/pgtype"
 	"context"
 	"encoding/json"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -63,8 +62,4 @@ func TestNotificationPartsRetryKeepsBodyAndFileCommentAssociation(t *testing.T) 
 			}
 		})
 	}
-}
-
-func (q *attachmentDeliveryQueries) CommentHasProactiveDeliveryMessage(_ context.Context, _ pgtype.UUID) (bool, error) {
-	return false, nil
 }
