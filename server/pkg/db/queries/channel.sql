@@ -640,9 +640,9 @@ WITH next_route AS (
 ), binding AS (
 INSERT INTO channel_chat_session_binding (
     chat_session_id, installation_id, channel_type, channel_chat_id, chat_type,
-    config, route_revision
+    config, route_revision, agent_id
 )
-SELECT $1, $2, $3, $4, $5, $6, next_route.route_revision
+SELECT $1, $2, $3, $4, $5, $6, next_route.route_revision, $7
 FROM next_route
 RETURNING *
 ), generation AS (
@@ -1522,3 +1522,587 @@ SELECT EXISTS (
           AND task.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
       ))
 );
+
+
+-- name: CountChannelMediaPendingObjects :one
+-- Ledger backlog gauge for the reconciler's observability. Tombstones are
+-- reported separately: they are bounded bookkeeping for already-deleted
+-- objects, not a backlog of objects awaiting reclaim.
+SELECT
+    count(*) FILTER (WHERE state <> 'tombstoned') AS pending_objects,
+    count(*) FILTER (WHERE state = 'tombstoned') AS tombstoned_objects
+FROM channel_media_pending_object;
+
+-- =====================
+-- channel_route_context
+-- =====================
+-- name: UpsertChannelRouteContext :one
+INSERT INTO channel_route_context (
+    workspace_id, installation_id, channel_type, conversation_key,
+    channel_user_id, issue_id, agent_id, source_message_id, expires_at,
+    force_fresh_session
+) VALUES (
+    @workspace_id, @installation_id, @channel_type, @conversation_key,
+    @channel_user_id, @issue_id, @agent_id, @source_message_id, @expires_at,
+    @force_fresh_session
+)
+ON CONFLICT (installation_id, conversation_key, channel_user_id)
+WHERE consumed_at IS NULL
+DO UPDATE SET
+    workspace_id      = EXCLUDED.workspace_id,
+    channel_type      = EXCLUDED.channel_type,
+    issue_id          = EXCLUDED.issue_id,
+    agent_id          = EXCLUDED.agent_id,
+    source_message_id = EXCLUDED.source_message_id,
+    expires_at        = EXCLUDED.expires_at,
+    force_fresh_session = EXCLUDED.force_fresh_session,
+    updated_at        = now()
+RETURNING *;
+-- name: GetPendingChannelRouteContext :one
+SELECT * FROM channel_route_context
+WHERE installation_id = @installation_id
+  AND conversation_key = @conversation_key
+  AND channel_user_id = @channel_user_id
+  AND consumed_at IS NULL
+  AND expires_at > now();
+-- name: ConsumeChannelRouteContext :one
+UPDATE channel_route_context
+SET consumed_at = now(), updated_at = now()
+WHERE id = @id
+  AND consumed_at IS NULL
+  AND expires_at > now()
+RETURNING *;
+-- name: CancelChannelRouteContext :execrows
+UPDATE channel_route_context
+SET consumed_at = now(), updated_at = now()
+WHERE installation_id = @installation_id
+  AND conversation_key = @conversation_key
+  AND channel_user_id = @channel_user_id
+  AND consumed_at IS NULL;
+-- name: DeleteExpiredChannelRouteContexts :execrows
+DELETE FROM channel_route_context
+WHERE expires_at <= now() OR consumed_at < now() - @consumed_retention::interval;
+-- name: DeleteChannelRouteContextsByInstallation :exec
+DELETE FROM channel_route_context WHERE installation_id = $1;
+
+-- =====================
+-- channel_delivery
+-- =====================
+-- name: CreateChannelDelivery :one
+INSERT INTO channel_delivery (
+    workspace_id, installation_id, channel_type, kind, request_key, route_type,
+    reply_policy, task_id, chat_session_id, issue_id, agent_id,
+    source_user_id, destination_channel_user_id, destination_chat_id,
+    destination_thread_id, destination_message_id, chat_type
+) VALUES (
+    @workspace_id, @installation_id, @channel_type, @kind, @request_key, @route_type,
+    @reply_policy, @task_id, @chat_session_id, @issue_id, @agent_id,
+    @source_user_id, @destination_channel_user_id, @destination_chat_id,
+    @destination_thread_id, @destination_message_id, sqlc.narg('chat_type')
+)
+RETURNING *;
+-- name: GetOrCreateChannelDelivery :one
+WITH inserted AS (
+    INSERT INTO channel_delivery (
+        workspace_id, installation_id, channel_type, kind, request_key, route_type,
+        reply_policy, task_id, chat_session_id, issue_id, agent_id,
+        source_user_id, destination_channel_user_id, destination_chat_id,
+        destination_thread_id, destination_message_id, chat_type
+    ) VALUES (
+        @workspace_id, @installation_id, @channel_type, @kind, @request_key, @route_type,
+        @reply_policy, @task_id, @chat_session_id, @issue_id, @agent_id,
+        @source_user_id, @destination_channel_user_id, @destination_chat_id,
+        @destination_thread_id, @destination_message_id, sqlc.narg('chat_type')
+    )
+    ON CONFLICT DO NOTHING
+    RETURNING *
+)
+SELECT * FROM inserted
+UNION ALL
+SELECT * FROM channel_delivery
+WHERE task_id = @task_id
+  AND installation_id = @installation_id
+  AND kind = @kind
+  AND COALESCE(destination_chat_id, '') = COALESCE(@destination_chat_id, '')
+  AND COALESCE(destination_channel_user_id, '') = COALESCE(@destination_channel_user_id, '')
+LIMIT 1;
+-- name: GetOrCreateProactiveDelivery :one
+WITH inserted AS (
+    INSERT INTO channel_delivery (
+        workspace_id, installation_id, channel_type, kind, request_key,
+        route_type, reply_policy, chat_session_id, issue_id, agent_id, source_user_id,
+        destination_channel_user_id, destination_chat_id, chat_type
+    ) VALUES (
+        @workspace_id, @installation_id, @channel_type, 'proactive_push', @request_key,
+        @route_type, @reply_policy, @chat_session_id, @issue_id, @agent_id, @source_user_id,
+        @destination_channel_user_id, sqlc.narg('destination_chat_id'), sqlc.narg('chat_type')
+    )
+    ON CONFLICT DO NOTHING
+    RETURNING *
+)
+SELECT * FROM inserted
+UNION ALL
+SELECT * FROM channel_delivery
+WHERE installation_id = @installation_id
+  AND kind = 'proactive_push'
+  AND request_key = @request_key
+LIMIT 1;
+-- name: GetProactiveDeliveryByKey :one
+SELECT * FROM channel_delivery
+WHERE installation_id = $1
+  AND kind = 'proactive_push'
+  AND request_key = $2;
+-- name: GetLatestProactiveChatDelivery :one
+SELECT * FROM channel_delivery
+WHERE installation_id = $1
+  AND agent_id = $2
+  AND kind = 'proactive_push'
+  AND route_type = 'chat'
+  AND chat_session_id IS NOT NULL
+ORDER BY created_at DESC
+LIMIT 1;
+-- name: GetNotificationForComment :one
+-- Reuse the original comment delivery, including a failed attempt, so a
+-- supplement retries with the same Feishu request identifiers.
+SELECT d.* FROM channel_delivery d
+JOIN channel_delivery_message m ON m.delivery_id = d.id
+WHERE d.workspace_id = @workspace_id AND d.issue_id = @issue_id
+  AND d.installation_id = @installation_id AND m.source_comment_id = @comment_id
+  AND (d.kind IN ('proactive_push', 'conversation_reply') OR (m.status = 'sent' AND m.channel_message_id IS NOT NULL))
+ORDER BY (m.status = 'sent' AND m.channel_message_id IS NOT NULL) DESC, d.created_at DESC
+LIMIT 1;
+-- name: GetChannelDelivery :one
+SELECT * FROM channel_delivery WHERE id = $1;
+-- name: ListChannelDeliveriesByTask :many
+SELECT * FROM channel_delivery
+WHERE task_id = $1
+ORDER BY created_at ASC;
+-- name: ListChannelDeliveryMessages :many
+SELECT * FROM channel_delivery_message
+WHERE delivery_id = $1
+ORDER BY ordinal ASC, created_at ASC;
+-- name: GetSentProactiveIssueCommentForTaskAndKey :one
+-- A successful issue-routed proactive push already persisted the task's
+-- user-visible result as a comment. Reuse it only when the caller explicitly
+-- names that exact delivery request key. A task may legitimately publish
+-- several notifications and ordinary issue comments, so task_id alone is
+-- provenance, never an idempotency key.
+SELECT c.*
+FROM comment c
+JOIN channel_delivery_message m ON m.source_comment_id = c.id
+JOIN channel_delivery d ON d.id = m.delivery_id
+WHERE c.source_task_id = @task_id
+  AND c.issue_id = @issue_id
+  AND c.workspace_id = @workspace_id
+  AND d.workspace_id = @workspace_id
+  AND d.request_key = @request_key
+  AND d.channel_type = 'feishu'
+  AND d.kind = 'proactive_push'
+  AND d.route_type = 'issue'
+  AND m.status = 'sent'
+ORDER BY m.sent_at DESC NULLS LAST, m.created_at DESC
+LIMIT 1;
+-- name: SetChannelDeliveryStatus :execrows
+UPDATE channel_delivery
+SET status = @status,
+    terminal_reason = @terminal_reason,
+    last_error = @last_error,
+    lease_token = NULL,
+    lease_expires_at = NULL,
+    updated_at = now()
+WHERE id = @id;
+-- name: CreateChannelDeliveryMessage :one
+INSERT INTO channel_delivery_message (
+    delivery_id, source_comment_id, ordinal, idempotency_key
+) VALUES (
+    @delivery_id, @source_comment_id, @ordinal, @idempotency_key
+)
+ON CONFLICT (delivery_id, idempotency_key) DO UPDATE SET
+    updated_at = channel_delivery_message.updated_at
+RETURNING *;
+-- name: MarkChannelDeliveryMessageSent :execrows
+UPDATE channel_delivery_message
+SET status = 'sent',
+    channel_message_id = @channel_message_id,
+    sent_at = now(),
+    last_error = NULL,
+    updated_at = now()
+WHERE id = @id AND status <> 'sent';
+-- name: MarkChannelDeliveryMessageFailed :execrows
+UPDATE channel_delivery_message
+SET status = 'failed',
+    attempt_count = attempt_count + 1,
+    last_error = @last_error,
+    updated_at = now()
+WHERE id = @id AND status <> 'sent';
+-- name: GetChannelDeliveryRouteByMessageID :one
+SELECT d.* FROM channel_delivery d
+JOIN channel_delivery_message m ON m.delivery_id = d.id
+WHERE d.installation_id = @installation_id
+  AND m.channel_message_id = @channel_message_id
+  AND m.status = 'sent';
+-- name: ChannelDeliveryMessageWasSentToUser :one
+SELECT EXISTS (
+    SELECT 1
+    FROM channel_delivery_message m
+    JOIN channel_delivery d ON d.id = m.delivery_id
+    WHERE m.source_comment_id = @source_comment_id
+      AND d.source_user_id = @user_id
+      AND d.kind = 'conversation_reply'
+      AND m.status = 'sent'
+) AS was_sent;
+-- name: CommentHasProactiveDeliveryMessage :one
+-- Whether a comment was already handed to a proactive channel delivery.
+--
+-- A proactive push persists the pushed content as the task's issue comment
+-- AND sends that content to the channel itself. The comment event that
+-- follows would otherwise have the comment receipt send it a second time,
+-- so the receipt path checks this before sending.
+--
+-- The row exists from before the message goes out, so this answers "was this
+-- comment handed to a delivery" without waiting for the send to complete.
+SELECT EXISTS (
+    SELECT 1
+    FROM channel_delivery_message m
+    WHERE m.source_comment_id = @source_comment_id
+      AND m.idempotency_key LIKE 'proactive:%'
+) AS has_delivery;
+-- name: DeleteChannelDeliveryDataByInstallation :exec
+WITH deleted_messages AS (
+    DELETE FROM channel_delivery_message
+    WHERE delivery_id IN (
+        SELECT id FROM channel_delivery
+        WHERE channel_delivery.installation_id = sqlc.arg('installation_id')
+    )
+)
+DELETE FROM channel_delivery
+WHERE channel_delivery.installation_id = sqlc.arg('installation_id');
+-- name: DeleteChannelRoutingDataByIssue :exec
+WITH deleted_messages AS (
+    DELETE FROM channel_delivery_message
+    WHERE delivery_id IN (
+        SELECT id FROM channel_delivery
+        WHERE channel_delivery.issue_id = sqlc.arg('issue_id')
+          AND channel_delivery.workspace_id = sqlc.arg('workspace_id')
+    )
+),
+deleted_deliveries AS (
+    DELETE FROM channel_delivery
+    WHERE channel_delivery.issue_id = sqlc.arg('issue_id')
+      AND channel_delivery.workspace_id = sqlc.arg('workspace_id')
+),
+deleted_issue_threads AS (
+    DELETE FROM issue_chat_thread
+    WHERE issue_chat_thread.issue_id = sqlc.arg('issue_id')
+      AND issue_chat_thread.workspace_id = sqlc.arg('workspace_id')
+)
+DELETE FROM channel_route_context
+WHERE channel_route_context.issue_id = sqlc.arg('issue_id')
+  AND channel_route_context.workspace_id = sqlc.arg('workspace_id');
+-- name: UpsertChannelInstallationTarget :one
+-- Squad-aware install path. Agent targets keep agent_id populated for backward
+-- compatibility; squad targets keep it NULL so the current leader is resolved
+-- at message time rather than snapshotted at installation time.
+INSERT INTO channel_installation (
+    workspace_id, agent_id, target_type, target_id, channel_type, config, installer_user_id
+) VALUES (
+    sqlc.arg('workspace_id'), sqlc.narg('agent_id'), sqlc.arg('target_type'),
+    sqlc.arg('target_id'), sqlc.arg('channel_type'), sqlc.arg('config'),
+    sqlc.arg('installer_user_id')
+)
+ON CONFLICT (workspace_id, target_type, target_id, channel_type) DO UPDATE SET
+    agent_id          = EXCLUDED.agent_id,
+    config            = EXCLUDED.config,
+    installer_user_id = EXCLUDED.installer_user_id,
+    status            = 'active',
+    installed_at      = now(),
+    updated_at        = now()
+RETURNING *;
+-- name: RetargetChannelInstallationToSquad :one
+-- Reuse a leader's existing Bot for the squad without starting another Lark
+-- device-registration flow. The leader match prevents a squad manager from
+-- taking an unrelated agent's installation. Credentials and user bindings stay
+-- attached to the same installation row.
+UPDATE channel_installation
+SET target_type = 'squad',
+    target_id = sqlc.arg('squad_id'),
+    agent_id = NULL,
+    updated_at = now()
+WHERE id = sqlc.arg('id')
+  AND workspace_id = sqlc.arg('workspace_id')
+  AND channel_type = sqlc.arg('channel_type')
+  AND status = 'active'
+  AND target_type = 'agent'
+  AND agent_id = sqlc.arg('leader_id')
+RETURNING *;
+-- name: ListActiveChannelInstallationsAccessibleToAgent :many
+-- Agent-initiated delivery discovery. An agent may use its own direct
+-- installation or a squad installation when it is the current leader or an
+-- explicit agent member. Keeping this lookup on the server lets the runtime
+-- CLI omit installation_id without trusting caller-supplied squad identity.
+SELECT ci.*
+FROM channel_installation ci
+WHERE ci.workspace_id = sqlc.arg('workspace_id')
+  AND ci.channel_type = sqlc.arg('channel_type')
+  AND ci.status = 'active'
+  AND (
+    (ci.target_type = 'agent' AND ci.target_id = sqlc.arg('agent_id'))
+    OR
+    (ci.target_type = 'squad' AND EXISTS (
+      SELECT 1
+      FROM squad s
+      WHERE s.id = ci.target_id
+        AND s.workspace_id = ci.workspace_id
+        AND s.archived_at IS NULL
+        AND (
+          s.leader_id = sqlc.arg('agent_id')
+          OR EXISTS (
+            SELECT 1
+            FROM squad_member sm
+            WHERE sm.squad_id = s.id
+              AND sm.member_type = 'agent'
+              AND sm.member_id = sqlc.arg('agent_id')
+          )
+        )
+    ))
+  )
+ORDER BY ci.created_at ASC;
+-- name: GetChannelUserBindingForMulticaUser :one
+-- Re-registration can leave historical identities on the same installation.
+-- Use the latest verified binding for proactive delivery.
+SELECT * FROM channel_user_binding
+WHERE installation_id = $1 AND multica_user_id = $2
+ORDER BY bound_at DESC, id DESC
+LIMIT 1;
+-- name: DeleteOtherChannelUserBindingsForMulticaUser :exec
+-- Called after a verified installer binding succeeds, inside its transaction.
+DELETE FROM channel_user_binding
+WHERE installation_id = $1 AND multica_user_id = $2 AND channel_user_id <> $3;
+-- name: GetFeishuIssueOriginGroup :one
+-- The creation task stores its inbound destination. A Feishu /issue command
+-- stores the originating session on the issue itself.
+SELECT COALESCE(NULLIF(task.config->>'chat_id', ''), task.channel_chat_id,
+                NULLIF(binding.config->>'chat_id', ''), binding.channel_chat_id, '')::text AS chat_id
+FROM issue i
+JOIN workspace w ON w.id = i.workspace_id
+LEFT JOIN channel_task_delivery task ON i.origin_type = 'agent_create'
+  AND task.task_id = i.origin_id AND task.installation_id = @installation_id
+  AND task.channel_type = 'feishu' AND task.chat_type = 'group'
+LEFT JOIN channel_chat_session_binding binding ON i.origin_type = 'lark_chat'
+  AND binding.chat_session_id = i.origin_id AND binding.installation_id = @installation_id
+  AND binding.channel_type = 'feishu' AND binding.chat_type = 'group'
+WHERE i.id = @issue_id AND i.workspace_id = @workspace_id
+  AND w.settings @> '{"feishu_issue_thread":{"enabled":true}}'::jsonb
+  AND (task.task_id IS NOT NULL OR binding.id IS NOT NULL);
+-- name: GetLatestIssueDirectChatForUser :one
+-- User replies to an issue establish its recipient's conversation even when
+-- the issue was created outside a chat and later work runs without a session.
+SELECT COALESCE(destination_chat_id, '') AS chat_id
+FROM channel_delivery
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND issue_id = @issue_id AND source_user_id = @source_user_id
+  AND channel_type = 'feishu' AND kind = 'conversation_reply'
+  AND chat_type = 'p2p' AND destination_chat_id IS NOT NULL
+  AND destination_chat_id <> ''
+ORDER BY created_at DESC, id DESC
+LIMIT 1;
+-- name: TryClaimIssueChatThread :one
+-- Claims the topic for one issue when nobody holds one yet.
+--
+-- The row is inserted with an EMPTY root_message_id: the topic root does not
+-- exist yet, because the bot has not sent the entry message that becomes it.
+-- The empty string is the "claimed, root pending" marker. The winner sends
+-- that entry message and installs its id through UpdateIssueChatThreadRoot.
+--
+-- chat_id records the conversation that opened the topic. An issue has ONE
+-- topic, so a later claim from another conversation loses and reads this row
+-- back — and that caller sees a chat_id of its own, learns the topic lives
+-- elsewhere, and replies flat instead of opening a second topic.
+--
+-- This MUST stay a standalone statement rather than a data-modifying CTE with a
+-- UNION fallback: a data-modifying CTE shares the main query's snapshot, so a
+-- caller blocked by ON CONFLICT until a concurrent winner commits still reads an
+-- empty result and never sees the claim it lost the race to. Callers treat
+-- pgx.ErrNoRows as "someone else won" and re-read through
+-- GetIssueChatThread, which takes a fresh snapshot.
+INSERT INTO issue_chat_thread (workspace_id, installation_id, issue_id, chat_id, root_message_id)
+VALUES (@workspace_id, @installation_id, @issue_id, @chat_id, '')
+ON CONFLICT (workspace_id, installation_id, issue_id) DO NOTHING
+RETURNING *;
+-- name: GetIssueChatThread :one
+-- Reads the anchor a concurrent winner installed. Runs as its own statement so it
+-- observes the committed row.
+--
+-- The lookup is keyed on the issue alone: one issue has ONE topic, wherever it
+-- was opened. The chat that opened it is recorded on the row, and the caller
+-- compares it with the chat it is replying into — a reply into a different
+-- conversation cannot hang under this topic.
+SELECT * FROM issue_chat_thread
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND issue_id = @issue_id;
+-- name: GetIssueChatThreadByRootMessage :one
+-- Finds the issue a topic belongs to, by the topic root message id.
+--
+-- The root is the bot's own entry message, so a follow-up the user writes
+-- inside that topic can be attributed to the same issue: the inbound message
+-- carries the topic's root id, and this lookup turns it back into the issue
+-- the topic was opened for.
+SELECT * FROM issue_chat_thread
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND root_message_id = @root_message_id;
+-- name: DeleteIssueChatThread :exec
+-- Drops a topic anchor that Feishu can no longer accept (deleted topic). The
+-- next reply for that issue re-claims a fresh anchor instead of degrading to
+-- the main window forever.
+DELETE FROM issue_chat_thread
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND issue_id = @issue_id;
+-- name: UpdateIssueChatThreadRoot :exec
+-- Installs the topic root once the bot's entry message exists.
+--
+-- The entry message is the topic root: the bot sends it as a top-level message
+-- and every later reply of that issue hangs under it. Guarded on the empty
+-- placeholder so a concurrent writer cannot overwrite an installed root.
+UPDATE issue_chat_thread
+SET root_message_id = @root_message_id, updated_at = now()
+WHERE workspace_id = @workspace_id AND installation_id = @installation_id
+  AND issue_id = @issue_id AND chat_id = @chat_id
+  AND root_message_id = '';
+-- name: IsChannelChatReply :one
+SELECT EXISTS (
+ SELECT 1 FROM channel_outbound_message outbound
+ JOIN channel_chat_session_binding binding ON binding.id=outbound.binding_id
+ WHERE outbound.installation_id = sqlc.arg(installation_id)
+  AND outbound.channel_message_id = sqlc.arg(message_id)
+  AND binding.installation_id = sqlc.arg(installation_id)
+  AND binding.config->>'chat_id' = sqlc.arg(chat_id)::text
+) AS matches;
+-- name: GetLatestFeishuTopicQuestion :one
+-- The first sent part identifies the question in Feishu, even for multipart
+-- notifications. Only a question delivered to this issue's group is eligible.
+SELECT m.channel_message_id, c.content
+FROM channel_delivery d
+JOIN activity_log a ON a.id = d.id AND a.workspace_id = d.workspace_id AND a.issue_id = d.issue_id
+JOIN channel_delivery_message m ON m.delivery_id = d.id AND m.ordinal = 0
+JOIN comment c ON c.id = m.source_comment_id AND c.workspace_id = d.workspace_id AND c.issue_id = d.issue_id
+JOIN issue_chat_thread t ON t.installation_id = d.installation_id AND t.issue_id = d.issue_id
+    AND t.workspace_id = d.workspace_id AND t.chat_id = @chat_id
+WHERE d.workspace_id = @workspace_id AND d.issue_id = @issue_id AND d.installation_id = @installation_id
+    AND t.root_message_id = @root_message_id AND d.destination_chat_id = t.chat_id
+    AND a.action = 'channel_notification' AND a.details->>'event' IN ('human_required', 'discovery_question')
+    AND m.status = 'sent' AND m.channel_message_id IS NOT NULL AND c.deleted_at IS NULL
+    AND m.created_at <= a.created_at AND a.created_at <= @trigger_time
+    AND m.sent_at >= t.created_at AND m.sent_at <= @trigger_time
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 1;
+
+
+-- name: SetChannelInstallationConfig :exec
+-- Replaces the whole config blob for one installation. Used by the
+-- operator backfills (e.g. setting a freshly-fetched bot_union_id) that
+-- read-modify-write the JSON in Go and persist it back atomically by id.
+UPDATE channel_installation
+SET config = $2, updated_at = now()
+WHERE id = $1;
+-- name: DeleteChannelUserBindingsByInstallation :exec
+-- Application-layer integrity (schema has no FK/cascade, MUL-3515 §4): drop
+-- every member account link for an installation that is being hard-deleted.
+-- Rebinding a Feishu bot to a DIFFERENT agent starts a fresh installation, so
+-- old links do not follow — a different agent is a distinct connection and
+-- members re-establish their link on first contact. The rows could never be
+-- reused anyway (every Feishu identity lookup is installation_id-scoped, and
+-- FindReusableChannelUserBinding is Slack-only), so removing them just keeps
+-- dead rows from accumulating.
+DELETE FROM channel_user_binding
+WHERE installation_id = $1;
+
+-- =====================
+-- channel_chat_session_binding
+-- =====================
+-- name: MarkChannelChatSessionPendingFresh :one
+-- Persists a channel `/clear` intent until the next chat task is successfully
+-- created. RETURNING makes a missing binding an error instead of silently
+-- acknowledging a fresh start that was never stored.
+UPDATE channel_chat_session_binding
+SET pending_fresh = TRUE
+WHERE chat_session_id = $1 AND retired_at IS NULL
+RETURNING pending_fresh;
+-- name: LockChannelChatSessionPendingFresh :one
+-- EnqueueChatTask reads this under the same row lock and transaction that
+-- creates the task. A concurrent `/clear` therefore lands either before this
+-- task and is consumed by it, or after this task and remains for the next one.
+SELECT pending_fresh FROM channel_chat_session_binding
+WHERE chat_session_id = $1
+FOR UPDATE;
+-- name: ClearChannelChatSessionPendingFresh :exec
+UPDATE channel_chat_session_binding
+SET pending_fresh = FALSE
+WHERE chat_session_id = $1;
+-- name: DeleteChannelChatSessionBindingsByInstallation :exec
+-- Retire every chat-session binding for an installation. Used when an
+-- installation is re-pointed to a different agent (Slack re-connect): each
+-- existing chat_session is permanently tied to the agent it was created under,
+-- so reusing it would keep routing the conversation to the OLD agent. Dropping
+-- the bindings forces the next inbound message to create a fresh session under
+-- the new agent. The chat_session rows are preserved for history; only the
+-- channel binding is removed. Context generations belong to the preserved Chat,
+-- not to the retired binding: in-flight task history snapshots may still read
+-- them after this statement commits.
+WITH cleared_deliveries AS (
+    DELETE FROM channel_task_delivery AS delivery
+    WHERE delivery.installation_id = sqlc.arg('installation_id')
+      AND delivery.channel_type = sqlc.arg('channel_type')
+), cleared_outbound AS (
+    DELETE FROM channel_outbound_message AS outbound
+    WHERE outbound.installation_id = sqlc.arg('installation_id')
+      AND outbound.channel_type = sqlc.arg('channel_type')
+), cleared_reply_deliveries AS (
+    DELETE FROM channel_reply_delivery AS reply
+    WHERE reply.installation_id = sqlc.arg('installation_id')
+      AND reply.channel_type = sqlc.arg('channel_type')
+)
+DELETE FROM channel_chat_session_binding AS binding
+WHERE binding.installation_id = sqlc.arg('installation_id')
+  AND binding.channel_type = sqlc.arg('channel_type');
+
+-- =====================
+-- channel_task_delivery
+-- =====================
+-- name: ListChannelOutboundMessageIDsForBinding :many
+SELECT outbound.channel_message_id FROM channel_outbound_message AS outbound
+WHERE outbound.binding_id = $1
+ORDER BY outbound.created_at ASC;
+-- name: ListChannelInboundAuditByInstallation :many
+SELECT * FROM channel_inbound_audit
+WHERE installation_id = $1
+ORDER BY received_at DESC
+LIMIT $2 OFFSET $3;
+-- name: NullChannelInboundAuditInstallationID :exec
+-- Application-layer stand-in for the old ON DELETE SET NULL (MUL-3515 §4,
+-- migration 124 keeps installation_id nullable for exactly this): before an
+-- installation row is hard-deleted, detach its inbound-audit rows by NULLing
+-- installation_id. The drop-audit history is preserved (channel_type,
+-- chat/message ids, drop_reason stay) without a dangling reference to a
+-- removed installation.
+UPDATE channel_inbound_audit
+SET installation_id = NULL
+WHERE installation_id = $1;
+
+-- =====================
+-- channel_outbound_card_message
+-- =====================
+-- name: PurgeExpiredChannelBindingTokens :exec
+DELETE FROM channel_binding_token
+WHERE expires_at < $1;
+-- name: DeleteChannelBindingTokensByInstallation :exec
+-- Application-layer integrity (schema has no FK/cascade, MUL-3515 §4): drop
+-- every pending binding token for an installation that is being hard-deleted.
+-- A token stays redeemable for up to 15 min; without this a user who clicks a
+-- still-unexpired bind link right after the bot was rebound to another agent
+-- would consume the token and get a "bound" result written against a deleted
+-- installation — a link that never actually reaches the live bot.
+DELETE FROM channel_binding_token
+WHERE installation_id = $1;
+
+-- =====================
+-- channel_media_pending_object (media intent ledger)
+-- =====================

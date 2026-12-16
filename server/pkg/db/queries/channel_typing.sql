@@ -25,6 +25,32 @@ WHERE message.id = @chat_message_id
 -- badge may be skipped, but an untracked Add or a quota overrun is never safe.
 ON CONFLICT DO NOTHING RETURNING *;
 
+-- name: RegisterChannelTaskTypingReaction :one
+-- A chat message routed into an issue creates no chat_message row, so there is
+-- no chat input to anchor on. The task it created is the durable anchor instead:
+-- it commits before any Add can create a badge, and its terminal state is what
+-- retires the badge.
+INSERT INTO channel_typing_reaction (
+ id, workspace_id, chat_session_id, chat_message_id, agent_task_id, installation_id,
+ channel_message_id, installation_snapshot, cleanup_required, quota_slot
+)
+SELECT @id, @workspace_id, NULL, NULL, @agent_task_id, @installation_id,
+ @channel_message_id, @installation_snapshot, false, slot.value
+FROM agent_task_queue AS task
+JOIN channel_installation AS installation ON installation.id = @installation_id
+CROSS JOIN LATERAL (
+ SELECT value FROM generate_series(1, 1000) AS value
+ WHERE NOT EXISTS (SELECT 1 FROM channel_typing_reaction r
+  WHERE r.workspace_id = @workspace_id AND r.quota_slot = value
+   AND r.cleaned_at IS NULL AND r.abandoned_at IS NULL)
+ ORDER BY value LIMIT 1
+) slot
+WHERE task.id = @agent_task_id AND task.workspace_id = @workspace_id
+ AND installation.workspace_id = @workspace_id AND installation.channel_type = 'feishu'
+-- A concurrent registration can take the same slot. Fail closed: a cosmetic
+-- badge may be skipped, but an untracked Add or a quota overrun is never safe.
+ON CONFLICT DO NOTHING RETURNING *;
+
 -- name: FinishChannelTypingReactionAdd :one
 -- cleanup_required is monotonic. A stale active read cannot undo another
 -- replica's terminal decision; late HTTP completion re-arms compensation.
@@ -51,7 +77,16 @@ WITH candidates AS (
  WHERE r.cleaned_at IS NULL AND r.abandoned_at IS NULL AND r.retry_after <= now()
  AND r.created_at > now() - interval '7 days'
  AND (sqlc.narg('chat_session_id')::uuid IS NULL OR r.chat_session_id = sqlc.narg('chat_session_id'))
- AND (r.cleanup_required OR (NOT r.add_finished AND r.created_at < now() - interval '1 minute') OR NOT EXISTS (
+ AND (sqlc.narg('agent_task_id')::uuid IS NULL OR r.agent_task_id = sqlc.narg('agent_task_id'))
+ -- The two anchor kinds are mutually exclusive, so each eligibility rule is
+ -- scoped to the anchor it can actually judge. A task-anchored row has no
+ -- chat_message, so the chat rule below would otherwise fire on the missing
+ -- join and retire a badge whose task is still live.
+ AND (r.cleanup_required OR (NOT r.add_finished AND r.created_at < now() - interval '1 minute')
+  OR (r.agent_task_id IS NOT NULL AND NOT EXISTS (
+   SELECT 1 FROM agent_task_queue t WHERE t.id = r.agent_task_id
+    AND t.status IN ('queued','dispatched','running','waiting_local_directory','deferred')))
+  OR (r.chat_message_id IS NOT NULL AND NOT EXISTS (
   SELECT 1 FROM chat_message m
   JOIN chat_session s ON s.id = m.chat_session_id
   JOIN channel_installation i ON i.id = r.installation_id
@@ -67,7 +102,7 @@ WITH candidates AS (
    -- debouncer never flushes. Do not settle the input or cancel a future run.
    AND ((m.task_id IS NULL AND r.created_at > now() - interval '2 minutes') OR (t.chat_session_id = s.id AND a.workspace_id = r.workspace_id
      AND t.status IN ('queued','dispatched','running','waiting_local_directory','deferred')))
- ))
+ )))
  ORDER BY r.retry_after, r.id LIMIT 100
  FOR UPDATE OF r SKIP LOCKED
 )

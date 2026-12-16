@@ -14,9 +14,10 @@ import (
 
 type typingLedgerQueries interface {
 	RegisterChannelTypingReaction(context.Context, db.RegisterChannelTypingReactionParams) (db.ChannelTypingReaction, error)
+	RegisterChannelTaskTypingReaction(context.Context, db.RegisterChannelTaskTypingReactionParams) (db.ChannelTypingReaction, error)
 	FinishChannelTypingReactionAdd(context.Context, db.FinishChannelTypingReactionAddParams) (db.ChannelTypingReaction, error)
 	AcknowledgeChannelTypingReactionCleanup(context.Context, db.AcknowledgeChannelTypingReactionCleanupParams) error
-	ClaimChannelTypingReactionCleanup(context.Context, pgtype.UUID) ([]db.ChannelTypingReaction, error)
+	ClaimChannelTypingReactionCleanup(context.Context, db.ClaimChannelTypingReactionCleanupParams) ([]db.ChannelTypingReaction, error)
 	SettleChannelTypingInputs(context.Context, db.SettleChannelTypingInputsParams) error
 	SkipChannelTypingReactionAdd(context.Context, pgtype.UUID) error
 	PruneChannelTypingReactionCleanup(context.Context) error
@@ -44,9 +45,24 @@ func (m *TypingIndicatorManager) Settle(ctx context.Context, sessionID pgtype.UU
 // The ledger survives source deletion; eligibility is based on committed rows,
 // so rolled-back cancellation/deletion never grants cleanup ownership.
 func (m *TypingIndicatorManager) Reconcile(ctx context.Context, sessionID pgtype.UUID) map[string]bool {
+	return m.claim(ctx, db.ClaimChannelTypingReactionCleanupParams{ChatSessionID: sessionID})
+}
+
+// ReconcileTask is Reconcile for an issue-routed badge, whose anchor is the task
+// rather than a chat session. That reply arrives with the task's completion, so
+// waiting for the chat to go idle would leave the badge up for the rest of the
+// conversation.
+func (m *TypingIndicatorManager) ReconcileTask(ctx context.Context, taskID pgtype.UUID) {
+	if !taskID.Valid {
+		return
+	}
+	m.claim(ctx, db.ClaimChannelTypingReactionCleanupParams{AgentTaskID: taskID})
+}
+
+func (m *TypingIndicatorManager) claim(ctx context.Context, params db.ClaimChannelTypingReactionCleanupParams) map[string]bool {
 	defer m.pruneLocal(ctx)
 	covered := make(map[string]bool)
-	rows, err := m.queries.ClaimChannelTypingReactionCleanup(ctx, sessionID)
+	rows, err := m.queries.ClaimChannelTypingReactionCleanup(ctx, params)
 	if err != nil {
 		m.log.Warn("lark typing: claim cleanup", "err", err)
 		return covered
@@ -57,7 +73,7 @@ func (m *TypingIndicatorManager) Reconcile(ctx context.Context, sessionID pgtype
 		} // Claimed but unfinished work remains due after its lease.
 		covered[uuidString(row.InstallationID)+"/"+row.ChannelMessageID] = true
 		m.mu.Lock()
-		key := uuidString(row.ChatSessionID)
+		key := rowAnchorKey(row)
 		for _, state := range append([]*TypingIndicatorState(nil), m.states[key]...) {
 			if state.LedgerID == row.ID {
 				state.ended = true
@@ -72,13 +88,22 @@ func (m *TypingIndicatorManager) Reconcile(ctx context.Context, sessionID pgtype
 	return covered
 }
 
+// rowAnchorKey mirrors typingAnchor.key, so the in-process view of a claimed
+// row sits under the same key its Add registered it with.
+func rowAnchorKey(row db.ChannelTypingReaction) string {
+	if row.AgentTaskID.Valid {
+		return uuidString(row.AgentTaskID)
+	}
+	return uuidString(row.ChatSessionID)
+}
+
 func (m *TypingIndicatorManager) cleanupReaction(ctx context.Context, row db.ChannelTypingReaction) {
 	var snapshot Installation
 	if err := json.Unmarshal(row.InstallationSnapshot, &snapshot); err != nil {
 		m.log.Warn("lark typing: read cleanup snapshot", "err", err)
 		return
 	}
-	creds := m.credentialsForInstallation(ctx, uuidString(row.ChatSessionID), row.InstallationID, snapshot)
+	creds := m.credentialsForInstallation(ctx, rowAnchorKey(row), row.InstallationID, snapshot)
 	if creds == nil {
 		return
 	}

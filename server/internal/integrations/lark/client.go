@@ -186,6 +186,7 @@ type ListMessagesParams struct {
 	// rather than whatever is newest by the time the fetch runs. Ignored
 	// when ThreadID is set (the thread container rejects end_time).
 	EndTime int64
+	SinceMessageID string // stops topic history read at this message (exclusive)
 }
 
 type DownloadResourceParams struct {
@@ -267,6 +268,7 @@ type BotInfo struct {
 type SendCardParams struct {
 	InstallationID InstallationCredentials
 	ChatID         ChatID
+	OpenID         OpenID
 	// CardJSON is the raw Lark interactive card JSON body. We pass it
 	// through opaque so the card-template package can evolve without
 	// dragging this transport interface along.
@@ -306,8 +308,10 @@ type PatchCardParams struct {
 // Text is sent verbatim to Lark; the client handles JSON encoding of
 // the `{"text": "..."}` content envelope Lark requires.
 type SendTextParams struct {
+	UUID           string
 	InstallationID InstallationCredentials
 	ChatID         ChatID
+	OpenID         OpenID
 	Text           string
 	// ReplyTarget threads the text reply back into a Lark topic; see
 	// ReplyTarget. Empty keeps the chat-level send.
@@ -321,6 +325,7 @@ type SendTextParams struct {
 type SendMarkdownCardParams struct {
 	InstallationID InstallationCredentials
 	ChatID         ChatID
+	OpenID         OpenID
 	// Markdown is the body. Lark schema-2.0 markdown supports GFM-ish:
 	// **bold**, *italic*, `inline code`, fenced code blocks, headings,
 	// ordered + unordered lists, links, tables, blockquotes, separators.
@@ -329,6 +334,7 @@ type SendMarkdownCardParams struct {
 	// Lark shows in the chat list / desktop notification. Empty falls
 	// back to whatever Lark derives from the body.
 	Summary string
+	UUID    string
 	// ReplyTarget threads the card reply back into a Lark topic; see
 	// ReplyTarget. Empty keeps the chat-level send.
 	ReplyTarget ReplyTarget
@@ -342,6 +348,7 @@ type BindingPromptParams struct {
 	// BindURL is the absolute URL the user clicks. The token is
 	// embedded in the URL by the caller; the client never sees it.
 	BindURL string
+	Approved bool // pre-approved pairing; sends a status card instead of a code
 }
 
 // AddReactionParams is the input shape for adding an emoji reaction to
@@ -495,3 +502,19 @@ func (s *stubAPIClient) DeleteMessageReaction(ctx context.Context, p DeleteReact
 	s.log.Warn("lark stub client: DeleteMessageReaction called", "message_id", p.MessageID, "reaction_id", p.ReactionID)
 	return ErrAPIClientNotConfigured
 }
+
+type SendPostParams struct {
+	UUID           string // Stable request identity for safe transport retries.
+	InstallationID InstallationCredentials
+	ChatID         ChatID
+	OpenID         OpenID
+	PostJSON       string
+	ReplyTarget    ReplyTarget
+}
+
+type PostMessageSender interface {
+	SendPostMessage(ctx context.Context, p SendPostParams) (string, error)
+}
+
+// PairingPromptParams is the legacy name kept for compatibility.
+type PairingPromptParams = BindingPromptParams

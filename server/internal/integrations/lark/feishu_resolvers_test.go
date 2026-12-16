@@ -158,7 +158,7 @@ func TestLarkSessionRouting(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			key, config := larkSessionRouting(channel.InboundMessage{Source: tc.src})
+			key, config := larkSessionRouting(channel.InboundMessage{Source: tc.src}, pgtype.UUID{})
 			if key != tc.wantKey {
 				t.Errorf("bindingKey = %q, want %q", key, tc.wantKey)
 			}

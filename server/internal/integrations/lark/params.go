@@ -19,6 +19,8 @@ type GetInstallationInWorkspaceParams struct {
 type UpsertInstallationParams struct {
 	WorkspaceID        pgtype.UUID
 	AgentID            pgtype.UUID
+	TargetType         string
+	TargetID           pgtype.UUID
 	AppID              string
 	AppSecretEncrypted []byte
 	BotOpenID          string
@@ -179,13 +181,3 @@ type SendImageParams struct {
 
 // SendFileParams posts an already-uploaded file (by file_key) into a chat
 // as its own message, with a type matching the upload.
-type SendFileParams struct {
-	InstallationID InstallationCredentials
-	ChatID         ChatID
-	FileKey        string
-	// FileType is the type used for UploadFile. MP4 and Opus uploads require
-	// media and audio messages; empty and other types use file messages.
-	FileType    string
-	ReplyTarget ReplyTarget
-	UUID        string
-}

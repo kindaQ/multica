@@ -255,10 +255,14 @@ func (s *RegistrationService) publishInstalled(workspaceID, installationID pgtyp
 // deviceCode deliberately stays here and is never persisted: it is a
 // bearer credential — anyone holding it can complete the authorization —
 // and only the process running the goroutine has any use for it.
+type InstallationTargetType string
+
 type registrationSession struct {
 	id          string
 	workspaceID pgtype.UUID
 	agentID     pgtype.UUID
+	targetType  InstallationTargetType
+	targetID    pgtype.UUID
 	initiatorID pgtype.UUID
 
 	deviceCode string

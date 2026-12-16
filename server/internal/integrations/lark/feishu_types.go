@@ -50,6 +50,9 @@ type InboundMessage struct {
 	// chat task.
 	ForceFreshSession bool
 	AddressedToBot    bool
+	// Background discussion context kept out of the visible comment.
+	RecentDiscussion   string `json:",omitempty"`
+	SelectedDiscussion string `json:",omitempty"`
 
 	// MessageType is the raw Lark msg_type ("text", "post", "merge_forward",
 	// "image", "interactive", …). The decoder populates it so the inbound
@@ -130,4 +133,9 @@ type DispatchResult struct {
 	// IssueUsageHadMedia asks the usage reply to tell the sender to include the
 	// current message's media again with the corrected command.
 	IssueUsageHadMedia bool
+}
+
+type quotedMessageMedia struct {
+	MessageType string
+	Content     string
 }

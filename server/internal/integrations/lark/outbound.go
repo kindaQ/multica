@@ -1,6 +1,9 @@
 package lark
 
 import (
+	"strings"
+	"strconv"
+	"crypto/sha256"
 	"context"
 	"encoding/json"
 	"errors"
@@ -162,6 +165,7 @@ type PatcherQueries interface {
 	// one seam where the narrow interface would cost a hand-written
 	// adapter for no gain. See outbound_media.go for the caller.
 	ListAttachmentsByChatMessage(ctx context.Context, arg db.ListAttachmentsByChatMessageParams) ([]db.Attachment, error)
+	ListAttachmentsByComment(ctx context.Context, arg db.ListAttachmentsByCommentParams) ([]db.Attachment, error)
 }
 
 // CredentialsResolver decrypts an installation's app_secret for the
@@ -174,6 +178,8 @@ type CredentialsResolver interface {
 // PatcherConfig tunes the outbound Patcher. Defaults via withDefaults;
 // tests typically override Renderer / Now / Logger.
 type PatcherConfig struct {
+	AttachmentStorage   AttachmentStorage
+	CommentTransactions deliveryTxStarter
 	// AppURL is the deployment's web URL for verified outbound reference links.
 	AppURL string
 	// Renderer drives the error card template used on the EventTaskFailed
@@ -241,6 +247,7 @@ type Patcher struct {
 	mediaBudget time.Duration
 	spawn       func(func())
 	cfg         PatcherConfig
+	commentSlots chan struct{}
 }
 
 // NewPatcher constructs a Patcher bound to its dependencies. The
@@ -896,4 +903,457 @@ func errorMessageFromPayload(payload any) string {
 		}
 	}
 	return ""
+}
+
+type deliveryQueries interface {
+	GetOrCreateChannelDelivery(context.Context, db.GetOrCreateChannelDeliveryParams) (db.GetOrCreateChannelDeliveryRow, error)
+	CommentHasProactiveDeliveryMessage(context.Context, pgtype.UUID) (bool, error)
+	ListChannelDeliveriesByTask(context.Context, pgtype.UUID) ([]db.ChannelDelivery, error)
+	CreateChannelDeliveryMessage(context.Context, db.CreateChannelDeliveryMessageParams) (db.ChannelDeliveryMessage, error)
+	MarkChannelDeliveryMessageSent(context.Context, db.MarkChannelDeliveryMessageSentParams) (int64, error)
+	MarkChannelDeliveryMessageFailed(context.Context, db.MarkChannelDeliveryMessageFailedParams) (int64, error)
+	SetChannelDeliveryStatus(context.Context, db.SetChannelDeliveryStatusParams) (int64, error)
+}
+
+type deliveryComment struct {
+	parentID    pgtype.UUID
+	id          pgtype.UUID
+	taskID      pgtype.UUID
+	authorType  string
+	commentType string
+	content     string
+}
+
+func (p *Patcher) sendDeliveryMessage(ctx context.Context, dq deliveryQueries, delivery db.ChannelDelivery, commentID pgtype.UUID, key, content, footer string) error {
+	if footer != "" {
+		content = appendMessageFooter(content, footer)
+	}
+	_, err := p.sendDeliveryPart(ctx, dq, delivery, commentID, key, 0, nil, p.textDeliverySender(ctx, delivery, key, content))
+	return err
+}
+
+func (p *Patcher) textDeliverySender(ctx context.Context, delivery db.ChannelDelivery, key, content string) func(InstallationCredentials, ReplyTarget) (string, error) {
+	return func(creds InstallationCredentials, target ReplyTarget) (string, error) {
+		if containsMarkdown(content) {
+			return p.client.SendMarkdownCard(ctx, SendMarkdownCardParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), OpenID: OpenID(delivery.DestinationChannelUserID.String), Markdown: content, ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
+		}
+		return p.client.SendTextMessage(ctx, SendTextParams{InstallationID: creds, ChatID: ChatID(delivery.DestinationChatID.String), OpenID: OpenID(delivery.DestinationChannelUserID.String), Text: content, ReplyTarget: target, UUID: deliveryRequestUUID(delivery, key)})
+	}
+}
+
+func (p *Patcher) sendDeliveryPart(ctx context.Context, dq deliveryQueries, delivery db.ChannelDelivery, commentID pgtype.UUID, key string, ordinal int32, replyTarget *ReplyTarget, sender func(InstallationCredentials, ReplyTarget) (string, error)) (string, error) {
+	message, err := dq.CreateChannelDeliveryMessage(ctx, db.CreateChannelDeliveryMessageParams{
+		DeliveryID: delivery.ID, SourceCommentID: commentID, IdempotencyKey: key, Ordinal: ordinal,
+	})
+	if err != nil {
+		return "", fmt.Errorf("create delivery message: %w", err)
+	}
+	if message.Status == "sent" {
+		return message.ChannelMessageID.String, nil
+	}
+	inst, err := p.queries.GetLarkInstallation(ctx, delivery.InstallationID)
+	if err != nil {
+		return "", fmt.Errorf("load delivery installation: %w", err)
+	}
+	if InstallationStatus(inst.Status) != InstallationActive {
+		return "", errors.New("delivery installation is inactive")
+	}
+	creds, err := p.installationCredentials(inst)
+	if err != nil {
+		return "", err
+	}
+	var target ReplyTarget
+	var dropAnchor func()
+	if replyTarget != nil {
+		target = *replyTarget
+	} else {
+		issueParams := issueThreadParams{
+			WorkspaceID: delivery.WorkspaceID, InstallationID: delivery.InstallationID,
+			IssueID: delivery.IssueID, ChatID: delivery.DestinationChatID.String, ChatType: delivery.ChatType.String,
+		}
+		target, dropAnchor = p.issueTopicTarget(ctx, issueParams, ChatID(delivery.DestinationChatID.String), creds)
+		if target.MessageID == "" && delivery.DestinationMessageID.Valid && delivery.DestinationThreadID.Valid {
+			target = ReplyTarget{MessageID: delivery.DestinationMessageID.String, InThread: true}
+		}
+	}
+	var sentID string
+	send := func(t ReplyTarget) error {
+		sentID, err = sender(creds, t)
+		return err
+	}
+	if err := sendWithThreadFallback(p.cfg.Logger, "send routed delivery", target, send, dropAnchor); err != nil {
+		_, _ = dq.MarkChannelDeliveryMessageFailed(ctx, db.MarkChannelDeliveryMessageFailedParams{ID: message.ID, LastError: textOrNull(truncate(err.Error(), 512))})
+		return "", err
+	}
+	if sentID == "" {
+		return "", errors.New("lark delivery send returned an empty message id")
+	}
+	if _, err := dq.MarkChannelDeliveryMessageSent(ctx, db.MarkChannelDeliveryMessageSentParams{ID: message.ID, ChannelMessageID: textOrNull(sentID)}); err != nil {
+		return "", fmt.Errorf("persist delivery message id: %w", err)
+	}
+	return sentID, nil
+}
+
+func (p *Patcher) deliveryFooter(ctx context.Context, delivery db.ChannelDelivery) string {
+	agentName := ""
+	if delivery.AgentID.Valid {
+		if agent, err := p.queries.GetAgent(ctx, delivery.AgentID); err == nil {
+			agentName = agent.Name
+		}
+	}
+	issueIdentifier := ""
+	if delivery.IssueID.Valid {
+		if q, ok := p.queries.(interface{ GetIssue(context.Context, pgtype.UUID) (db.Issue, error); GetWorkspace(context.Context, pgtype.UUID) (db.Workspace, error) }); ok {
+			if issue, err := q.GetIssue(ctx, delivery.IssueID); err == nil && issue.WorkspaceID == delivery.WorkspaceID {
+				issueIdentifier = "#" + strconv.Itoa(int(issue.Number))
+				if workspace, err := q.GetWorkspace(ctx, delivery.WorkspaceID); err == nil {
+					if prefix := strings.TrimSpace(workspace.IssuePrefix); prefix != "" {
+						issueIdentifier = prefix + "-" + strconv.Itoa(int(issue.Number))
+					}
+				}
+			}
+		}
+	}
+	return proactiveMessageFooter(agentName, issueIdentifier)
+}
+
+func deliveryRequestUUID(delivery db.ChannelDelivery, key string) string {
+	sum := sha256.Sum256([]byte(uuidString(delivery.ID) + ":" + key))
+	return fmt.Sprintf("%x", sum[:16])
+}
+
+
+func sendWithThreadFallback(log *slog.Logger, op string, target ReplyTarget, send func(ReplyTarget) error, onThreadUnsupported ...func()) error {
+	err := send(target)
+	if err == nil {
+		return nil
+	}
+	if target.IsSet() && isThreadReplyUnsupported(err) {
+		log.Warn("lark: thread reply unsupported for target, retrying at chat level",
+			"op", op, "reply_message_id", target.MessageID, "error", err)
+		for _, drop := range onThreadUnsupported {
+			if drop != nil {
+				drop()
+			}
+		}
+		if fallbackErr := send(ReplyTarget{}); fallbackErr != nil {
+			return fmt.Errorf("%s (chat-level fallback after unusable reply target: %v): %w", op, err, fallbackErr)
+		}
+		return nil
+	}
+	if target.IsSet() {
+		log.Warn("lark: reply failed; not falling back (non-classified error)",
+			"op", op, "reply_message_id", target.MessageID, "in_thread", target.InThread, "error", err)
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
+
+
+func (p *Patcher) processIssueComment(ctx context.Context, e events.Event) error {
+	dq, ok := p.queries.(deliveryQueries)
+	if !ok {
+		return nil
+	}
+	comment, ok := commentDeliveryPayload(e.Payload)
+	if !ok {
+		slog.Warn("lark: comment event carries no comment", "task_id", comment.taskID)
+		return nil
+	}
+	if comment.authorType != "agent" || comment.commentType != "comment" || !comment.taskID.Valid {
+		return nil
+	}
+	if isInternalIssueComment(comment.content) {
+		return nil
+	}
+	if p.cfg.CommentTransactions == nil {
+		return p.forwardIssueComment(ctx, dq, comment)
+	}
+	workspaceID, err := util.ParseUUID(e.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	tx, err := p.cfg.CommentTransactions.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	store := NewChannelStore(db.New(tx))
+	// Supplements lock the same comment before selecting a delivery. Hold it
+	// until the receipt is visible so either sender can reuse the first send.
+	row, err := store.GetCommentForNotificationUpdate(ctx, db.GetCommentForNotificationUpdateParams{ID: comment.id, WorkspaceID: workspaceID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && row.DeletedAt.Valid) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	scoped := *p
+	scoped.queries = store
+	sendErr := scoped.forwardIssueComment(ctx, store, comment)
+	// Preserve successful parts when an attachment fails.
+	return errors.Join(sendErr, tx.Commit(ctx))
+}
+
+func feishuReactionType(emoji string) (string, bool) {
+	types := map[string]string{
+		"👍":  "THUMBSUP",
+		"😂":  "LAUGH",
+		"😊":  "SMILE",
+		"❤️": "HEART",
+		"❤":  "HEART",
+		"👏":  "APPLAUSE",
+		"🎉":  "PARTY",
+	}
+	t, ok := types[strings.TrimSpace(emoji)]
+	return t, ok
+}
+
+func channelDeliveryFromGetOrCreate(row db.GetOrCreateChannelDeliveryRow) db.ChannelDelivery {
+	return db.ChannelDelivery{
+		ID: row.ID, WorkspaceID: row.WorkspaceID, InstallationID: row.InstallationID,
+		ChannelType: row.ChannelType, Kind: row.Kind, RouteType: row.RouteType,
+		ReplyPolicy: row.ReplyPolicy, TaskID: row.TaskID, ChatSessionID: row.ChatSessionID,
+		IssueID: row.IssueID, AgentID: row.AgentID, SourceUserID: row.SourceUserID,
+		DestinationChannelUserID: row.DestinationChannelUserID,
+		DestinationChatID:        row.DestinationChatID, DestinationThreadID: row.DestinationThreadID,
+		DestinationMessageID: row.DestinationMessageID, ChatType: row.ChatType, Status: row.Status,
+		LeaseToken: row.LeaseToken, LeaseExpiresAt: row.LeaseExpiresAt,
+		AttemptCount: row.AttemptCount, NextAttemptAt: row.NextAttemptAt,
+		TerminalReason: row.TerminalReason, LastError: row.LastError,
+		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+	}
+}
+
+func commentDeliveryPayload(payload any) (deliveryComment, bool) {
+	root, ok := payload.(map[string]any)
+	if !ok {
+		converted, err := payloadToMap(payload)
+		if err != nil {
+			return deliveryComment{}, false
+		}
+		root = converted
+	}
+	comment, ok := root["comment"].(map[string]any)
+	if !ok {
+		converted, err := payloadToMap(root["comment"])
+		if err != nil {
+			return deliveryComment{}, false
+		}
+		comment = converted
+	}
+	var out deliveryComment
+	_ = out.id.Scan(stringValue(comment["id"]))
+	_ = out.taskID.Scan(stringValue(comment["source_task_id"]))
+	_ = out.parentID.Scan(stringValue(comment["parent_id"]))
+	out.authorType = stringValue(comment["author_type"])
+	out.commentType = stringValue(comment["type"])
+	out.content = stringValue(comment["content"])
+	return out, out.id.Valid
+}
+
+func payloadToMap(payload any) (map[string]any, error) {
+	if payload == nil {
+		return nil, errors.New("nil payload")
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func stringValue(v any) string {
+	switch value := v.(type) {
+	case string:
+		return value
+	case *string:
+		if value != nil {
+			return *value
+		}
+	}
+	return ""
+}
+
+func (p *Patcher) processIssueReaction(ctx context.Context, e events.Event) error {
+	if e.ActorType != "agent" {
+		return nil
+	}
+	taskID := pgtype.UUID{}
+	if err := taskID.Scan(e.TaskID); err != nil || !taskID.Valid {
+		return nil
+	}
+	root, ok := e.Payload.(map[string]any)
+	if !ok {
+		return nil
+	}
+	reaction, ok := root["reaction"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	emojiType, ok := feishuReactionType(stringValue(reaction["emoji"]))
+	if !ok {
+		return fmt.Errorf("unsupported Feishu reaction emoji %q", stringValue(reaction["emoji"]))
+	}
+
+	dq, ok := p.queries.(deliveryQueries)
+	if !ok {
+		return nil
+	}
+	deliveries, err := dq.ListChannelDeliveriesByTask(ctx, taskID)
+	if err != nil {
+		return fmt.Errorf("list reaction deliveries: %w", err)
+	}
+	var reactionParent pgtype.UUID
+	_ = reactionParent.Scan(stringValue(reaction["comment_id"]))
+	deliveries, err = p.liveInputReplyDeliveries(ctx, taskID, reactionParent, deliveries)
+	if err != nil {
+		return err
+	}
+	for _, delivery := range deliveries {
+		if delivery.ChannelType != channelTypeFeishu || delivery.RouteType != "issue" || delivery.Status == "cancelled" || !delivery.DestinationMessageID.Valid {
+			continue
+		}
+		inst, err := p.queries.GetLarkInstallation(ctx, delivery.InstallationID)
+		if err != nil {
+			return fmt.Errorf("load reaction installation: %w", err)
+		}
+		if InstallationStatus(inst.Status) != InstallationActive {
+			continue
+		}
+		creds, err := p.installationCredentials(inst)
+		if err != nil {
+			return err
+		}
+		if _, err := p.client.AddMessageReaction(ctx, AddReactionParams{
+			InstallationID: creds,
+			MessageID:      delivery.DestinationMessageID.String,
+			EmojiType:      emojiType,
+		}); err != nil {
+			return fmt.Errorf("add Feishu result reaction: %w", err)
+		}
+		if _, err := dq.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{
+			ID: delivery.ID, Status: "sent", TerminalReason: textOrNull("reaction"),
+		}); err != nil {
+			return fmt.Errorf("mark reaction delivery sent: %w", err)
+		}
+	}
+	return nil
+}
+
+func (p *Patcher) forwardIssueComment(ctx context.Context, dq deliveryQueries, comment deliveryComment) error {
+	delivered, err := dq.CommentHasProactiveDeliveryMessage(ctx, comment.id)
+	if err != nil {
+		return fmt.Errorf("check proactive comment delivery: %w", err)
+	}
+	if delivered {
+		return nil
+	}
+	if p.typingIndicator != nil {
+		p.typingIndicator.ReconcileTask(ctx, comment.taskID)
+	}
+	deliveries, err := dq.ListChannelDeliveriesByTask(ctx, comment.taskID)
+	if err != nil {
+		return fmt.Errorf("list issue deliveries: %w", err)
+	}
+	deliveries, err = p.liveInputReplyDeliveries(ctx, comment.taskID, comment.parentID, deliveries)
+	if err != nil {
+		return err
+	}
+	for _, delivery := range deliveries {
+		if delivery.ChannelType != channelTypeFeishu || delivery.RouteType != "issue" || delivery.Status == "cancelled" {
+			continue
+		}
+		if delivery.Status == "sent" && delivery.TerminalReason.Valid && delivery.TerminalReason.String == "reaction" {
+			continue
+		}
+		if err := p.sendCommentAttachments(ctx, dq, delivery, comment); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Patcher) processIssueTerminal(ctx context.Context, taskID pgtype.UUID, e events.Event) error {
+	dq, ok := p.queries.(deliveryQueries)
+	if !ok {
+		return nil
+	}
+	deliveries, err := dq.ListChannelDeliveriesByTask(ctx, taskID)
+	if err != nil {
+		return fmt.Errorf("list terminal deliveries: %w", err)
+	}
+	for _, delivery := range deliveries {
+		if delivery.ChannelType != channelTypeFeishu || delivery.RouteType != "issue" || delivery.Status == "cancelled" {
+			continue
+		}
+		// A reaction-only result is already visible on the user's original
+		// Feishu message. Do not turn the subsequent task:completed event into
+		// the generic "no visible reply" text message.
+		if delivery.Status == "sent" && delivery.TerminalReason.Valid && delivery.TerminalReason.String == "reaction" {
+			continue
+		}
+		status, reason := "sent", "completed"
+		var terminalText string
+		switch e.Type {
+		case protocol.EventTaskFailed:
+			status, reason, terminalText = "failed", "failed", "智能体执行失败，请稍后重试。"
+		case protocol.EventTaskCancelled:
+			status, reason, terminalText = "cancelled", "cancelled", "该任务已取消。"
+		case protocol.EventTaskCompleted:
+			// A successful task may have replied with a comment, a proactive
+			// push, or a Reaction, or may intentionally stay silent. Completion
+			// itself is never a user-visible message.
+		default:
+			continue
+		}
+		if terminalText != "" {
+			if err := p.sendDeliveryMessage(ctx, dq, delivery, pgtype.UUID{}, "terminal:"+reason, terminalText, ""); err != nil {
+				return err
+			}
+		}
+		_, err = dq.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{
+			ID: delivery.ID, Status: status, TerminalReason: textOrNull(reason),
+		})
+		if err != nil {
+			return fmt.Errorf("set delivery terminal status: %w", err)
+		}
+	}
+	return nil
+}
+
+
+func (p *Patcher) deliverComment(e events.Event) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	select {
+	case p.commentSlots <- struct{}{}:
+		defer func() { <-p.commentSlots }()
+	case <-ctx.Done():
+		p.cfg.Logger.Warn("lark: comment delivery capacity exhausted", "task_id", e.TaskID)
+		return
+	}
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		err = p.processIssueComment(ctx, e)
+		if err == nil {
+			return
+		}
+		if attempt == 2 {
+			break
+		}
+		timer := time.NewTimer(time.Duration(attempt+1) * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+		case <-timer.C:
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	p.cfg.Logger.Warn("lark: comment delivery failed", "task_id", e.TaskID, "error", err)
 }

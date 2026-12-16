@@ -137,6 +137,10 @@ type TaskWakeupNotifier interface {
 	NotifyTaskAvailable(runtimeID, taskID string)
 }
 
+type TaskSteerNotifier interface {
+	NotifyTaskSteerAvailable(payload protocol.TaskSteerAvailablePayload)
+}
+
 // TaskTerminalNotifier sends a best-effort hint to the daemon that owns
 // runtimeID that taskID reached a terminal state.
 type TaskTerminalNotifier interface {
@@ -9246,4 +9250,36 @@ func agentToMap(a db.Agent) map[string]any {
 		"archived_at":          util.TimestampToPtr(a.ArchivedAt),
 		"archived_by":          util.UUIDToPtr(a.ArchivedBy),
 	}
+}
+
+func (s *TaskService) EnqueueTaskForMentionWithQueries(ctx context.Context, q *db.Queries, issue db.Issue, agentID, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
+	return s.enqueueTaskForMentionWithQueries(ctx, q, issue, agentID, triggerCommentID, false, OriginNamed)
+}
+
+func (s *TaskService) EnqueueTaskForMentionFreshWithQueries(ctx context.Context, q *db.Queries, issue db.Issue, agentID, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
+	return s.enqueueTaskForMentionWithQueries(ctx, q, issue, agentID, triggerCommentID, true, OriginNamed)
+}
+
+func (s *TaskService) PublishTaskQueued(ctx context.Context, task db.AgentTaskQueue) {
+	s.broadcastTaskEvent(ctx, protocol.EventTaskQueued, task)
+	s.NotifyTaskEnqueued(ctx, task)
+}
+
+func (s *TaskService) enqueueTaskForMentionWithQueries(ctx context.Context, q *db.Queries, issue db.Issue, agentID, triggerCommentID pgtype.UUID, forceFreshSession bool, origin RunOrigin) (db.AgentTaskQueue, error) {
+	// The transaction-scoped service deliberately drops the post-commit side
+	// effects (event, wakeup, metrics, overlay): the caller owns publishing once
+	// the surrounding transaction commits. Fields are listed rather than copied,
+	// because TaskService carries a sync.Map that must never be copied by value.
+	scoped := &TaskService{
+		Queries:              q,
+		TxStarter:            s.TxStarter,
+		Analytics:            s.Analytics,
+		PRSnapshotsEnabled:   s.PRSnapshotsEnabled,
+		SourceContextStorage: s.SourceContextStorage,
+		FeatureFlags:         s.FeatureFlags,
+		EmptyClaim:           s.EmptyClaim,
+		ReclaimCheck:         s.ReclaimCheck,
+		QuickActions:         s.QuickActions,
+	}
+	return scoped.enqueueMentionTask(ctx, issue, agentID, triggerCommentID, false, pgtype.UUID{}, forceFreshSession, "", pgtype.UUID{}, pgtype.UUID{}, origin)
 }

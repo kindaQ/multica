@@ -613,6 +613,7 @@ func utilUUID(id pgtype.UUID) string {
 // concurrency-safe fallback. Remote downloads/uploads happen before this call
 // and outside the connector ACK path.
 type BindMediaInput struct {
+	CommentID            pgtype.UUID
 	MessageID            pgtype.UUID
 	SessionID            pgtype.UUID
 	WorkspaceID          pgtype.UUID

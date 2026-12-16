@@ -46,12 +46,12 @@ func (f *fakeTypingQueries) AcknowledgeChannelTypingReactionCleanup(_ context.Co
 
 // Existing event unit fixtures supply terminal events directly rather than
 // mutating DB tasks. Real eligibility is covered by the DB regression matrix.
-func (f *fakeTypingQueries) ClaimChannelTypingReactionCleanup(_ context.Context, session pgtype.UUID) ([]db.ChannelTypingReaction, error) {
+func (f *fakeTypingQueries) ClaimChannelTypingReactionCleanup(_ context.Context, arg db.ClaimChannelTypingReactionCleanupParams) ([]db.ChannelTypingReaction, error) {
 	f.ledgerMu.Lock()
 	defer f.ledgerMu.Unlock()
 	var rows []db.ChannelTypingReaction
 	for id, r := range f.ledger {
-		if !r.CleanedAt.Valid && (!session.Valid || r.ChatSessionID == session) {
+		if !r.CleanedAt.Valid && (!arg.ChatSessionID.Valid || r.ChatSessionID == arg.ChatSessionID) {
 			r.CleanupRequired = true
 			f.ledger[id] = r
 			rows = append(rows, r)
@@ -81,4 +81,19 @@ func (f *fakeTypingQueries) ListRequestedChannelTypingReactions(_ context.Contex
 
 func (f *fakeTypingQueries) ExpireChannelTypingReactionCleanup(context.Context) ([]db.ExpireChannelTypingReactionCleanupRow, error) {
 	return nil, nil
+}
+
+func (f *fakeTypingQueries) RegisterChannelTaskTypingReaction(_ context.Context, p db.RegisterChannelTaskTypingReactionParams) (db.ChannelTypingReaction, error) {
+	f.ledgerMu.Lock()
+	defer f.ledgerMu.Unlock()
+	if f.ledger == nil {
+		f.ledger = map[pgtype.UUID]db.ChannelTypingReaction{}
+	}
+	row := db.ChannelTypingReaction{
+		ID: p.ID, WorkspaceID: p.WorkspaceID, AgentTaskID: p.AgentTaskID,
+		InstallationID: p.InstallationID, ChannelMessageID: p.ChannelMessageID,
+		InstallationSnapshot: p.InstallationSnapshot,
+	}
+	f.ledger[p.ID] = row
+	return row, nil
 }

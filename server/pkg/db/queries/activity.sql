@@ -67,3 +67,11 @@ WHERE issue_id = @issue_id
   AND action = 'squad_handoff'
   AND details->>'kind' = 'member'
   AND created_at > @since;
+
+
+-- name: RecordChannelNotification :exec
+-- Use the delivery UUID as the activity UUID: retries keep the original event
+-- and source task. Sent status is read from channel_delivery_message.
+INSERT INTO activity_log (id, workspace_id, issue_id, actor_type, actor_id, action, details)
+VALUES (@delivery_id, @workspace_id, @issue_id, 'agent', @agent_id, 'channel_notification', @details)
+ON CONFLICT (id) DO NOTHING;

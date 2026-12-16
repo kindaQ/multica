@@ -773,3 +773,62 @@ SET assignee_type = 'agent',
 WHERE id = @id::uuid
   AND workspace_id = @workspace_id::uuid
 RETURNING *;
+
+
+-- name: GetIssueTriageState :one
+-- Answers "is this issue in Triage" for the queue door, which runs immediately
+-- before an INSERT and must see the status its own transaction wrote. NULL is
+-- an ordinary issue.
+SELECT triage_state FROM issue WHERE id = $1;
+-- name: LockIssueForAttachmentWrite :one
+-- Owner-first guard for a write to one of an issue's attachments: take the
+-- issue before the attachment row, so a writer that reaches the same row
+-- through the issue — teardown's issue_id cascade, or the revision bump this
+-- write itself performs — either waits for this transaction or is waited on,
+-- never both.
+--
+-- FOR NO KEY UPDATE, the mode of that revision bump, is the weakest mode that
+-- actually serializes issue writers. FOR KEY SHARE is NOT enough: it is
+-- compatible with FOR NO KEY UPDATE (see LockLiveComment), so a concurrent
+-- CreateComment would take the issue anyway, wait on the attachment this
+-- transaction holds, and deadlock with its bump.
+SELECT id FROM issue
+WHERE id = $1 AND workspace_id = $2
+FOR NO KEY UPDATE;
+-- name: CountCreatedIssueAssignees :many
+-- Count assignees on issues created by a specific user.
+SELECT
+  assignee_type,
+  assignee_id,
+  COUNT(*)::bigint as frequency
+FROM issue
+WHERE workspace_id = $1
+  AND creator_id = $2
+  AND creator_type = 'member'
+  AND assignee_type IS NOT NULL
+  AND assignee_id IS NOT NULL
+GROUP BY assignee_type, assignee_id;
+-- name: CountIssuesUpTo :one
+-- Bounded count for issue-limit admission and display. Callers pass only the
+-- threshold needed for their decision, avoiding a full scan in an oversized
+-- workspace.
+SELECT COUNT(*)::bigint
+FROM (
+    SELECT 1
+    FROM issue
+    WHERE workspace_id = $1
+    LIMIT sqlc.arg('limit')::bigint
+) bounded_issues;
+-- name: GetEarliestIssueByOrigin :one
+-- Finds the issue a task produced, deterministically.
+--
+-- A task that creates several issues leaves several rows with the same
+-- (origin_type, origin_id), and the plain GetIssueByOrigin has no ORDER BY, so
+-- which one comes back is up to Postgres. Topic threading needs the FIRST one
+-- — the issue the task opened with — and the same answer every time.
+SELECT * FROM issue
+WHERE workspace_id = @workspace_id
+  AND origin_type = @origin_type
+  AND origin_id = @origin_id
+ORDER BY created_at ASC, number ASC
+LIMIT 1;

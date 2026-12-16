@@ -1565,3 +1565,16 @@ func TestPatcherStillRepliesInOrdinaryGroupWithoutTrigger(t *testing.T) {
 		t.Errorf("text = %q, want the body unchanged", got)
 	}
 }
+
+
+type fakeIssueDeliveryQueries struct {
+	*fakePatcherQueries
+	deliveries    []db.ChannelDelivery
+	statusUpdates []db.SetChannelDeliveryStatusParams
+	// commentDelivered marks the comment as already carried by a delivery.
+	commentDelivered bool
+}
+
+func (f *fakePatcherQueries) ListAttachmentsByComment(ctx context.Context, arg db.ListAttachmentsByCommentParams) ([]db.Attachment, error) {
+	return nil, nil
+}

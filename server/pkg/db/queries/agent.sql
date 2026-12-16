@@ -3109,3 +3109,12 @@ SET status = 'cancelled',
 WHERE id = sqlc.arg('id')::uuid
   AND status = 'queued'
 RETURNING *;
+
+
+-- name: DeferChannelCommentTaskForMedia :one
+-- Called in the mention creation transaction, before any daemon can claim it.
+UPDATE agent_task_queue
+SET status = 'deferred', fire_at = @fire_at,
+    context = COALESCE(context, '{}'::jsonb) || '{"channel_issue_media_pending":true}'::jsonb
+WHERE id = @id AND status = 'queued' AND trigger_comment_id IS NOT NULL
+RETURNING id;

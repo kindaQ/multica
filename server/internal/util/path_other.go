@@ -47,3 +47,8 @@ func evalPathStrict(p string) (string, error) {
 func canonicalSpelling(resolved string) string {
 	return resolved
 }
+
+
+func InertMentions(content string) string {
+	return MentionRe.ReplaceAllString(content, "$1")
+}

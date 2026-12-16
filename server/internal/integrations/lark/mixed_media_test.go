@@ -319,3 +319,7 @@ func TestChatReplyMixedMediaFailure(t *testing.T) {
 		})
 	}
 }
+
+func (q metadataCallbackQueries) ListAttachmentsByComment(ctx context.Context, params db.ListAttachmentsByCommentParams) ([]db.Attachment, error) {
+	return q.fakePatcherQueries.ListAttachmentsByComment(ctx, params)
+}

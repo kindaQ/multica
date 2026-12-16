@@ -410,3 +410,35 @@ func installationsFromRows(rows []db.ChannelInstallation) ([]Installation, error
 	}
 	return out, nil
 }
+
+func (s *ChannelStore) ListActiveLarkInstallationsAccessibleToAgent(
+	ctx context.Context,
+	workspaceID, agentID pgtype.UUID,
+) ([]Installation, error) {
+	rows, err := s.Queries.ListActiveChannelInstallationsAccessibleToAgent(ctx, db.ListActiveChannelInstallationsAccessibleToAgentParams{
+		WorkspaceID: workspaceID,
+		ChannelType: channelTypeFeishu,
+		AgentID:     agentID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return installationsFromRows(rows)
+}
+
+func (s *ChannelStore) RetargetLarkInstallationToSquad(
+	ctx context.Context,
+	id, workspaceID, squadID, leaderID pgtype.UUID,
+) (Installation, error) {
+	row, err := s.Queries.RetargetChannelInstallationToSquad(ctx, db.RetargetChannelInstallationToSquadParams{
+		ID:          id,
+		WorkspaceID: workspaceID,
+		ChannelType: channelTypeFeishu,
+		SquadID:     squadID,
+		LeaderID:    leaderID,
+	})
+	if err != nil {
+		return Installation{}, err
+	}
+	return installationFromRow(row)
+}

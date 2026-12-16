@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
 	"github.com/multica-ai/multica/server/internal/integrations/channel/engine"
@@ -93,27 +94,46 @@ func (r *feishuInstallationResolver) ResolveInstallation(ctx context.Context, ms
 
 // ---- identity ----
 
-type feishuIdentityResolver struct{ store *ChannelStore }
+type feishuIdentityStore interface {
+	GetLarkUserBindingByOpenID(context.Context, GetUserBindingByOpenIDParams) (UserBinding, error)
+	GetFeishuPairing(context.Context, db.GetFeishuPairingParams) (db.FeishuPairing, error)
+	IsWorkspaceMember(context.Context, pgtype.UUID, pgtype.UUID) (bool, error)
+}
+
+type feishuIdentityResolver struct{ store feishuIdentityStore }
 
 func (r *feishuIdentityResolver) ResolveSender(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage) (engine.ResolvedIdentity, error) {
-	binding, err := r.store.GetLarkUserBindingByOpenID(ctx, GetUserBindingByOpenIDParams{
-		InstallationID: inst.ID,
-		ChannelUserID:  msg.Source.SenderID,
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return engine.ResolvedIdentity{}, engine.ErrSenderUnbound
+	binding, err := r.store.GetLarkUserBindingByOpenID(ctx, GetUserBindingByOpenIDParams{InstallationID: inst.ID, ChannelUserID: msg.Source.SenderID})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return engine.ResolvedIdentity{}, err
+	}
+	if err == nil {
+		member, err := r.store.IsWorkspaceMember(ctx, inst.WorkspaceID, binding.MulticaUserID)
+		if err != nil {
+			return engine.ResolvedIdentity{}, err
 		}
-		return engine.ResolvedIdentity{}, err
+		if member {
+			return engine.ResolvedIdentity{UserID: binding.MulticaUserID}, nil
+		}
 	}
-	isMember, err := r.store.IsWorkspaceMember(ctx, inst.WorkspaceID, binding.MulticaUserID)
+	pairing, err := r.store.GetFeishuPairing(ctx, db.GetFeishuPairingParams{InstallationID: inst.ID, WorkspaceID: inst.WorkspaceID, ChannelUserID: msg.Source.SenderID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return engine.ResolvedIdentity{}, engine.ErrSenderUnbound
+	}
 	if err != nil {
 		return engine.ResolvedIdentity{}, err
 	}
-	if !isMember {
+	if pairing.Status != "approved" || pairing.OwnerUserID != inst.InstallerUserID {
+		return engine.ResolvedIdentity{}, engine.ErrSenderUnbound
+	}
+	member, err := r.store.IsWorkspaceMember(ctx, inst.WorkspaceID, inst.InstallerUserID)
+	if err != nil {
+		return engine.ResolvedIdentity{}, err
+	}
+	if !member {
 		return engine.ResolvedIdentity{}, engine.ErrSenderNotMember
 	}
-	return engine.ResolvedIdentity{UserID: binding.MulticaUserID}, nil
+	return engine.ResolvedIdentity{UserID: inst.InstallerUserID, Delegated: true}, nil
 }
 
 // ---- dedup ----
@@ -166,7 +186,7 @@ type chatSession interface {
 }
 
 func (r *feishuSessionBinder) StartSession(ctx context.Context, p engine.StartSessionParams) (engine.StartSessionResult, error) {
-	bindingKey, config := larkSessionRouting(p.Message)
+	bindingKey, config := larkSessionRouting(p.Message, p.Installation.AgentID)
 	result, err := r.session.StartSession(ctx, engine.StartSessionInput{
 		EnsureSessionInput: engine.EnsureSessionInput{
 			WorkspaceID: p.Installation.WorkspaceID, AgentID: p.Installation.AgentID,
@@ -200,7 +220,7 @@ type larkBindingConfig struct {
 // "chat:thread" — so two @bot topics in one group are two sessions (the same
 // model as Slack's channel:threadRoot; see engine.EnsureSessionInput). Pure
 // function so the isolation contract is unit-tested without a DB.
-func larkSessionRouting(msg channel.InboundMessage) (bindingKey string, config []byte) {
+func larkSessionRouting(msg channel.InboundMessage, agentID pgtype.UUID) (bindingKey string, config []byte) {
 	chatID := msg.Source.ChatID
 	if msg.Source.ChatType != channel.ChatTypeGroup || msg.Source.ThreadID == "" {
 		return chatID, nil
@@ -210,7 +230,7 @@ func larkSessionRouting(msg channel.InboundMessage) (bindingKey string, config [
 }
 
 func (r *feishuSessionBinder) EnsureSession(ctx context.Context, p engine.EnsureSessionParams) (pgtype.UUID, error) {
-	bindingKey, config := larkSessionRouting(p.Message)
+	bindingKey, config := larkSessionRouting(p.Message, p.Installation.AgentID)
 	return r.session.EnsureSession(ctx, engine.EnsureSessionInput{
 		WorkspaceID:    p.Installation.WorkspaceID,
 		AgentID:        p.Installation.AgentID,

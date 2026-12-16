@@ -1474,3 +1474,38 @@ func bindingPromptTemplate(bindURL string) (string, error) {
 	}
 	return string(raw), nil
 }
+
+
+func (c *httpAPIClient) SendPostMessage(ctx context.Context, p SendPostParams) (string, error) {
+	if p.ChatID == "" && p.OpenID == "" {
+		return "", errors.New("lark http client: missing chat_id or open_id")
+	}
+	if p.PostJSON == "" || !json.Valid([]byte(p.PostJSON)) {
+		return "", errors.New("lark http client: missing or invalid post json")
+	}
+	token, err := c.tenantAccessToken(ctx, p.InstallationID)
+	if err != nil {
+		return "", err
+	}
+	path, body := outboundMessageRequest(p.ChatID, "post", p.PostJSON, p.ReplyTarget)
+	if p.UUID != "" {
+		body["uuid"] = p.UUID
+	}
+	var resp struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Data struct {
+			MessageID string `json:"message_id"`
+		} `json:"data"`
+	}
+	if err := c.doJSON(ctx, c.resolveBaseURL(p.InstallationID), http.MethodPost, path, token, body, &resp); err != nil {
+		return "", fmt.Errorf("lark http client: send post message: %w", err)
+	}
+	if resp.Code != 0 || resp.Data.MessageID == "" {
+		if isTokenError(resp.Code) {
+			c.invalidateToken(p.InstallationID.AppID)
+		}
+		return "", &APIError{Op: "send post message", Code: resp.Code, Msg: resp.Msg}
+	}
+	return resp.Data.MessageID, nil
+}

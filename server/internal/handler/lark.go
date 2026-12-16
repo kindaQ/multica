@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5"
+	"log/slog"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -437,4 +440,151 @@ func (h *Handler) GetLarkInstallStatus(w http.ResponseWriter, r *http.Request) {
 		// polls this status endpoint to success.
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+
+func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
+	if h.LarkDelivery == nil {
+		writeError(w, http.StatusServiceUnavailable, "lark delivery not configured")
+		return
+	}
+	userID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+	workspaceID := chi.URLParam(r, "id")
+	workspaceUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
+	if !ok {
+		return
+	}
+	actorType, actorID := h.resolveActor(r, userID, workspaceID)
+	if actorType != "agent" {
+		writeError(w, http.StatusForbidden, "only an authenticated agent task can push a Feishu message")
+		return
+	}
+	agentID := parseUUID(actorID)
+	if !agentID.Valid {
+		writeError(w, http.StatusBadRequest, "invalid agent id")
+		return
+	}
+	var body createLarkDeliveryRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	var installationID pgtype.UUID
+	if strings.TrimSpace(body.InstallationID) != "" {
+		installationID, ok = parseUUIDOrBadRequest(w, body.InstallationID, "installation id")
+		if !ok {
+			return
+		}
+	}
+	var issueID pgtype.UUID
+	if strings.TrimSpace(body.IssueID) != "" {
+		issueID, ok = parseUUIDOrBadRequest(w, body.IssueID, "issue id")
+		if !ok {
+			return
+		}
+	}
+	var sourceTaskID, parentCommentID, commentID pgtype.UUID
+	task, found := h.taskFromRequestHeader(r)
+	if !issueID.Valid && found {
+		// The push named no issue. The task it ran under still knows: an issue
+		// task carries the issue, and a chat task that opened an issue is
+		// recorded as that issue's origin. Without this the push is filed as a
+		// plain chat message and lands in the owner's main window instead of
+		// the issue's topic.
+		issueID = lark.IssueForPush(r.Context(), h.Queries, workspaceUUID, task)
+	}
+	if issueID.Valid && found {
+		sourceTaskID, parentCommentID = proactiveCommentLineage(task, issueID, agentID)
+	}
+	if strings.TrimSpace(body.CommentID) != "" {
+		commentID, ok = parseUUIDOrBadRequest(w, body.CommentID, "comment id")
+		if !ok {
+			return
+		}
+		if !sourceTaskID.Valid || body.ParentID != "" {
+			writeError(w, http.StatusBadRequest, "comment_id requires the current task's issue and excludes parent_id")
+			return
+		}
+		parentCommentID = pgtype.UUID{}
+	}
+	if strings.TrimSpace(body.ParentID) != "" {
+		parentCommentID, ok = parseUUIDOrBadRequest(w, body.ParentID, "parent id")
+		if !ok {
+			return
+		}
+		if !issueID.Valid || !sourceTaskID.Valid {
+			writeError(w, http.StatusBadRequest, "parent_id requires the current task's issue")
+			return
+		}
+		parent, err := h.Queries.GetCommentInWorkspace(r.Context(), db.GetCommentInWorkspaceParams{ID: parentCommentID, WorkspaceID: workspaceUUID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusInternalServerError, "failed to validate reply source")
+			return
+		}
+		if errors.Is(err, pgx.ErrNoRows) || parent.IssueID != issueID {
+			writeError(w, http.StatusBadRequest, "parent comment does not belong to this issue")
+			return
+		}
+		if !taskCoversReplyParent(task, parentCommentID) {
+			allowed, err := h.Queries.TaskCanReplyToLiveInput(r.Context(), db.TaskCanReplyToLiveInputParams{TaskID: sourceTaskID, CommentID: parentCommentID})
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to validate reply source")
+				return
+			}
+			if !allowed {
+				writeError(w, http.StatusConflict, "parent_id is not a comment this task may reply under")
+				return
+			}
+		}
+	}
+	result, err := h.LarkDelivery.Push(r.Context(), lark.ProactivePushParams{
+		WorkspaceID: workspaceUUID, InstallationID: installationID, AgentID: agentID,
+		IssueID: issueID, SourceTaskID: sourceTaskID, ParentCommentID: parentCommentID, CommentID: commentID,
+		Content: body.Content, Post: body.Post, IdempotencyKey: body.IdempotencyKey,
+		ReplyPolicy: body.ReplyPolicy, Event: body.Event,
+	})
+	if err != nil {
+		slog.Warn("lark proactive delivery rejected", "workspace_id", workspaceID, "agent_id", actorID, "error", err)
+		if errors.Is(err, lark.ErrNotificationDeliveryFailed) {
+			writeError(w, http.StatusBadGateway, "Feishu delivery is unconfirmed; retry the same request")
+			return
+		}
+		if errors.Is(err, lark.ErrNoAccessibleInstallation) || errors.Is(err, lark.ErrAmbiguousInstallations) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		if errors.Is(err, lark.ErrInternalIssueComment) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadRequest, "Feishu delivery was rejected by workspace or squad policy")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"installation_id": uuidToString(result.InstallationID),
+		"delivery_id":     uuidToString(result.DeliveryID), "message_id": result.MessageID,
+		"duplicate": result.Duplicate,
+	})
+}
+
+type createLarkDeliveryRequest struct {
+	Event          string          `json:"event,omitempty"`
+	InstallationID string          `json:"installation_id"`
+	IssueID        string          `json:"issue_id,omitempty"`
+	ParentID       string          `json:"parent_id,omitempty"`
+	CommentID      string          `json:"comment_id,omitempty"`
+	Content        string          `json:"content"`
+	Post           json.RawMessage `json:"post,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	ReplyPolicy    string          `json:"reply_policy,omitempty"`
+}
+
+func proactiveCommentLineage(task db.AgentTaskQueue, issueID, agentID pgtype.UUID) (pgtype.UUID, pgtype.UUID) {
+	if !task.IssueID.Valid || task.IssueID != issueID || task.AgentID != agentID {
+		return pgtype.UUID{}, pgtype.UUID{}
+	}
+	return task.ID, task.TriggerCommentID
 }

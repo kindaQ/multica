@@ -225,3 +225,30 @@ func (q *Queries) ListRecentSquadHandoffs(ctx context.Context, arg ListRecentSqu
 	}
 	return items, nil
 }
+
+const recordChannelNotification = `-- name: RecordChannelNotification :exec
+INSERT INTO activity_log (id, workspace_id, issue_id, actor_type, actor_id, action, details)
+VALUES ($1, $2, $3, 'agent', $4, 'channel_notification', $5)
+ON CONFLICT (id) DO NOTHING
+`
+
+type RecordChannelNotificationParams struct {
+	DeliveryID  pgtype.UUID `json:"delivery_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	Details     []byte      `json:"details"`
+}
+
+// Use the delivery UUID as the activity UUID: retries keep the original event
+// and source task. Sent status is read from channel_delivery_message.
+func (q *Queries) RecordChannelNotification(ctx context.Context, arg RecordChannelNotificationParams) error {
+	_, err := q.db.Exec(ctx, recordChannelNotification,
+		arg.DeliveryID,
+		arg.WorkspaceID,
+		arg.IssueID,
+		arg.AgentID,
+		arg.Details,
+	)
+	return err
+}

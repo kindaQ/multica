@@ -1,0 +1,3 @@
+-- No-op: the duplicate topic rows this migration dropped are gone for good.
+-- Rolling back cannot tell a collapsed row from a row that never existed, so
+-- the topics those rows pointed at are simply re-opened by the next reply.

@@ -496,6 +496,52 @@ type ChannelChatSessionBinding struct {
 	HistoryStartMessageID  pgtype.Text        `json:"history_start_message_id"`
 	HistoryEndMessageID    pgtype.Text        `json:"history_end_message_id"`
 	HistoryBoundaryPending bool               `json:"history_boundary_pending"`
+	AgentID                pgtype.UUID        `json:"agent_id"`
+}
+
+type ChannelDelivery struct {
+	ID                       pgtype.UUID        `json:"id"`
+	WorkspaceID              pgtype.UUID        `json:"workspace_id"`
+	InstallationID           pgtype.UUID        `json:"installation_id"`
+	ChannelType              string             `json:"channel_type"`
+	Kind                     string             `json:"kind"`
+	RequestKey               pgtype.Text        `json:"request_key"`
+	RouteType                string             `json:"route_type"`
+	ReplyPolicy              string             `json:"reply_policy"`
+	TaskID                   pgtype.UUID        `json:"task_id"`
+	ChatSessionID            pgtype.UUID        `json:"chat_session_id"`
+	IssueID                  pgtype.UUID        `json:"issue_id"`
+	AgentID                  pgtype.UUID        `json:"agent_id"`
+	SourceUserID             pgtype.UUID        `json:"source_user_id"`
+	DestinationChannelUserID pgtype.Text        `json:"destination_channel_user_id"`
+	DestinationChatID        pgtype.Text        `json:"destination_chat_id"`
+	DestinationThreadID      pgtype.Text        `json:"destination_thread_id"`
+	DestinationMessageID     pgtype.Text        `json:"destination_message_id"`
+	Status                   string             `json:"status"`
+	LeaseToken               pgtype.UUID        `json:"lease_token"`
+	LeaseExpiresAt           pgtype.Timestamptz `json:"lease_expires_at"`
+	AttemptCount             int32              `json:"attempt_count"`
+	NextAttemptAt            pgtype.Timestamptz `json:"next_attempt_at"`
+	TerminalReason           pgtype.Text        `json:"terminal_reason"`
+	LastError                pgtype.Text        `json:"last_error"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+	ChatType                 pgtype.Text        `json:"chat_type"`
+}
+
+type ChannelDeliveryMessage struct {
+	ID               pgtype.UUID        `json:"id"`
+	DeliveryID       pgtype.UUID        `json:"delivery_id"`
+	SourceCommentID  pgtype.UUID        `json:"source_comment_id"`
+	Ordinal          int32              `json:"ordinal"`
+	IdempotencyKey   string             `json:"idempotency_key"`
+	ChannelMessageID pgtype.Text        `json:"channel_message_id"`
+	Status           string             `json:"status"`
+	AttemptCount     int32              `json:"attempt_count"`
+	LastError        pgtype.Text        `json:"last_error"`
+	SentAt           pgtype.Timestamptz `json:"sent_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
 type ChannelInboundAudit struct {
@@ -531,6 +577,8 @@ type ChannelInstallation struct {
 	InstalledAt      pgtype.Timestamptz `json:"installed_at"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	TargetType       string             `json:"target_type"`
+	TargetID         pgtype.UUID        `json:"target_id"`
 }
 
 type ChannelMediaPendingObject struct {
@@ -591,6 +639,23 @@ type ChannelReplyDelivery struct {
 	AttemptDepth   int32              `json:"attempt_depth"`
 }
 
+type ChannelRouteContext struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	InstallationID    pgtype.UUID        `json:"installation_id"`
+	ChannelType       string             `json:"channel_type"`
+	ConversationKey   string             `json:"conversation_key"`
+	ChannelUserID     string             `json:"channel_user_id"`
+	IssueID           pgtype.UUID        `json:"issue_id"`
+	AgentID           pgtype.UUID        `json:"agent_id"`
+	SourceMessageID   pgtype.Text        `json:"source_message_id"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt        pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	ForceFreshSession bool               `json:"force_fresh_session"`
+}
+
 type ChannelTaskDelivery struct {
 	TaskID           pgtype.UUID        `json:"task_id"`
 	BindingID        pgtype.UUID        `json:"binding_id"`
@@ -623,6 +688,7 @@ type ChannelTypingReaction struct {
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	AbandonedAt          pgtype.Timestamptz `json:"abandoned_at"`
 	QuotaSlot            pgtype.Int4        `json:"quota_slot"`
+	AgentTaskID          pgtype.UUID        `json:"agent_task_id"`
 }
 
 type ChannelUserBinding struct {
@@ -819,6 +885,7 @@ type Comment struct {
 	PinnedByID         pgtype.UUID        `json:"pinned_by_id"`
 	ActorSource        pgtype.Text        `json:"actor_source"`
 	ActorSourceLabel   pgtype.Text        `json:"actor_source_label"`
+	FeishuDiscussion   pgtype.Text        `json:"feishu_discussion"`
 }
 
 type CommentIdempotencyReceipt struct {
@@ -1074,6 +1141,22 @@ type Feedback struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type FeishuPairing struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	InstallationID pgtype.UUID        `json:"installation_id"`
+	AppID          string             `json:"app_id"`
+	ChannelUserID  string             `json:"channel_user_id"`
+	OwnerUserID    pgtype.UUID        `json:"owner_user_id"`
+	Code           string             `json:"code"`
+	Status         string             `json:"status"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	PromptedAt     pgtype.Timestamptz `json:"prompted_at"`
+	PromptedIn     pgtype.Text        `json:"prompted_in"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ApprovedAt     pgtype.Timestamptz `json:"approved_at"`
+}
+
 type GithubInstallation struct {
 	ID               pgtype.UUID        `json:"id"`
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
@@ -1246,6 +1329,17 @@ type IssueBlocker struct {
 	CreatedByType  string             `json:"created_by_type"`
 	CreatedByID    pgtype.UUID        `json:"created_by_id"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type IssueChatThread struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	InstallationID pgtype.UUID        `json:"installation_id"`
+	IssueID        pgtype.UUID        `json:"issue_id"`
+	ChatID         string             `json:"chat_id"`
+	RootMessageID  string             `json:"root_message_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type IssueChildEvent struct {
@@ -2370,6 +2464,22 @@ type TaskContextReceipt struct {
 	Receipt     []byte             `json:"receipt"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TaskLiveInput struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	IssueID          pgtype.UUID        `json:"issue_id"`
+	AgentID          pgtype.UUID        `json:"agent_id"`
+	TaskID           pgtype.UUID        `json:"task_id"`
+	RuntimeID        pgtype.UUID        `json:"runtime_id"`
+	CommentID        pgtype.UUID        `json:"comment_id"`
+	ReceiptCommentID pgtype.UUID        `json:"receipt_comment_id"`
+	DeliveryID       pgtype.UUID        `json:"delivery_id"`
+	Content          string             `json:"content"`
+	Status           string             `json:"status"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
 type TaskMessage struct {

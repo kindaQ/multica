@@ -539,8 +539,8 @@ WITH touched_issue AS (
     WHERE issue.id = sqlc.arg(issue_id) AND issue.workspace_id = sqlc.arg(workspace_id)
     RETURNING issue.id, issue.workspace_id, issue.revision, issue.updated_at, issue.last_activity_at
 ), inserted_comment AS (
-    INSERT INTO comment (issue_id, workspace_id, author_type, author_id, content, type, parent_id, source_task_id, quick_action_id, via_plugin_id, actor_source, actor_source_label, suppressed_agent_ids, id)
-    SELECT ti.id, ti.workspace_id, sqlc.arg(author_type), sqlc.arg(author_id), sqlc.arg(content), sqlc.arg(type), sqlc.narg(parent_id), sqlc.narg(source_task_id), sqlc.narg(quick_action_id), sqlc.narg(via_plugin_id), sqlc.narg(actor_source), sqlc.narg(actor_source_label), sqlc.narg(suppressed_agent_ids)::uuid[], COALESCE(sqlc.narg('id')::uuid, gen_random_uuid())
+    INSERT INTO comment (issue_id, workspace_id, author_type, author_id, content, type, parent_id, source_task_id, quick_action_id, via_plugin_id, actor_source, actor_source_label, suppressed_agent_ids, feishu_discussion, id)
+    SELECT ti.id, ti.workspace_id, sqlc.arg(author_type), sqlc.arg(author_id), sqlc.arg(content), sqlc.arg(type), sqlc.narg(parent_id), sqlc.narg(source_task_id), sqlc.narg(quick_action_id), sqlc.narg(via_plugin_id), sqlc.narg(actor_source), sqlc.narg(actor_source_label), sqlc.narg(suppressed_agent_ids)::uuid[], sqlc.narg(feishu_discussion), COALESCE(sqlc.narg('id')::uuid, gen_random_uuid())
     FROM touched_issue ti
     RETURNING *
 )
@@ -1005,3 +1005,58 @@ JOIN thread t ON t.id = c.id
 WHERE c.id <> @comment_id
   AND c.author_type = 'member'
   AND c.deleted_at IS NULL;
+
+
+-- name: CountComments :one
+SELECT count(*) FROM comment
+WHERE issue_id = $1 AND workspace_id = $2;
+-- name: GetCommentForNotificationUpdate :one
+SELECT * FROM comment
+WHERE id = @id AND workspace_id = @workspace_id
+FOR UPDATE;
+-- name: AddFeishuCommentMediaContext :execrows
+UPDATE comment
+SET feishu_discussion = concat_ws(E'\n\n', @media_text::text, NULLIF(feishu_discussion, ''))
+WHERE id = @id AND issue_id = @issue_id AND workspace_id = @workspace_id AND deleted_at IS NULL;
+-- name: HasAgentRepliedInThread :one
+-- Returns true if the given agent has posted a reply in the thread rooted at
+-- the specified parent comment. Used to detect agent participation in a
+-- member-started thread so that follow-up member replies still trigger the agent.
+SELECT count(*) > 0 AS has_replied FROM comment
+WHERE parent_id = @parent_id AND author_type = 'agent' AND author_id = @agent_id;
+-- name: DeleteComment :one
+-- Defense-in-depth: workspace_id is a SQL-layer tenant guard. See DeleteIssue.
+WITH locked_issue AS MATERIALIZED (
+    -- Lock the aggregate owner before its child so this cannot deadlock with
+    -- issue teardown (which takes the same issue -> comment order).
+    SELECT issue.id
+    FROM issue
+    JOIN comment ON comment.issue_id = issue.id
+                AND comment.workspace_id = issue.workspace_id
+    WHERE comment.id = $1 AND comment.workspace_id = $2
+    FOR UPDATE OF issue
+), issue_fence AS MATERIALIZED (
+    -- The consumed locked_count below is the ordering fence: the issue lock is
+    -- acquired before DELETE can lock the comment. MATERIALIZED only prevents
+    -- folding/re-evaluation and is not, by itself, a lock-order guarantee.
+    SELECT count(*) AS locked_count FROM locked_issue
+), cleared_live_inputs AS (
+    DELETE FROM task_live_input WHERE comment_id = $1 AND workspace_id = $2
+      AND (SELECT locked_count FROM issue_fence) > 0
+), deleted_comment AS (
+    DELETE FROM comment
+    USING issue_fence
+    WHERE comment.id = $1 AND comment.workspace_id = $2
+      AND issue_fence.locked_count >= 0
+    RETURNING issue_id, workspace_id
+), touched_issue AS (
+    UPDATE issue
+    SET revision = issue.revision + 1,
+        last_activity_at = GREATEST(COALESCE(issue.last_activity_at, issue.updated_at), now())
+    FROM deleted_comment
+    WHERE issue.id = deleted_comment.issue_id
+      AND issue.workspace_id = deleted_comment.workspace_id
+    RETURNING issue.id, issue.revision
+)
+SELECT EXISTS(SELECT 1 FROM deleted_comment) AS changed,
+       COALESCE((SELECT revision FROM touched_issue), 0)::bigint AS issue_revision;

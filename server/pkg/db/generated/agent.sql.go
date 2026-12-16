@@ -3350,6 +3350,27 @@ func (q *Queries) CreateSystemUserAgent(ctx context.Context, arg CreateSystemUse
 	return i, err
 }
 
+const deferChannelCommentTaskForMedia = `-- name: DeferChannelCommentTaskForMedia :one
+UPDATE agent_task_queue
+SET status = 'deferred', fire_at = $1,
+    context = COALESCE(context, '{}'::jsonb) || '{"channel_issue_media_pending":true}'::jsonb
+WHERE id = $2 AND status = 'queued' AND trigger_comment_id IS NOT NULL
+RETURNING id
+`
+
+type DeferChannelCommentTaskForMediaParams struct {
+	FireAt pgtype.Timestamptz `json:"fire_at"`
+	ID     pgtype.UUID        `json:"id"`
+}
+
+// Called in the mention creation transaction, before any daemon can claim it.
+func (q *Queries) DeferChannelCommentTaskForMedia(ctx context.Context, arg DeferChannelCommentTaskForMediaParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, deferChannelCommentTaskForMedia, arg.FireAt, arg.ID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const deleteSystemAgentByID = `-- name: DeleteSystemAgentByID :exec
 DELETE FROM agent
 WHERE id = $1 AND kind = 'system' AND system_key LIKE 'agent_builder:%'
@@ -6396,7 +6417,7 @@ func (q *Queries) ListNonOwnerAgentsByRuntimeForUpdate(ctx context.Context, arg 
 }
 
 const listPendingDelegatedFailureRecoveries = `-- name: ListPendingDelegatedFailureRecoveries :many
-SELECT recovery.id, recovery.issue_id, recovery.author_type, recovery.author_id, recovery.content, recovery.type, recovery.created_at, recovery.updated_at, recovery.parent_id, recovery.workspace_id, recovery.resolved_at, recovery.resolved_by_type, recovery.resolved_by_id, recovery.source_task_id, recovery.quick_action_id, recovery.via_plugin_id, recovery.revision, recovery.recovery_settled_at, recovery.deleted_at, recovery.suppressed_agent_ids, recovery.pinned_at, recovery.pinned_by_type, recovery.pinned_by_id, recovery.actor_source, recovery.actor_source_label
+SELECT recovery.id, recovery.issue_id, recovery.author_type, recovery.author_id, recovery.content, recovery.type, recovery.created_at, recovery.updated_at, recovery.parent_id, recovery.workspace_id, recovery.resolved_at, recovery.resolved_by_type, recovery.resolved_by_id, recovery.source_task_id, recovery.quick_action_id, recovery.via_plugin_id, recovery.revision, recovery.recovery_settled_at, recovery.deleted_at, recovery.suppressed_agent_ids, recovery.pinned_at, recovery.pinned_by_type, recovery.pinned_by_id, recovery.actor_source, recovery.actor_source_label, recovery.feishu_discussion
 FROM comment recovery
 JOIN agent_task_queue failed ON failed.id = recovery.source_task_id
 JOIN agent_task_queue source ON source.id = failed.delegated_from_task_id
@@ -6541,6 +6562,7 @@ func (q *Queries) ListPendingDelegatedFailureRecoveries(ctx context.Context, max
 			&i.PinnedByID,
 			&i.ActorSource,
 			&i.ActorSourceLabel,
+			&i.FeishuDiscussion,
 		); err != nil {
 			return nil, err
 		}

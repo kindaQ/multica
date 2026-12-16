@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -93,6 +94,8 @@ type ResolvedInstallation struct {
 	ID              pgtype.UUID
 	WorkspaceID     pgtype.UUID
 	AgentID         pgtype.UUID
+	TargetType      string
+	TargetID        pgtype.UUID
 	InstallerUserID pgtype.UUID
 	Active          bool
 	Platform        any
@@ -101,6 +104,8 @@ type ResolvedInstallation struct {
 // ResolvedIdentity is the sender mapped to a Multica user.
 type ResolvedIdentity struct {
 	UserID pgtype.UUID
+	// Delegated marks an external sender whose execution is sponsored by the bot owner.
+	Delegated bool
 }
 
 // EnsureSessionParams carries the inputs for SessionBinder.EnsureSession.
@@ -509,4 +514,46 @@ type SessionReader interface {
 type TypingSettlement struct {
 	WorkspaceID, InstallationID, ThroughMessageID pgtype.UUID
 	ContextRevision                               int64
+}
+
+// RouteResolution is the target chosen for one inbound message. Handled marks
+// a control command or validation response that must be acknowledged without
+// creating a chat message or agent task.
+type RouteResolution struct {
+	Installation    ResolvedInstallation
+	IssueID         pgtype.UUID
+	ParentCommentID pgtype.UUID
+	ChatSessionID   pgtype.UUID
+	RouteContextID  pgtype.UUID
+	InputText       string
+	ForceFresh      bool
+	Handled         bool
+	Ignored         bool
+	Message         string
+}
+
+type RouteResolver interface {
+	ResolveRoute(ctx context.Context, inst ResolvedInstallation, sender ResolvedIdentity, msg channel.InboundMessage) (RouteResolution, error)
+}
+
+type IssueIngressParams struct {
+	MediaFireAt     time.Time
+	Installation    ResolvedInstallation
+	Sender          ResolvedIdentity
+	Message         channel.InboundMessage
+	IssueID         pgtype.UUID
+	ParentCommentID pgtype.UUID
+	RouteContextID  pgtype.UUID
+	ClaimToken      pgtype.UUID
+}
+
+type IssueIngressResult struct {
+	ControlMessage string
+	CommentID      pgtype.UUID
+	TaskID         pgtype.UUID
+	DedupMarked    bool
+}
+
+type IssueIngester interface {
+	IngestIssueMessage(ctx context.Context, p IssueIngressParams) (IssueIngressResult, error)
 }

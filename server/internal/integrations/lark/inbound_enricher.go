@@ -206,7 +206,7 @@ func (e *inboundEnricher) Enrich(ctx context.Context, msg InboundMessage, creds 
 		fetches.Add(1)
 		go func() {
 			defer fetches.Done()
-			recentItems, recentErr = e.fetchRecentItems(ctx, creds, msg)
+			recentItems, recentErr = e.fetchRecentItems(ctx, creds, msg, "")
 		}()
 	}
 	var quotedItems []LarkMessage
@@ -385,7 +385,7 @@ func addMentionNames(names map[string]string, batches ...[]LarkMessage) map[stri
 // failure degrades exactly like the chat path and NEVER falls back to a
 // chat-wide fetch (that would re-open the leak). Outside a topic the chat
 // path is unchanged: anchored to the trigger time via end_time.
-func (e *inboundEnricher) fetchRecentItems(ctx context.Context, creds InstallationCredentials, msg InboundMessage) ([]LarkMessage, error) {
+func (e *inboundEnricher) fetchRecentItems(ctx context.Context, creds InstallationCredentials, msg InboundMessage, sinceMessageID string) ([]LarkMessage, error) {
 	if msg.ChatID == "" {
 		classified := classifyRecentContextFetchError(errRecentContextChannelUnbound)
 		e.logRecentContextFetchFailure(msg, errRecentContextChannelUnbound, classified, 0)
@@ -404,6 +404,7 @@ func (e *inboundEnricher) fetchRecentItems(ctx context.Context, creds Installati
 		// Topic-scoped fetch: no end_time (the thread container rejects it);
 		// the window is anchored client-side below.
 		params.ThreadID = msg.ThreadID
+		params.SinceMessageID = sinceMessageID
 	} else {
 		// 0 tells the client "no end_time" (newest N).
 		params.EndTime = triggerMillis / 1000
@@ -426,8 +427,8 @@ func (e *inboundEnricher) fetchRecentItems(ctx context.Context, creds Installati
 		}
 		classified := classifyRecentContextFetchError(err)
 		// A retry only helps while the shared enrichment budget still has
-		// time left. Both attempts reuse the same bounded metadata-read
-		// context, so once it is done a second
+		// time left. Both attempts reuse one ctx (ws_connector caps the
+		// whole Enrich at EnrichTimeout, ~2s), so once ctx is done a second
 		// call fails immediately — degrade now instead of burning a doomed
 		// request. This is why a first-attempt deadline never "recovers".
 		if !classified.retryable || attempt == recentContextMaxFetchAttempts || ctx.Err() != nil {

@@ -31,6 +31,8 @@ const (
 	// Gated so only daemons+servers that both support it route claim over WS;
 	// everyone else keeps using the HTTP claim endpoint.
 	DaemonCapabilityRPCV1 = "rpc-v1"
+	DaemonCapabilityCodexSteerV1 = "codex-steer-v1"
+	DaemonCapabilityIssueSteerV1 = "issue-steer-v1"
 	// DaemonCapabilityTaskTerminalHintV1 is a server capability, sent in the
 	// WebSocket heartbeat ack: the server pushes EventDaemonTaskTerminal when it
 	// moves a task to a terminal state. Only then may a daemon on that
@@ -196,6 +198,23 @@ type TaskDispatchPayload struct {
 type TaskAvailablePayload struct {
 	RuntimeID string `json:"runtime_id"`
 	TaskID    string `json:"task_id,omitempty"`
+}
+
+// TaskSteerAvailablePayload is a best-effort hint. CarrierTaskID remains a
+// normal queued task until the daemon reports a successful steer, so dropping
+// this frame preserves the existing queue semantics without losing input.
+type TaskSteerAvailablePayload struct {
+	InputID         string `json:"input_id,omitempty"`
+	RuntimeID       string `json:"runtime_id"`
+	ActiveTaskID    string `json:"active_task_id"`
+	CarrierTaskID   string `json:"carrier_task_id"`
+	ClientMessageID string `json:"client_message_id"`
+	Content         string `json:"content"`
+}
+
+type IssueSteerClaimResponse struct {
+	Claimed bool   `json:"claimed"`
+	Content string `json:"content,omitempty"`
 }
 
 // RuntimeProfilesChangedPayload is sent from server to daemon as a wakeup hint

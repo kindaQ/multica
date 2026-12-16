@@ -44,7 +44,7 @@ func TestDeleteWorkspace_RetainsTypingCleanupUntilAcknowledged(t *testing.T) {
 				"reaction_id": "remote-reaction", "add_finished": true,
 			})
 			queries := db.New(testPool)
-			rows, err := queries.ClaimChannelTypingReactionCleanup(ctx, parseUUID(sessionID))
+			rows, err := queries.ClaimChannelTypingReactionCleanup(ctx, db.ClaimChannelTypingReactionCleanupParams{ChatSessionID: parseUUID(sessionID)})
 			if err != nil || len(rows) != 0 {
 				t.Fatalf("active input must not be claimed: rows=%d err=%v", len(rows), err)
 			}
@@ -64,7 +64,7 @@ func TestDeleteWorkspace_RetainsTypingCleanupUntilAcknowledged(t *testing.T) {
 			// A fresh worker can claim without joining to the now-deleted workspace,
 			// session or installation. The external anchor and encrypted snapshot survive.
 			queries = db.New(testPool)
-			rows, err = queries.ClaimChannelTypingReactionCleanup(ctx, parseUUID(sessionID))
+			rows, err = queries.ClaimChannelTypingReactionCleanup(ctx, db.ClaimChannelTypingReactionCleanupParams{ChatSessionID: parseUUID(sessionID)})
 			if err != nil || len(rows) != 1 {
 				t.Fatalf("deleted workspace cleanup: rows=%d err=%v", len(rows), err)
 			}
@@ -106,7 +106,7 @@ func TestDeleteWorkspace_RetainsTypingCleanupUntilAcknowledged(t *testing.T) {
 				if !redacted || !abandoned || cleaned {
 					t.Fatal("expiry must erase credentials and record failure, not success")
 				}
-				rows, err := queries.ClaimChannelTypingReactionCleanup(ctx, parseUUID(sessionID))
+				rows, err := queries.ClaimChannelTypingReactionCleanup(ctx, db.ClaimChannelTypingReactionCleanupParams{ChatSessionID: parseUUID(sessionID)})
 				if err != nil || len(rows) != 0 {
 					t.Fatalf("expired deletion still retries: %v %v", rows, err)
 				}

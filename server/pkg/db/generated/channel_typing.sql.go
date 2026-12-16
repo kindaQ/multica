@@ -37,7 +37,16 @@ WITH candidates AS (
  WHERE r.cleaned_at IS NULL AND r.abandoned_at IS NULL AND r.retry_after <= now()
  AND r.created_at > now() - interval '7 days'
  AND ($1::uuid IS NULL OR r.chat_session_id = $1)
- AND (r.cleanup_required OR (NOT r.add_finished AND r.created_at < now() - interval '1 minute') OR NOT EXISTS (
+ AND ($2::uuid IS NULL OR r.agent_task_id = $2)
+ -- The two anchor kinds are mutually exclusive, so each eligibility rule is
+ -- scoped to the anchor it can actually judge. A task-anchored row has no
+ -- chat_message, so the chat rule below would otherwise fire on the missing
+ -- join and retire a badge whose task is still live.
+ AND (r.cleanup_required OR (NOT r.add_finished AND r.created_at < now() - interval '1 minute')
+  OR (r.agent_task_id IS NOT NULL AND NOT EXISTS (
+   SELECT 1 FROM agent_task_queue t WHERE t.id = r.agent_task_id
+    AND t.status IN ('queued','dispatched','running','waiting_local_directory','deferred')))
+  OR (r.chat_message_id IS NOT NULL AND NOT EXISTS (
   SELECT 1 FROM chat_message m
   JOIN chat_session s ON s.id = m.chat_session_id
   JOIN channel_installation i ON i.id = r.installation_id
@@ -53,20 +62,25 @@ WITH candidates AS (
    -- debouncer never flushes. Do not settle the input or cancel a future run.
    AND ((m.task_id IS NULL AND r.created_at > now() - interval '2 minutes') OR (t.chat_session_id = s.id AND a.workspace_id = r.workspace_id
      AND t.status IN ('queued','dispatched','running','waiting_local_directory','deferred')))
- ))
+ )))
  ORDER BY r.retry_after, r.id LIMIT 100
  FOR UPDATE OF r SKIP LOCKED
 )
 UPDATE channel_typing_reaction r SET cleanup_required = true,
  attempts = attempts + 1,
  retry_after = now() + LEAST(3600, 30 * power(2, LEAST(r.attempts, 7))) * interval '1 second'
-FROM candidates c WHERE r.id = c.id RETURNING r.id, r.workspace_id, r.chat_session_id, r.chat_message_id, r.installation_id, r.channel_message_id, r.installation_snapshot, r.reaction_id, r.add_finished, r.cleanup_required, r.cleaned_at, r.retry_after, r.attempts, r.created_at, r.abandoned_at, r.quota_slot
+FROM candidates c WHERE r.id = c.id RETURNING r.id, r.workspace_id, r.chat_session_id, r.chat_message_id, r.installation_id, r.channel_message_id, r.installation_snapshot, r.reaction_id, r.add_finished, r.cleanup_required, r.cleaned_at, r.retry_after, r.attempts, r.created_at, r.abandoned_at, r.quota_slot, r.agent_task_id
 `
+
+type ClaimChannelTypingReactionCleanupParams struct {
+	ChatSessionID pgtype.UUID `json:"chat_session_id"`
+	AgentTaskID   pgtype.UUID `json:"agent_task_id"`
+}
 
 // The DB is the shared source of eligibility. Missing source rows after a
 // committed deletion are terminal too. No transaction takes remote I/O locks.
-func (q *Queries) ClaimChannelTypingReactionCleanup(ctx context.Context, chatSessionID pgtype.UUID) ([]ChannelTypingReaction, error) {
-	rows, err := q.db.Query(ctx, claimChannelTypingReactionCleanup, chatSessionID)
+func (q *Queries) ClaimChannelTypingReactionCleanup(ctx context.Context, arg ClaimChannelTypingReactionCleanupParams) ([]ChannelTypingReaction, error) {
+	rows, err := q.db.Query(ctx, claimChannelTypingReactionCleanup, arg.ChatSessionID, arg.AgentTaskID)
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +105,7 @@ func (q *Queries) ClaimChannelTypingReactionCleanup(ctx context.Context, chatSes
 			&i.CreatedAt,
 			&i.AbandonedAt,
 			&i.QuotaSlot,
+			&i.AgentTaskID,
 		); err != nil {
 			return nil, err
 		}
@@ -146,7 +161,7 @@ UPDATE channel_typing_reaction SET reaction_id = $1, add_finished = true,
  cleanup_required = cleanup_required OR $2::boolean,
  cleaned_at = NULL, retry_after = now()
 WHERE id = $3 AND abandoned_at IS NULL AND created_at > now() - interval '7 days'
-RETURNING id, workspace_id, chat_session_id, chat_message_id, installation_id, channel_message_id, installation_snapshot, reaction_id, add_finished, cleanup_required, cleaned_at, retry_after, attempts, created_at, abandoned_at, quota_slot
+RETURNING id, workspace_id, chat_session_id, chat_message_id, installation_id, channel_message_id, installation_snapshot, reaction_id, add_finished, cleanup_required, cleaned_at, retry_after, attempts, created_at, abandoned_at, quota_slot, agent_task_id
 `
 
 type FinishChannelTypingReactionAddParams struct {
@@ -177,6 +192,7 @@ func (q *Queries) FinishChannelTypingReactionAdd(ctx context.Context, arg Finish
 		&i.CreatedAt,
 		&i.AbandonedAt,
 		&i.QuotaSlot,
+		&i.AgentTaskID,
 	)
 	return i, err
 }
@@ -220,6 +236,74 @@ func (q *Queries) PruneChannelTypingReactionCleanup(ctx context.Context) error {
 	return err
 }
 
+const registerChannelTaskTypingReaction = `-- name: RegisterChannelTaskTypingReaction :one
+INSERT INTO channel_typing_reaction (
+ id, workspace_id, chat_session_id, chat_message_id, agent_task_id, installation_id,
+ channel_message_id, installation_snapshot, cleanup_required, quota_slot
+)
+SELECT $1, $2, NULL, NULL, $3, $4,
+ $5, $6, false, slot.value
+FROM agent_task_queue AS task
+JOIN channel_installation AS installation ON installation.id = $4
+CROSS JOIN LATERAL (
+ SELECT value FROM generate_series(1, 1000) AS value
+ WHERE NOT EXISTS (SELECT 1 FROM channel_typing_reaction r
+  WHERE r.workspace_id = $2 AND r.quota_slot = value
+   AND r.cleaned_at IS NULL AND r.abandoned_at IS NULL)
+ ORDER BY value LIMIT 1
+) slot
+WHERE task.id = $3 AND task.workspace_id = $2
+ AND installation.workspace_id = $2 AND installation.channel_type = 'feishu'
+ON CONFLICT DO NOTHING RETURNING id, workspace_id, chat_session_id, chat_message_id, installation_id, channel_message_id, installation_snapshot, reaction_id, add_finished, cleanup_required, cleaned_at, retry_after, attempts, created_at, abandoned_at, quota_slot, agent_task_id
+`
+
+type RegisterChannelTaskTypingReactionParams struct {
+	ID                   pgtype.UUID `json:"id"`
+	WorkspaceID          pgtype.UUID `json:"workspace_id"`
+	AgentTaskID          pgtype.UUID `json:"agent_task_id"`
+	InstallationID       pgtype.UUID `json:"installation_id"`
+	ChannelMessageID     string      `json:"channel_message_id"`
+	InstallationSnapshot []byte      `json:"installation_snapshot"`
+}
+
+// A chat message routed into an issue creates no chat_message row, so there is
+// no chat input to anchor on. The task it created is the durable anchor instead:
+// it commits before any Add can create a badge, and its terminal state is what
+// retires the badge.
+// A concurrent registration can take the same slot. Fail closed: a cosmetic
+// badge may be skipped, but an untracked Add or a quota overrun is never safe.
+func (q *Queries) RegisterChannelTaskTypingReaction(ctx context.Context, arg RegisterChannelTaskTypingReactionParams) (ChannelTypingReaction, error) {
+	row := q.db.QueryRow(ctx, registerChannelTaskTypingReaction,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.AgentTaskID,
+		arg.InstallationID,
+		arg.ChannelMessageID,
+		arg.InstallationSnapshot,
+	)
+	var i ChannelTypingReaction
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ChatSessionID,
+		&i.ChatMessageID,
+		&i.InstallationID,
+		&i.ChannelMessageID,
+		&i.InstallationSnapshot,
+		&i.ReactionID,
+		&i.AddFinished,
+		&i.CleanupRequired,
+		&i.CleanedAt,
+		&i.RetryAfter,
+		&i.Attempts,
+		&i.CreatedAt,
+		&i.AbandonedAt,
+		&i.QuotaSlot,
+		&i.AgentTaskID,
+	)
+	return i, err
+}
+
 const registerChannelTypingReaction = `-- name: RegisterChannelTypingReaction :one
 INSERT INTO channel_typing_reaction (
  id, workspace_id, chat_session_id, chat_message_id, installation_id,
@@ -241,7 +325,7 @@ WHERE message.id = $4
  AND session.id = $3 AND session.workspace_id = $2
  AND installation.workspace_id = $2 AND installation.channel_type = 'feishu'
  AND message.channel_ingested AND message.role = 'user'
-ON CONFLICT DO NOTHING RETURNING id, workspace_id, chat_session_id, chat_message_id, installation_id, channel_message_id, installation_snapshot, reaction_id, add_finished, cleanup_required, cleaned_at, retry_after, attempts, created_at, abandoned_at, quota_slot
+ON CONFLICT DO NOTHING RETURNING id, workspace_id, chat_session_id, chat_message_id, installation_id, channel_message_id, installation_snapshot, reaction_id, add_finished, cleanup_required, cleaned_at, retry_after, attempts, created_at, abandoned_at, quota_slot, agent_task_id
 `
 
 type RegisterChannelTypingReactionParams struct {
@@ -286,6 +370,7 @@ func (q *Queries) RegisterChannelTypingReaction(ctx context.Context, arg Registe
 		&i.CreatedAt,
 		&i.AbandonedAt,
 		&i.QuotaSlot,
+		&i.AgentTaskID,
 	)
 	return i, err
 }
