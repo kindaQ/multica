@@ -134,7 +134,9 @@
     "select_language": "言語を選択",
     "search_language": "言語を検索...",
     "no_matching_language": "一致する言語がありません",
-    "live_preview": "プレビュー"
+    "live_preview": "プレビュー",
+    "show_preview": "プレビューを表示",
+    "show_source": "ソースを表示"
   },
   "dynamic_block": {
     "preview": "プレビュー",
@@ -160,7 +162,8 @@
     "in_progress": "アップロード中…",
     "interrupted": "アップロードが中断されました—ファイルは保存されていません。もう一度添付してください。",
     "remove": "削除",
-    "failed_label": "{{filename}} をアップロードできませんでした"
+    "failed_label": "{{filename}} をアップロードできませんでした",
+    "uploading_label": "{{filename}} をアップロード中…"
   },
   "title_editor": {
     "title_aria_label": "タイトル"
@@ -185,7 +188,9 @@
     "no_skills_configured": "設定済みスキルなし",
     "no_results": "一致するスキルなし",
     "commands": {
-      "note": "メモを追加 — エージェントをトリガーしません"
+      "note": "メモを追加 — エージェントをトリガーしません",
+      "fresh": "選択したエージェントを新しいセッションで開始",
+      "steer": "新しいセッションを作らず、実行中の Codex セッションに指示を追加"
     }
   },
   "table": {

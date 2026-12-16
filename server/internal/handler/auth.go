@@ -98,6 +98,7 @@ type UserResponse struct {
 	StarPromptShownCount  int32   `json:"star_prompt_shown_count"`
 	StarPromptLastShownAt *string `json:"star_prompt_last_shown_at"`
 	StarPromptStarredAt   *string `json:"star_prompt_starred_at"`
+	IsInstanceAdmin       bool    `json:"is_instance_admin"`
 	CreatedAt             string  `json:"created_at"`
 	UpdatedAt             string  `json:"updated_at"`
 }
@@ -108,7 +109,7 @@ type UserResponse struct {
 // doesn't move the needle on prompt cost.
 const MaxProfileDescriptionLen = 2000
 
-func (h *Handler) userToResponse(u db.User) UserResponse {
+func (h *Handler) userToResponse(ctx context.Context, u db.User) UserResponse {
 	// JSONB column is []byte with DEFAULT '{}', so it's never nil at the DB
 	// level. Defensive coalesce just in case a future ALTER makes the column
 	// nullable and some row comes back with no default applied.
@@ -116,6 +117,18 @@ func (h *Handler) userToResponse(u db.User) UserResponse {
 	if len(q) == 0 {
 		q = []byte("{}")
 	}
+	isInstanceAdmin := false
+	if _, err := h.Queries.ActivateInstanceAdminByEmail(ctx, db.ActivateInstanceAdminByEmailParams{
+		UserID: u.ID,
+		Email:  u.Email,
+	}); err != nil {
+		slog.Warn("failed to activate instance administrator", "user_id", uuidToString(u.ID), "error", err)
+	} else if active, err := h.Queries.IsInstanceAdmin(ctx, u.ID); err != nil {
+		slog.Warn("failed to resolve instance administrator", "user_id", uuidToString(u.ID), "error", err)
+	} else {
+		isInstanceAdmin = active
+	}
+
 	return UserResponse{
 		ID:                      uuidToString(u.ID),
 		Name:                    u.Name,
@@ -136,6 +149,7 @@ func (h *Handler) userToResponse(u db.User) UserResponse {
 		StarPromptStarredAt:     timestampToPtr(u.StarPromptStarredAt),
 		CreatedAt:               timestampToString(u.CreatedAt),
 		UpdatedAt:               timestampToString(u.UpdatedAt),
+		IsInstanceAdmin:       isInstanceAdmin,
 	}
 }
 
@@ -607,7 +621,7 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 	slog.Info("user logged in", append(logger.RequestAttrs(r), "user_id", uuidToString(user.ID), "email", user.Email)...)
 	writeJSON(w, http.StatusOK, LoginResponse{
 		Token: tokenString,
-		User:  h.userToResponse(user),
+		User:  h.userToResponse(r.Context(), user),
 	})
 }
 
@@ -629,7 +643,7 @@ func (h *Handler) GetMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.userToResponse(user))
+	writeJSON(w, http.StatusOK, h.userToResponse(r.Context(), user))
 }
 
 type UpdateMeRequest struct {
@@ -884,7 +898,7 @@ func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 	slog.Info("user logged in via google", append(logger.RequestAttrs(r), "user_id", uuidToString(user.ID), "email", user.Email)...)
 	writeJSON(w, http.StatusOK, LoginResponse{
 		Token: tokenString,
-		User:  h.userToResponse(user),
+		User:  h.userToResponse(r.Context(), user),
 	})
 }
 
@@ -1020,5 +1034,5 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.userToResponse(updatedUser))
+	writeJSON(w, http.StatusOK, h.userToResponse(r.Context(), updatedUser))
 }

@@ -68,7 +68,8 @@
     "switch_target_pending": "{{name}} 在当前讨论已有即将启动的运行",
     "switch_forbidden": "你没有权限调用该智能体。",
     "switch_failed": "切换智能体失败。",
-    "reassigned_to_agent": "已切换至 {{name}}"
+    "reassigned_to_agent": "已切换至 {{name}}",
+    "show_earlier": "显示前面的 {{count}} 个步骤"
   },
   "working_filter_error": {
     "title": "无法加载智能体正在处理的任务"
@@ -173,7 +174,9 @@
     "empty_description": "任务是交给成员或智能体的一件具体工作。分配给智能体后，它会在你的运行时上自己开始。",
     "break_down_with_chat": "用聊天拆解需求",
     "break_down_prompt": "我想完成下面这件事。先问清楚你需要了解的，然后在这个工作区里把它拆成任务：\n\n",
-    "move_failed": "移动任务失败"
+    "move_failed": "移动任务失败",
+    "breadcrumb_title": "任务",
+    "breadcrumb_workspace_fallback": "工作区"
   },
   "status": {
     "backlog": "待规划",
@@ -207,7 +210,9 @@
     "all_label": "全部",
     "members_label": "成员",
     "members_description": "分配给成员的任务",
-    "agents_description": "分配给智能体的任务"
+    "agents_description": "分配给智能体的任务",
+    "all_description": "工作区内的全部任务",
+    "agents_label": "智能体"
   },
   "filters": {
     "tooltip": "筛选",
@@ -435,7 +440,11 @@
       "average": "平均值",
       "count": "计数"
     },
-    "export_success_other": "已导出 {{count}} 个任务"
+    "export_success_other": "已导出 {{count}} 个任务",
+    "quick_create_placeholder": "添加任务…",
+    "quick_create_submit": "添加",
+    "group_active": "分组：{{group}}",
+    "export_success": "已导出 {{count}} 个任务"
   },
   "gantt": {
     "header_issue": "任务",
@@ -487,7 +496,9 @@
     "empty_grouping": "没有匹配的任务",
     "no_value": "未设置",
     "ordered_by": "按 {{field}} 排序",
-    "manual_reorder_hint": "切换到\"手动\"排序后，才能调整同一列内的顺序。"
+    "manual_reorder_hint": "切换到\"手动\"排序后，才能调整同一列内的顺序。",
+    "hidden_columns_label": "隐藏的列",
+    "show_column": "显示列"
   },
   "peek": {
     "panel_label": "任务预览",
@@ -660,7 +671,16 @@
       "created_for": "{{creator}} 代表 {{requester}} 创建于 {{date}}",
       "created_at": "创建于 {{time}}",
       "updated_at": "更新于 {{time}}"
-    }
+    },
+    "section_details": "详情",
+    "prop_created_by": "创建者",
+    "prop_created": "创建时间",
+    "prop_updated": "更新时间",
+    "mark_done_tooltip": "标记为已完成",
+    "pin_tooltip": "固定到侧边栏",
+    "unpin_tooltip": "从侧边栏取消固定",
+    "scroll_to_top": "返回顶部",
+    "scroll_to_latest": "跳到最新评论"
   },
   "timeline": {
     "loading": "加载中...",
@@ -910,7 +930,16 @@
       "tooltip_title": "通过外部 MCP 写入",
       "tooltip_client": "客户端：{{client}}",
       "tooltip_view_log": "查看对应 MCP 日志"
-    }
+    },
+    "admin_badge": "管理员",
+    "admin_badge_tooltip": "由实例管理员发布",
+    "trigger_skipped_label": "已跳过",
+    "trigger_reason_mention_squad_leader": "被 @ 小队的队长。",
+    "trigger_reason_unknown": "将由这条评论开始。",
+    "trigger_will_start_count_other": "发送后 {{count}} 个智能体开始工作",
+    "trigger_click_to_skip": "点击本次跳过。",
+    "trigger_click_to_restore": "本次不会开始，点击恢复。",
+    "steer_attachment_notice": "插话只支持文字，带附件的消息会在本轮结束后处理。"
   },
   "reply": {
     "recipients_changed": "回复目标已变更。重新发送前请先确认接收方。",
@@ -954,7 +983,8 @@
     "tasks_count_other": "{{count}} 次运行",
     "chip_agents_working_other": "{{count}} 个智能体工作中",
     "issues_count_other": "{{count}} 个任务",
-    "chip_agents_working_unknown": "工作中的智能体：—"
+    "chip_agents_working_unknown": "工作中的智能体：—",
+    "filter_active_label": "正在查看有智能体在工作的任务"
   },
   "filtered_empty": {
     "title": "没有符合筛选条件的任务",
@@ -976,7 +1006,12 @@
     "is_queued": "{{name}} 排队中",
     "fallback_name": "智能体",
     "stop_tooltip": "停止智能体",
-    "cancel_failed": "停止运行失败"
+    "cancel_failed": "停止运行失败",
+    "is_waiting_local_directory": "{{name}} 正在等待本地目录",
+    "queued_elapsed_prefix": "已排队 {{elapsed}}",
+    "tool_count_other": "{{count}} 次工具调用",
+    "transcript_button": "查看记录",
+    "stop_button": "停止"
   },
   "execution_log": {
     "latest": "最近",
@@ -1027,7 +1062,17 @@
     "summary_runs_other": "{{count}} 次运行",
     "open_timeline": "打开时间线",
     "more_runs_other": "显示其余 {{count}} 次运行",
-    "queued_count_other": "{{count}} 个排队中"
+    "queued_count_other": "{{count}} 个排队中",
+    "task_tokens": "{{value}} Token",
+    "task_token_input": "输入",
+    "task_token_output": "输出",
+    "task_token_cache_read": "缓存读取",
+    "task_token_cache_write": "缓存写入",
+    "agent_time": "智能体工作 {{duration}}",
+    "elapsed": "历时 {{duration}}",
+    "strip_aria": "累计费用随时间的变化——打开运行时间线",
+    "strip_no_usage": "没有用量记录",
+    "sparkline_now": "现在"
   },
   "runs_timeline": {
     "title": "运行记录",
@@ -1089,7 +1134,9 @@
     "detail_cache": "缓存命中",
     "cache_hit_value": "{{percent}} · 节省 {{amount}}",
     "detail_time": "时间",
-    "detail_branch": "分支"
+    "detail_branch": "分支",
+    "stat_elapsed": "历时",
+    "cost_breakdown_aria": "费用明细：{{cost}}"
   },
   "terminate_dialog": {
     "title": "确定停止本次运行？",
@@ -1145,7 +1192,8 @@
       "assignee_not_allowed": "不能分配给这个负责人",
       "properties_too_large": "自定义属性会超出大小上限",
       "write_failed": "保存失败"
-    }
+    },
+    "delete_dialog_warning": "任何工作区成员都可以删除任务。"
   },
   "card": {
     "update_failed": "更新任务失败",
@@ -1224,7 +1272,9 @@
       "recent_group": "最近",
       "members_group": "成员",
       "agents_group": "智能体",
-      "squads_group": "小队"
+      "squads_group": "小队",
+      "agent_runtime_required": "请先为该智能体绑定运行时，再分配工作",
+      "squad_runtime_required": "请先为该小队的负责人绑定运行时，再分配工作"
     },
     "start_date": {
       "trigger_label": "开始日期",
@@ -1239,7 +1289,8 @@
       "search_placeholder": "查找或创建标签...",
       "manage_action": "管理标签...",
       "create_action": "创建",
-      "create_failed": "创建标签失败"
+      "create_failed": "创建标签失败",
+      "manage_dialog_title": "管理标签"
     },
     "status": {
       "mark_duplicate": "标记为重复",
@@ -1259,11 +1310,23 @@
     "delete_dialog_title": "删除标签？",
     "create_failed": "创建标签失败",
     "update_failed": "更新标签失败",
-    "delete_failed": "删除标签失败"
+    "delete_failed": "删除标签失败",
+    "new_aria": "新标签名称",
+    "pick_color_aria": "选择颜色",
+    "save_aria": "保存",
+    "cancel_aria": "取消",
+    "delete_dialog_desc_prefix": "标签 ",
+    "delete_dialog_desc_suffix": " 会从全部任务上移除，无法撤销。",
+    "delete_dialog_cancel": "取消",
+    "delete_dialog_confirm": "删除"
   },
   "backlog_hint": {
     "title": "智能体在\"待规划\"状态下暂停",
-    "description": "这个任务处于\"待规划\"状态，已分配的智能体会暂时等待。准备启动时，请将其移到\"待办\"。"
+    "description": "这个任务处于\"待规划\"状态，已分配的智能体会暂时等待。准备启动时，请将其移到\"待办\"。",
+    "row_backlog_label": "backlog",
+    "row_backlog_hint": "智能体保持暂停",
+    "row_todo_label": "todo",
+    "row_todo_hint": "启动智能体"
   },
   "save_view": {
     "scope_label_workspace": "负责人类型",
@@ -1274,7 +1337,39 @@
     "variant_my_any": "任何相关",
     "variant_my_assigned": "分配给我",
     "variant_my_created": "我创建的",
-    "variant_my_involved": "我的智能体在做"
+    "variant_my_involved": "我的智能体在做",
+    "title": "保存为视图",
+    "hint_workspace": "基于工作区全部任务创建",
+    "hint_my_any": "基于「我的任务 · 全部」创建",
+    "hint_my_assigned": "基于「我的任务 · 分配给我」创建",
+    "hint_my_created": "基于「我的任务 · 我创建的」创建",
+    "hint_my_involved": "基于「我的任务 · 我参与的」创建",
+    "hint_project": "基于项目「{{title}}」创建，仅在该项目页面可用",
+    "hint_project_agents": "基于项目「{{title}}」中智能体负责的任务创建，仅在该项目页面可用",
+    "hint_project_members": "基于项目「{{title}}」中成员负责的任务创建，仅在该项目页面可用",
+    "my_private_note": "我的任务视图仅自己可见",
+    "name_label": "名称",
+    "visibility_label": "可见性",
+    "visibility_private": "仅自己可见",
+    "visibility_workspace": "工作区成员可见",
+    "filters_label": "筛选",
+    "custom_property": "自定义属性",
+    "create": "创建视图",
+    "layout_label": "布局",
+    "display_defaults": "默认显示",
+    "default_hint": "成员首次打开此视图时的显示方式，之后各自可调",
+    "add_filter": "添加筛选",
+    "name_placeholder": "例如：需要 Review",
+    "cancel": "取消",
+    "name_required": "请输入视图名称",
+    "toast_created": "视图已创建",
+    "toast_failed": "创建视图失败",
+    "edit_title": "编辑视图",
+    "update": "保存修改",
+    "toast_updated": "视图已更新",
+    "toast_conflict": "视图已被他人修改，请重新打开后再试",
+    "hint_workspace_members": "基于工作区中成员负责的任务创建",
+    "hint_workspace_agents": "基于工作区中智能体负责的任务创建"
   },
   "plugins": {
     "panels": "插件",
@@ -1284,7 +1379,9 @@
     "hook_refused": "{{name}} 未被执行。",
     "surface_loading": "正在加载 {{name}}...",
     "surface_unavailable": "{{name}} 的界面无法加载，已安装的版本可能不包含它。",
-    "surface_navigated": "{{name}} 试图把面板替换成从别处加载的页面。已经拦下并断开连接，建议告知工作区管理员。"
+    "surface_navigated": "{{name}} 试图把面板替换成从别处加载的页面。已经拦下并断开连接，建议告知工作区管理员。",
+    "hook_activity": "最近调用",
+    "hook_never_run": "该 hook 尚未运行过。"
   },
   "wakeups": {
     "title": "唤醒",
@@ -1523,7 +1620,8 @@
       "checked": "已勾选",
       "unchecked": "未勾选",
       "assignee_comment_hint": "{{name}} 是负责人，成员发评论时本来就会被触发。这条规则会并入那次运行，不会多跑一次；只有想追加指令时才需要它。",
-      "events_selected_other": "{{count}} 个事件"
+      "events_selected_other": "{{count}} 个事件",
+      "events_selected": "{{count}} 个事件"
     },
     "system": {
       "badge": "系统",
@@ -1555,7 +1653,12 @@
       "chip_assignee": "结束后唤醒负责人",
       "chip_off": "结束后唤醒已关闭",
       "blocked_backlog": "任务在待规划中，暂不唤醒",
-      "blocked_none": "没有智能体负责人，不会唤醒"
+      "blocked_none": "没有智能体负责人，不会唤醒",
+      "wake_assignee": "唤醒负责人 {{name}}",
+      "remaining_other": "还差 {{count}} 个",
+      "blocked_member": "负责人是成员，会收到收件箱通知",
+      "turned_off": "已在此任务上关闭",
+      "notify_member": "通过收件箱通知 {{name}}"
     },
     "cond": {
       "status": "当状态变为{{status}}时",
@@ -1635,7 +1738,10 @@
       "hourly": "每小时",
       "every_hours": "每 {{hours}} 小时",
       "every_seconds": "每 {{seconds}} 秒"
-    }
+    },
+    "turn_off": "关闭",
+    "upcoming": "已开启 {{count}} 条唤醒规则",
+    "disabled_state": "已关闭"
   },
   "duplicates": {
     "banner_prefix": "重复于",
@@ -2207,5 +2313,35 @@
     "project_updated": "项目已更新",
     "issue_moved": "任务已移动",
     "issue_updated": "任务已更新"
+  },
+  "view_selector": {
+    "trigger": "视图",
+    "empty": "还没有保存的视图",
+    "private_group": "私有",
+    "shared_group": "工作区共享",
+    "exit": "退出视图",
+    "unavailable": "该视图已不可用",
+    "edit": "编辑视图"
+  },
+  "view_bar": {
+    "menu_label": "视图",
+    "menu_new": "新增视图",
+    "builtin_tag": "内置",
+    "drag_handle": "拖拽排序",
+    "delete": "删除",
+    "delete_title": "删除视图？",
+    "delete_description": "「{{name}}」将对所有可见成员删除",
+    "toast_deleted": "视图已删除",
+    "context_edit": "编辑视图",
+    "context_pin": "固定到侧栏",
+    "context_unpin": "从侧栏取消固定",
+    "row_menu": "更多操作",
+    "row_hide": "在栏中隐藏",
+    "row_show": "在栏中显示",
+    "menu_manage": "管理视图",
+    "manage_title": "管理视图",
+    "manage_hint": "排序与显隐只影响你自己",
+    "visible_toggle": "在视图栏显示",
+    "more_label": "更多视图"
   }
 }

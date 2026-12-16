@@ -4718,3 +4718,33 @@ func filterHiddenDelegatedFailureComments(
 	}
 	return filtered
 }
+
+// instanceAdminAuthorNames resolves active instance administrators among the
+// given user IDs in one query, returning their display names. Attribution only:
+// a failed lookup leaves every author unnamed rather than failing the request.
+func (h *Handler) instanceAdminAuthorNames(ctx context.Context, userIDs []string) map[string]string {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	ids := make([]pgtype.UUID, 0, len(userIDs))
+	for _, id := range userIDs {
+		parsed, err := util.ParseUUID(id)
+		if err != nil {
+			continue
+		}
+		ids = append(ids, parsed)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := h.Queries.ListActiveInstanceAdminUsers(ctx, ids)
+	if err != nil {
+		slog.Warn("instance admin author lookup failed", "error", err)
+		return nil
+	}
+	names := make(map[string]string, len(rows))
+	for _, row := range rows {
+		names[uuidToString(row.UserID)] = row.UserName
+	}
+	return names
+}

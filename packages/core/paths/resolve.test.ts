@@ -20,6 +20,16 @@ function makeWs(slug: string): Workspace {
 }
 
 describe("resolvePostAuthDestination", () => {
+  it("builds nested admin issue task drilldown paths", () => {
+    expect(paths.admin.issueTask("issue/1", "task 2")).toBe("/admin/issues/issue%2F1/tasks/task%202");
+    expect(paths.admin.issueTaskTools("issue/1", "task 2")).toBe("/admin/issues/issue%2F1/tasks/task%202/tools");
+  });
+  it("instance administrator → /admin/overview without onboarding or workspace", () => {
+    expect(resolvePostAuthDestination([], false, true)).toBe(paths.admin.overview());
+  });
+  it("instance administrator with a workspace lands in the workspace", () => {
+    expect(resolvePostAuthDestination([makeWs("acme")], true, true)).toBe(paths.workspace("acme").issues());
+  });
   it("!onboarded → /onboarding (even with a workspace)", () => {
     // V3 invariant: onboarded_at is the single source of truth for
     // workspace access. A user holding workspaces but flagged !onboarded

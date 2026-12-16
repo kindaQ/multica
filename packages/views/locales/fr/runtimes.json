@@ -12,7 +12,9 @@
     "no_matches": {
       "title": "Aucune correspondance",
       "with_query": "Aucun runtime ne correspond à « {{query}} »{{filterSuffix}}.",
-      "with_query_filter_suffix": " dans ce filtre"
+      "with_query_filter_suffix": " dans ce filtre",
+      "no_query": "Aucun runtime ne correspond à ce filtre.",
+      "try_widening": " Essayez d'élargir la portée ou d'effacer les filtres."
     },
     "bootstrapping": {
       "title": "Démarrage du runtime local…",
@@ -63,7 +65,13 @@
       "all": "Tous les runtimes",
       "online": "En ligne",
       "offline": "Hors ligne"
-    }
+    },
+    "tagline": "Machines et workers cloud qui exécutent des sessions CLI pour vos agents.",
+    "learn_more": "En savoir plus →",
+    "connect_remote": "Ajouter un ordinateur",
+    "search_placeholder": "Rechercher des runtimes…",
+    "live_tooltip": "Mises à jour en temps réel · détection de déconnexion jusqu'à 75 s",
+    "filter_all_description": "Tous les runtimes de cette vue"
   },
   "mika_setup": {
     "title": "Votre runtime est prêt. Commencez avec Mika.",
@@ -94,7 +102,13 @@
       "workload_hint": "{{running}} en cours · {{queued}} en attente",
       "cli": "CLI",
       "cloud_worker": "Nœud cloud",
-      "local_daemon": "Daemon local"
+      "local_daemon": "Daemon local",
+      "runtimes_hint_one": "{{count}} en ligne",
+      "runtimes_hint_other": "{{count}} en ligne",
+      "health_clear": "Aucune anomalie",
+      "health_issues_one": "{{count}} anomalie",
+      "health_issues_other": "{{count}} anomalies",
+      "workload_value_idle": "Au repos"
     },
     "rename": "Renommer la machine",
     "rename_dialog": {
@@ -108,7 +122,20 @@
       "toast_saved": "Machine renommée",
       "toast_cleared": "Nom de la machine effacé",
       "toast_failed": "Échec du renommage de la machine"
-    }
+    },
+    "section_local": "Local",
+    "section_remote": "Distant",
+    "section_cloud": "Cloud",
+    "local_badge": "Local · cette machine",
+    "pending_custom_runtimes": "Runtimes personnalisés en attente",
+    "runtime_count_one": "{{count}} runtime",
+    "runtime_count_other": "{{count}} runtimes",
+    "busy_count_one": "{{count}} occupé",
+    "busy_count_other": "{{count}} occupés",
+    "no_matches_title": "Aucune machine",
+    "no_matches_hint": "Aucune machine ne correspond à la recherche ou au filtre actuel.",
+    "select_machine": "Sélectionnez une machine pour inspecter ses runtimes.",
+    "select_runtime": "Les runtimes intégrés apparaissent automatiquement. Sélectionnez-en un pour ses paramètres, ou ajoutez une commande personnalisée."
   },
   "health": {
     "online": {
@@ -235,7 +262,12 @@
     "running_chip_one": "· {{count}} en cours",
     "running_chip_other": "· {{count}} en cours",
     "queued_chip_one": "· {{count}} en attente",
-    "queued_chip_other": "· {{count}} en attente"
+    "queued_chip_other": "· {{count}} en attente",
+    "technical_details": "Détails techniques",
+    "serving_title": "Au service de",
+    "serving_count_one": "{{count}} agent",
+    "serving_count_other": "{{count}} agents",
+    "diagnostics_title": "Diagnostics"
   },
   "detail_page": {
     "not_found_title": "Runtime introuvable",
@@ -337,7 +369,9 @@
     "pending_health_error": "Erreur d'enregistrement",
     "pending_health_disabled": "Désactivé",
     "pending_cli_unknown": "en attente",
-    "col_rate_limits": "Limites"
+    "col_rate_limits": "Limites",
+    "cli_managed_badge": "Desktop",
+    "delete_admin_hint": "Seuls le propriétaire du runtime et les administrateurs de l'espace de travail peuvent supprimer un runtime."
   },
   "profiles": {
     "cta": "Ajouter un runtime",
@@ -483,7 +517,10 @@
     "table_output": "Sortie",
     "table_cache_r": "Cache L",
     "table_cache_w": "Cache É",
-    "no_data": "Aucune donnée de consommation pour l'instant"
+    "no_data": "Aucune donnée de consommation pour l'instant",
+    "dimension_label": "Dimension",
+    "when_tab_daily": "Quotidien",
+    "when_tab_weekly": "Hebdomadaire"
   },
   "qoder": {
     "title": "Environnement Qoder Cloud Agents",
@@ -675,5 +712,44 @@
     "duration_minutes": "{{minutes}} min",
     "duration_hours": "{{hours}} h {{minutes}} min",
     "duration_days": "{{days}} j {{hours}} h"
+  },
+  "cloud_runtime": {
+    "action": "Cloud Runtime",
+    "title": "Cloud Runtime",
+    "description": "Créez un runtime cloud.",
+    "create_title": "Nouveau nœud",
+    "nodes_title": "Nœuds Fleet",
+    "refresh": "Actualiser",
+    "nodes_empty": "Aucun nœud cloud",
+    "nodes_failed": "Cloud Runtime indisponible",
+    "nodes_failed_hint": "Impossible de charger les nœuds cloud. Réessayez.",
+    "node_fallback_name": "Nœud cloud",
+    "create": "Créer le nœud",
+    "creating": "Création...",
+    "cancel": "Annuler",
+    "toast_created": "Nœud Cloud Runtime créé",
+    "toast_create_failed": "Échec de la création du nœud Cloud Runtime",
+    "delete": "Supprimer le nœud",
+    "delete_confirm": "Voulez-vous vraiment supprimer ce nœud cloud ? Cette action est irréversible.",
+    "toast_deleted": "Nœud cloud supprimé",
+    "toast_delete_failed": "Échec de la suppression du nœud cloud",
+    "fields": {
+      "name": "Nom",
+      "instance_type": "Type d'instance",
+      "region": "Région",
+      "disk_size": "Taille du disque (Gio)",
+      "image_id": "ID d'AMI",
+      "subnet_id": "ID de sous-réseau",
+      "key_name": "Paire de clés",
+      "bootstrap_pat": "PAT d'amorçage"
+    },
+    "placeholders": {
+      "name": "cloud-dev-01",
+      "key_name": "dev-key"
+    },
+    "validation": {
+      "instance_type_required": "Le type d'instance est obligatoire",
+      "disk_size_invalid": "La taille du disque doit être un entier positif"
+    }
   }
 }

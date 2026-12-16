@@ -68,6 +68,12 @@ type TimelineEntry struct {
 	SupplementStatus        string                      `json:"supplement_status,omitempty"`
 	SupplementFailureReason *string                     `json:"supplement_failure_reason,omitempty"`
 	SupplementDeliveredAt   *string                     `json:"supplement_delivered_at,omitempty"`
+	// AuthorIsInstanceAdmin marks a member-authored entry whose author holds an
+	// active instance-admin grant. Attribution only.
+	AuthorIsInstanceAdmin bool `json:"author_is_instance_admin,omitempty"`
+	// AuthorDisplayName carries the author's own name for authors the client
+	// cannot resolve from the workspace member directory.
+	AuthorDisplayName string `json:"author_display_name,omitempty"`
 }
 
 // timelineHardCap bounds the per-issue timeline payload. Sized as a defensive
@@ -307,7 +313,44 @@ func (h *Handler) mergeTimeline(r *http.Request, comments []db.Comment, activiti
 		}
 		return out[i].ID > out[j].ID
 	})
+	entries := make([]*TimelineEntry, len(out))
+	for i := range out {
+		entries[i] = &out[i]
+	}
+	h.markTimelineInstanceAdminAuthors(r.Context(), entries...)
 	return out
+}
+
+// markTimelineInstanceAdminAuthors flags member-authored timeline entries
+// whose author holds an active instance-admin grant, and attaches the name.
+func (h *Handler) markTimelineInstanceAdminAuthors(ctx context.Context, entries ...*TimelineEntry) {
+	if len(entries) == 0 {
+		return
+	}
+	candidates := make([]string, 0, len(entries))
+	seen := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if e == nil || e.ActorType != "member" || e.ActorID == "" || seen[e.ActorID] {
+			continue
+		}
+		seen[e.ActorID] = true
+		candidates = append(candidates, e.ActorID)
+	}
+	names := h.instanceAdminAuthorNames(ctx, candidates)
+	if len(names) == 0 {
+		return
+	}
+	for _, e := range entries {
+		if e == nil || e.ActorType != "member" {
+			continue
+		}
+		name, ok := names[e.ActorID]
+		if !ok {
+			continue
+		}
+		e.AuthorIsInstanceAdmin = true
+		e.AuthorDisplayName = name
+	}
 }
 
 // commentsToEntries fetches reactions + attachments for the given comments in

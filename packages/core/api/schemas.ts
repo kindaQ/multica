@@ -1286,6 +1286,8 @@ const TimelineEntrySchema = z.object({
   created_at: z.string(),
   actor_name: z.string().optional(),
   actor_avatar_url: z.string().optional(),
+  author_is_instance_admin: z.boolean().optional(),
+  author_display_name: z.string().optional(),
   action: z.string().optional(),
   details: z.record(z.string(), z.unknown()).optional(),
   content: z.string().optional(),
@@ -1529,6 +1531,8 @@ export const EMPTY_CREATE_FEEDBACK_RESPONSE: CreateFeedbackResponse = {
 };
 
 export const CommentSchema = z.object({
+  author_is_instance_admin: z.boolean().optional(),
+  author_display_name: z.string().optional(),
   id: z.string(),
   issue_id: z.string(),
   author_type: z.string(),
@@ -3350,6 +3354,7 @@ export const UserSchema = z.object({
   email: z.string().default(""),
   avatar_url: z.string().nullable().default(null),
   onboarded_at: z.string().nullable().default(null),
+  is_instance_admin: z.boolean().optional(),
   onboarding_questionnaire: z.record(z.string(), z.unknown()).default({}),
   language: z.string().nullable().default(null),
   profile_description: z.string().default(""),

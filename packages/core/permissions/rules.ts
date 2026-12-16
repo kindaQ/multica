@@ -91,7 +91,7 @@ export function canAssignAgentToIssue(
   // field even though the type says required-array (GH #4915).
   const targets = agent.invocation_targets ?? [];
   if (targets.some((t) => t.target_type === "workspace")) {
-    if (ctx.role === null) {
+    if (ctx.role === null && !ctx.isInstanceAdmin) {
       return deny("not_member", "Join this workspace to assign agents.");
     }
     return ALLOW;

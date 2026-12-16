@@ -14,7 +14,8 @@
     "apps": "Apps",
     "settings": "Settings",
     "views": "Views",
-    "docs": "Docs"
+    "docs": "Docs",
+    "memories": "Memories"
   },
   "tab": {
     "issue": "Issue",
@@ -94,7 +95,19 @@
     "new_issue": "New issue",
     "pinned_label": "Pinned",
     "show_more_pins": "Show {{count}} more...",
-    "show_fewer_pins": "Show fewer"
+    "show_fewer_pins": "Show fewer",
+    "invitation_workspace_fallback": "Workspace",
+    "invitation_join": "Join",
+    "invitation_decline": "Decline",
+    "admin_dashboard": "Admin dashboard",
+    "new_issue_shortcut": "C",
+    "work_group": "Work",
+    "ai_team_group": "AI Team",
+    "unread_overflow": "99+",
+    "discord_card": {
+      "title": "Join our Discord",
+      "dismiss": "Dismiss"
+    }
   },
   "spaces": {
     "work": "Work",

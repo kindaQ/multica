@@ -2036,6 +2036,29 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/api/feedback", h.CreateFeedback)
 		r.With(handler.RequireHumanActor).Post("/api/client-usage", h.UpsertClientUsage)
 
+		// Instance administration is global and intentionally does not require
+		// workspace context. Every handler independently enforces the database-
+		// backed instance administrator allowlist.
+		r.Route("/api/admin", func(r chi.Router) {
+			r.Get("/overview", h.GetInstanceAdminOverview)
+			r.Get("/users", h.ListInstanceAdminUsers)
+			r.Get("/users/{id}", h.GetInstanceAdminDimension)
+			r.Get("/workspaces", h.ListInstanceAdminWorkspaces)
+			r.Get("/workspaces/{id}", h.GetInstanceAdminDimension)
+			r.Patch("/workspaces/{id}/default-visible", h.UpdateInstanceWorkspaceDefaultVisible)
+			r.Get("/issues", h.ListInstanceAdminIssues)
+			r.Get("/issues/{id}", h.GetInstanceAdminDimension)
+			r.Get("/issues/{id}/tasks", h.ListInstanceAdminIssueTasks)
+			r.Get("/issues/{id}/tasks/{taskId}", h.GetInstanceAdminIssueTask)
+			r.Get("/agents", h.ListInstanceAdminAgents)
+			r.Get("/agents/{id}", h.GetInstanceAdminDimension)
+			r.Get("/runtimes", h.ListInstanceAdminRuntimes)
+			r.Get("/runtimes/{id}", h.GetInstanceAdminDimension)
+			r.Get("/admins", h.ListInstanceAdmins)
+			r.Post("/admins", h.GrantInstanceAdmin)
+			r.Delete("/admins/{email}", h.RevokeInstanceAdmin)
+		})
+
 		// Note (MUL-4309): the generic OpenAI-compatible passthrough endpoints
 		// (POST /api/llm/v1/chat/completions[/stream]) were intentionally
 		// removed. Exposing a general LLM proxy backed by the deployment's own

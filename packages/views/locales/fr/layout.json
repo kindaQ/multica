@@ -14,7 +14,8 @@
     "apps": "Apps",
     "settings": "Paramètres",
     "views": "Vues",
-    "docs": "Documents"
+    "docs": "Documents",
+    "memories": "Mémoires"
   },
   "tab": {
     "issue": "Tâche",
@@ -94,7 +95,19 @@
     "new_issue": "Nouvelle tâche",
     "pinned_label": "Épinglés",
     "show_more_pins": "Afficher {{count}} de plus…",
-    "show_fewer_pins": "Afficher moins"
+    "show_fewer_pins": "Afficher moins",
+    "invitation_workspace_fallback": "Espace de travail",
+    "invitation_join": "Rejoindre",
+    "invitation_decline": "Refuser",
+    "new_issue_shortcut": "C",
+    "work_group": "Travail",
+    "ai_team_group": "Équipe IA",
+    "unread_overflow": "99+",
+    "discord_card": {
+      "title": "Rejoignez notre Discord",
+      "dismiss": "Ignorer"
+    },
+    "admin_dashboard": "Console d'administration"
   },
   "spaces": {
     "work": "Travail",

@@ -12,7 +12,9 @@
     "no_matches": {
       "title": "一致する結果なし",
       "with_query": "「{{query}}」に一致するランタイムがありません{{filterSuffix}}。",
-      "with_query_filter_suffix": "(このフィルター内)"
+      "with_query_filter_suffix": "(このフィルター内)",
+      "no_query": "このフィルターに一致するランタイムがありません。",
+      "try_widening": " 範囲を広げるか、フィルターをクリアしてみてください。"
     },
     "bootstrapping": {
       "title": "ローカルランタイムを起動中…",
@@ -63,7 +65,13 @@
       "all": "すべてのランタイム",
       "online": "オンライン",
       "offline": "オフライン"
-    }
+    },
+    "tagline": "エージェントの CLI セッションを実行するマシンとクラウドワーカーです。",
+    "learn_more": "詳しく見る →",
+    "connect_remote": "コンピュータを追加",
+    "search_placeholder": "ランタイムを検索…",
+    "live_tooltip": "リアルタイム更新 · オフライン検出は最大 75 秒",
+    "filter_all_description": "このビューのすべてのランタイム"
   },
   "mika_setup": {
     "title": "ランタイムの準備ができました。Mika と始めましょう。",
@@ -94,7 +102,11 @@
       "workload_hint": "実行中 {{running}} 件 · キュー待ち {{queued}} 件",
       "cli": "CLI",
       "cloud_worker": "クラウドノード",
-      "local_daemon": "ローカルデーモン"
+      "local_daemon": "ローカルデーモン",
+      "runtimes_hint_other": "オンライン {{count}} 個",
+      "health_clear": "問題なし",
+      "health_issues_other": "問題 {{count}} 件",
+      "workload_value_idle": "アイドル"
     },
     "rename": "マシンの名前を変更",
     "rename_dialog": {
@@ -108,7 +120,18 @@
       "toast_saved": "マシンの名前を変更しました",
       "toast_cleared": "マシン名をクリアしました",
       "toast_failed": "マシンの名前変更に失敗しました"
-    }
+    },
+    "section_local": "ローカル",
+    "section_remote": "リモート",
+    "section_cloud": "クラウド",
+    "local_badge": "ローカル · このマシン",
+    "pending_custom_runtimes": "登録待ちのカスタムランタイム",
+    "runtime_count_other": "ランタイム {{count}} 個",
+    "busy_count_other": "使用中 {{count}} 個",
+    "no_matches_title": "マシンなし",
+    "no_matches_hint": "現在の検索またはフィルターに一致するマシンがありません。",
+    "select_machine": "マシンを選択して、そのランタイムを確認してください。",
+    "select_runtime": "組み込みランタイムは自動的に表示されます。設定を見るか、カスタムコマンドを追加してください。"
   },
   "health": {
     "online": {
@@ -229,7 +252,11 @@
     "toast_deleted": "ランタイムを削除しました",
     "toast_delete_failed": "ランタイムを削除できませんでした",
     "running_chip_other": "· 実行中 {{count}} 件",
-    "queued_chip_other": "· キュー待ち {{count}} 件"
+    "queued_chip_other": "· キュー待ち {{count}} 件",
+    "technical_details": "技術的な詳細",
+    "serving_title": "提供中",
+    "serving_count_other": "エージェント {{count}} 個",
+    "diagnostics_title": "診断"
   },
   "detail_page": {
     "not_found_title": "ランタイムが見つかりません",
@@ -328,7 +355,9 @@
     "pending_health_error": "登録エラー",
     "pending_health_disabled": "無効",
     "pending_cli_unknown": "待機中",
-    "col_rate_limits": "上限"
+    "col_rate_limits": "上限",
+    "cli_managed_badge": "デスクトップ",
+    "delete_admin_hint": "ランタイムの所有者とワークスペース管理者のみが、ランタイムを削除できます。"
   },
   "profiles": {
     "cta": "ランタイムを追加",
@@ -471,7 +500,10 @@
     "table_output": "出力",
     "table_cache_r": "キャッシュ R",
     "table_cache_w": "キャッシュ W",
-    "no_data": "まだ使用量データがありません"
+    "no_data": "まだ使用量データがありません",
+    "dimension_label": "ディメンション",
+    "when_tab_daily": "日別",
+    "when_tab_weekly": "週別"
   },
   "qoder": {
     "title": "Qoder Cloud Agents runtime",
@@ -658,5 +690,44 @@
     "duration_minutes": "{{minutes}} 分",
     "duration_hours": "{{hours}} 時間 {{minutes}} 分",
     "duration_days": "{{days}} 日 {{hours}} 時間"
+  },
+  "cloud_runtime": {
+    "action": "クラウドランタイム",
+    "title": "クラウドランタイム",
+    "description": "クラウドランタイムを作成します。",
+    "create_title": "新規ノード",
+    "nodes_title": "Fleet ノード",
+    "refresh": "更新",
+    "nodes_empty": "クラウドノードなし",
+    "nodes_failed": "クラウドランタイムを利用できません",
+    "nodes_failed_hint": "クラウドノードを読み込めません。再試行してください。",
+    "node_fallback_name": "クラウドノード",
+    "create": "ノードを作成",
+    "creating": "作成中...",
+    "cancel": "キャンセル",
+    "toast_created": "クラウドランタイムノードを作成しました",
+    "toast_create_failed": "クラウドランタイムノードを作成できませんでした",
+    "delete": "ノードを削除",
+    "delete_confirm": "このクラウドノードを削除してもよろしいですか? この操作は元に戻せません。",
+    "toast_deleted": "クラウドノードを削除しました",
+    "toast_delete_failed": "クラウドノードを削除できませんでした",
+    "fields": {
+      "name": "名前",
+      "instance_type": "インスタンスタイプ",
+      "region": "リージョン",
+      "disk_size": "ディスクサイズ GiB",
+      "image_id": "AMI ID",
+      "subnet_id": "Subnet ID",
+      "key_name": "キーペア",
+      "bootstrap_pat": "Bootstrap PAT"
+    },
+    "placeholders": {
+      "name": "cloud-dev-01",
+      "key_name": "dev-key"
+    },
+    "validation": {
+      "instance_type_required": "インスタンスタイプは必須です",
+      "disk_size_invalid": "ディスクサイズは正の整数である必要があります"
+    }
   }
 }

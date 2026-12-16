@@ -14,7 +14,8 @@
     "apps": "应用",
     "settings": "设置",
     "views": "视图",
-    "docs": "知识库"
+    "docs": "知识库",
+    "memories": "记忆"
   },
   "tab": {
     "issue": "任务",
@@ -93,7 +94,19 @@
     "new_issue": "新建任务",
     "pinned_label": "固定",
     "show_more_pins": "再显示 {{count}} 项...",
-    "show_fewer_pins": "收起"
+    "show_fewer_pins": "收起",
+    "invitation_workspace_fallback": "工作区",
+    "invitation_join": "加入",
+    "invitation_decline": "拒绝",
+    "admin_dashboard": "管理看板",
+    "new_issue_shortcut": "C",
+    "work_group": "工作",
+    "ai_team_group": "AI 团队",
+    "unread_overflow": "99+",
+    "discord_card": {
+      "title": "加入 Discord",
+      "dismiss": "关闭"
+    }
   },
   "spaces": {
     "work": "工作",

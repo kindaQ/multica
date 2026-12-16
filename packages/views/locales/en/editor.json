@@ -133,7 +133,9 @@
     "no_skills_configured": "No skills configured",
     "no_results": "No matching skills",
     "commands": {
-      "note": "Add a note — won't trigger any agents"
+      "note": "Add a note — won't trigger any agents",
+      "fresh": "Start the selected agent in a new session",
+      "steer": "Send an instruction to the running Codex session without starting a new one"
     }
   },
   "code_block": {
@@ -145,7 +147,9 @@
     "select_language": "Select language",
     "search_language": "Search language...",
     "no_matching_language": "No matching language",
-    "live_preview": "Preview"
+    "live_preview": "Preview",
+    "show_preview": "Show preview",
+    "show_source": "Show source"
   },
   "dynamic_block": {
     "preview": "Preview",
@@ -171,7 +175,8 @@
     "in_progress": "Uploading...",
     "interrupted": "Upload interrupted — the file wasn’t saved. Attach it again.",
     "remove": "Remove",
-    "failed_label": "Couldn’t upload {{filename}}"
+    "failed_label": "Couldn’t upload {{filename}}",
+    "uploading_label": "Uploading {{filename}}…"
   },
   "title_editor": {
     "title_aria_label": "Title"

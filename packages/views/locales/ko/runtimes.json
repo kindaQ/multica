@@ -12,7 +12,9 @@
     "no_matches": {
       "title": "일치하는 결과 없음",
       "with_query": "\"{{query}}\"와 일치하는 런타임이 없습니다{{filterSuffix}}.",
-      "with_query_filter_suffix": " (이 필터 기준)"
+      "with_query_filter_suffix": " (이 필터 기준)",
+      "no_query": "이 필터와 일치하는 런타임이 없습니다.",
+      "try_widening": " 범위를 넓히거나 필터를 지워보세요."
     },
     "bootstrapping": {
       "title": "로컬 런타임 시작 중...",
@@ -63,7 +65,13 @@
       "all": "모든 런타임",
       "online": "온라인",
       "offline": "오프라인"
-    }
+    },
+    "tagline": "에이전트의 CLI 세션을 실행하는 기기와 클라우드 워커입니다.",
+    "learn_more": "자세히 보기 →",
+    "connect_remote": "컴퓨터 추가",
+    "search_placeholder": "런타임 검색...",
+    "live_tooltip": "실시간 업데이트 · 오프라인 감지는 최대 75초",
+    "filter_all_description": "이 보기의 모든 런타임"
   },
   "mika_setup": {
     "title": "런타임이 준비되었습니다. Mika와 시작하세요.",
@@ -94,7 +102,11 @@
       "workload_hint": "실행 중 {{running}}개 · 대기 중 {{queued}}개",
       "cli": "CLI",
       "cloud_worker": "클라우드 노드",
-      "local_daemon": "로컬 데몬"
+      "local_daemon": "로컬 데몬",
+      "runtimes_hint_other": "온라인 {{count}}개",
+      "health_clear": "문제 없음",
+      "health_issues_other": "문제 {{count}}개",
+      "workload_value_idle": "유휴"
     },
     "rename": "기기 이름 변경",
     "rename_dialog": {
@@ -108,7 +120,18 @@
       "toast_saved": "기기 이름을 변경했습니다",
       "toast_cleared": "기기 이름을 지웠습니다",
       "toast_failed": "기기 이름 변경에 실패했습니다"
-    }
+    },
+    "section_local": "로컬",
+    "section_remote": "원격",
+    "section_cloud": "클라우드",
+    "local_badge": "로컬 · 이 기기",
+    "pending_custom_runtimes": "등록 대기 중인 사용자 지정 런타임",
+    "runtime_count_other": "런타임 {{count}}개",
+    "busy_count_other": "사용 중 {{count}}개",
+    "no_matches_title": "기기 없음",
+    "no_matches_hint": "현재 검색 또는 필터와 일치하는 기기가 없습니다.",
+    "select_machine": "기기를 선택해 런타임을 확인하세요.",
+    "select_runtime": "기본 제공 런타임은 자동으로 표시됩니다. 설정을 보거나 사용자 지정 명령을 추가하세요."
   },
   "health": {
     "online": {
@@ -229,7 +252,11 @@
     "toast_deleted": "런타임을 삭제했습니다",
     "toast_delete_failed": "런타임을 삭제하지 못했습니다",
     "running_chip_other": "· 실행 중 {{count}}개",
-    "queued_chip_other": "· 대기 중 {{count}}개"
+    "queued_chip_other": "· 대기 중 {{count}}개",
+    "technical_details": "기술 세부 정보",
+    "serving_title": "제공 중",
+    "serving_count_other": "에이전트 {{count}}개",
+    "diagnostics_title": "진단"
   },
   "detail_page": {
     "not_found_title": "런타임을 찾을 수 없습니다",
@@ -328,7 +355,9 @@
     "pending_health_error": "등록 오류",
     "pending_health_disabled": "비활성화됨",
     "pending_cli_unknown": "대기 중",
-    "col_rate_limits": "한도"
+    "col_rate_limits": "한도",
+    "cli_managed_badge": "데스크톱",
+    "delete_admin_hint": "런타임 소유자와 워크스페이스 관리자만 런타임을 삭제할 수 있습니다."
   },
   "profiles": {
     "cta": "런타임 추가",
@@ -471,7 +500,10 @@
     "table_output": "출력",
     "table_cache_r": "캐시 R",
     "table_cache_w": "캐시 W",
-    "no_data": "아직 사용량 데이터가 없습니다"
+    "no_data": "아직 사용량 데이터가 없습니다",
+    "dimension_label": "단위",
+    "when_tab_daily": "일별",
+    "when_tab_weekly": "주별"
   },
   "qoder": {
     "title": "Qoder Cloud Agents runtime",
@@ -658,5 +690,44 @@
     "duration_minutes": "{{minutes}}분",
     "duration_hours": "{{hours}}시간 {{minutes}}분",
     "duration_days": "{{days}}일 {{hours}}시간"
+  },
+  "cloud_runtime": {
+    "action": "클라우드 런타임",
+    "title": "클라우드 런타임",
+    "description": "클라우드 런타임을 만듭니다.",
+    "create_title": "새 노드",
+    "nodes_title": "Fleet 노드",
+    "refresh": "새로고침",
+    "nodes_empty": "클라우드 노드 없음",
+    "nodes_failed": "클라우드 런타임을 사용할 수 없습니다",
+    "nodes_failed_hint": "클라우드 노드를 불러올 수 없습니다. 다시 시도하세요.",
+    "node_fallback_name": "클라우드 노드",
+    "create": "노드 만들기",
+    "creating": "만드는 중...",
+    "cancel": "취소",
+    "toast_created": "클라우드 런타임 노드를 만들었습니다",
+    "toast_create_failed": "클라우드 런타임 노드를 만들지 못했습니다",
+    "delete": "노드 삭제",
+    "delete_confirm": "이 클라우드 노드를 삭제할까요? 이 작업은 되돌릴 수 없습니다.",
+    "toast_deleted": "클라우드 노드를 삭제했습니다",
+    "toast_delete_failed": "클라우드 노드를 삭제하지 못했습니다",
+    "fields": {
+      "name": "이름",
+      "instance_type": "인스턴스 유형",
+      "region": "리전",
+      "disk_size": "디스크 크기 GiB",
+      "image_id": "AMI ID",
+      "subnet_id": "Subnet ID",
+      "key_name": "키 페어",
+      "bootstrap_pat": "Bootstrap PAT"
+    },
+    "placeholders": {
+      "name": "cloud-dev-01",
+      "key_name": "dev-key"
+    },
+    "validation": {
+      "instance_type_required": "인스턴스 유형은 필수입니다",
+      "disk_size_invalid": "디스크 크기는 양의 정수여야 합니다"
+    }
   }
 }

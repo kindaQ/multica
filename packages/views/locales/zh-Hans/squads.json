@@ -12,7 +12,8 @@
     },
     "no_matches": "没有匹配的小队",
     "row_menu": "小队操作",
-    "archive_action": "归档"
+    "archive_action": "归档",
+    "empty_no_squads": "暂无小队。"
   },
   "member_type": {
     "agent": "智能体",
@@ -27,7 +28,13 @@
     "success": "已归档小队"
   },
   "name_editor": {
-    "placeholder": "小队名称"
+    "placeholder": "小队名称",
+    "title": "重命名小队",
+    "required": "名称不能为空",
+    "cancel": "取消",
+    "save": "保存",
+    "saved": "已保存",
+    "save_failed": "保存失败"
   },
   "add_member_dialog": {
     "title": "添加成员",
@@ -67,7 +74,9 @@
     "status_unstable": "不稳定",
     "status_archived": "已归档",
     "issue_status_blocked": "已阻塞",
-    "active_issue_more": "还有 {{count}} 个"
+    "active_issue_more": "还有 {{count}} 个",
+    "section_count_other": "该小队有 {{count}} 名成员",
+    "last_active_label": "最近活动 {{time}}"
   },
   "detail": {
     "assign_work": "分配工作",
@@ -168,5 +177,39 @@
       "role_testing": "测试",
       "role_product": "产品"
     }
+  },
+  "inspector": {
+    "details_section": "详情",
+    "archive_button": "归档",
+    "feishu_bot_title": "飞书 Bot",
+    "feishu_bot_description": "一个 Bot 供队长和小队内其他智能体共同使用。"
+  },
+  "description_dialog": {
+    "title": "编辑描述",
+    "placeholder_empty": "添加描述",
+    "cancel": "取消",
+    "responsibility_placeholder": "这个小队负责什么？",
+    "save": "保存"
+  },
+  "discard_changes_dialog": {
+    "title": "放弃未保存的修改？",
+    "description": "当前标签页有未保存的修改，切换标签会丢弃这些修改。",
+    "keep_editing": "继续编辑",
+    "discard_button": "放弃"
+  },
+  "detail_tabs": {
+    "members": "成员",
+    "instructions": "指引"
+  },
+  "toolbar": {
+    "display": "显示",
+    "sort_by": "排序",
+    "direction_asc": "升序",
+    "direction_desc": "降序",
+    "section_columns": "列",
+    "result_count_title": "当前结果 / 全部小队",
+    "filter_label": "筛选",
+    "filter_active_count_other": "{{count}} 项筛选",
+    "clear_filters": "清除筛选"
   }
 }

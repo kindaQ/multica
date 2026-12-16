@@ -68,7 +68,8 @@
     "switch_target_pending": "{{name}}은(는) 이 스레드에서 이미 시작 중인 실행이 있습니다",
     "switch_forbidden": "이 에이전트를 실행할 권한이 없습니다.",
     "switch_failed": "에이전트를 전환할 수 없습니다.",
-    "reassigned_to_agent": "{{name}}(으)로 전환됨"
+    "reassigned_to_agent": "{{name}}(으)로 전환됨",
+    "show_earlier": "이전 {{count}}단계 보기"
   },
   "working_filter_error": {
     "title": "에이전트가 작업 중인 태스크를 불러오지 못했습니다"
@@ -173,7 +174,9 @@
     "empty_description": "태스크는 멤버나 에이전트에게 맡기는 구체적인 작업입니다. 에이전트에게 할당하면 런타임에서 바로 시작됩니다.",
     "break_down_with_chat": "채팅으로 나누기",
     "break_down_prompt": "다음 일을 하고 싶습니다. 필요한 것을 먼저 물어본 뒤 이 워크스페이스의 태스크로 나눠 주세요:\n\n",
-    "move_failed": "태스크를 이동하지 못했습니다"
+    "move_failed": "태스크를 이동하지 못했습니다",
+    "breadcrumb_title": "태스크",
+    "breadcrumb_workspace_fallback": "워크스페이스"
   },
   "status": {
     "backlog": "백로그",
@@ -207,7 +210,9 @@
     "all_label": "전체",
     "members_label": "멤버",
     "members_description": "팀 멤버에게 할당된 태스크",
-    "agents_description": "AI 에이전트에게 할당된 태스크"
+    "agents_description": "AI 에이전트에게 할당된 태스크",
+    "all_description": "이 워크스페이스의 모든 태스크",
+    "agents_label": "에이전트"
   },
   "filters": {
     "tooltip": "필터",
@@ -435,7 +440,11 @@
       "average": "평균",
       "count": "개수"
     },
-    "export_success_other": "태스크 {{count}}개를 내보냈습니다"
+    "export_success_other": "태스크 {{count}}개를 내보냈습니다",
+    "quick_create_placeholder": "태스크 추가…",
+    "quick_create_submit": "추가",
+    "group_active": "그룹: {{group}}",
+    "export_success": "태스크 {{count}}개를 내보냈습니다"
   },
   "gantt": {
     "header_issue": "태스크",
@@ -487,7 +496,9 @@
     "empty_grouping": "일치하는 태스크가 없습니다",
     "no_value": "값 없음",
     "ordered_by": "{{field}} 기준으로 정렬된 보드",
-    "manual_reorder_hint": "열 안의 순서를 바꾸려면 정렬을 '수동'으로 전환하세요."
+    "manual_reorder_hint": "열 안의 순서를 바꾸려면 정렬을 '수동'으로 전환하세요.",
+    "hidden_columns_label": "숨긴 열",
+    "show_column": "열 표시"
   },
   "peek": {
     "panel_label": "태스크 미리보기",
@@ -660,7 +671,16 @@
       "created_for": "{{creator}} 님이 {{requester}} 님을 대신해 {{date}}에 생성",
       "created_at": "생성: {{time}}",
       "updated_at": "업데이트: {{time}}"
-    }
+    },
+    "section_details": "세부 정보",
+    "prop_created_by": "생성자",
+    "prop_created": "생성일",
+    "prop_updated": "수정일",
+    "mark_done_tooltip": "완료로 표시",
+    "pin_tooltip": "사이드바에 고정",
+    "unpin_tooltip": "사이드바 고정 해제",
+    "scroll_to_top": "맨 위로",
+    "scroll_to_latest": "최신 댓글로 이동"
   },
   "timeline": {
     "loading": "불러오는 중...",
@@ -910,7 +930,16 @@
       "tooltip_title": "외부 MCP를 통해 작성됨",
       "tooltip_client": "클라이언트: {{client}}",
       "tooltip_view_log": "MCP 로그 보기"
-    }
+    },
+    "admin_badge": "관리자",
+    "admin_badge_tooltip": "인스턴스 관리자가 게시했습니다",
+    "trigger_skipped_label": "건너뜀",
+    "trigger_reason_mention_squad_leader": "멘션된 Squad의 리더입니다.",
+    "trigger_reason_unknown": "이 댓글로 시작합니다.",
+    "trigger_will_start_count_other": "전송 후 에이전트 {{count}}개가 작업을 시작합니다",
+    "trigger_click_to_skip": "클릭하면 이번에는 건너뜁니다.",
+    "trigger_click_to_restore": "이번에는 시작하지 않습니다. 클릭하면 복원됩니다.",
+    "steer_attachment_notice": "실행 중에는 텍스트만 추가할 수 있어, 파일이 있는 메시지는 이번 실행 후에 처리됩니다."
   },
   "reply": {
     "recipients_changed": "답글 대상이 변경되었습니다. 받는 사람을 확인한 뒤 다시 보내 주세요.",
@@ -954,7 +983,8 @@
     "tasks_count_other": "실행 {{count}}개",
     "chip_agents_working_other": "작업 중인 에이전트 {{count}}개",
     "issues_count_other": "태스크 {{count}}개",
-    "chip_agents_working_unknown": "작업 중인 에이전트: —"
+    "chip_agents_working_unknown": "작업 중인 에이전트: —",
+    "filter_active_label": "에이전트가 작업 중인 태스크만 보는 중"
   },
   "filtered_empty": {
     "title": "필터 조건에 맞는 태스크가 없습니다",
@@ -976,7 +1006,12 @@
     "is_queued": "{{name}} 대기 중",
     "fallback_name": "에이전트",
     "stop_tooltip": "에이전트 중지",
-    "cancel_failed": "실행을 중지하지 못했습니다"
+    "cancel_failed": "실행을 중지하지 못했습니다",
+    "is_waiting_local_directory": "{{name}} 로컬 디렉터리 대기 중",
+    "queued_elapsed_prefix": "{{elapsed}} 동안 대기 중",
+    "tool_count_other": "도구 {{count}}개",
+    "transcript_button": "트랜스크립트 보기",
+    "stop_button": "중지"
   },
   "execution_log": {
     "latest": "최근",
@@ -1027,7 +1062,17 @@
     "summary_runs_other": "실행 {{count}}회",
     "open_timeline": "타임라인 열기",
     "more_runs_other": "{{count}}개 더 보기",
-    "queued_count_other": "{{count}}개 대기 중"
+    "queued_count_other": "{{count}}개 대기 중",
+    "task_tokens": "{{value}} Token",
+    "task_token_input": "입력",
+    "task_token_output": "출력",
+    "task_token_cache_read": "캐시 읽기",
+    "task_token_cache_write": "캐시 쓰기",
+    "agent_time": "에이전트 작업 {{duration}}",
+    "elapsed": "경과 {{duration}}",
+    "strip_aria": "시간에 따른 누적 비용 — 실행 타임라인 열기",
+    "strip_no_usage": "사용량 기록 없음",
+    "sparkline_now": "지금"
   },
   "runs_timeline": {
     "title": "실행 기록",
@@ -1089,7 +1134,9 @@
     "detail_cache": "캐시 적중",
     "cache_hit_value": "{{percent}} · {{amount}} 절약",
     "detail_time": "시간",
-    "detail_branch": "브랜치"
+    "detail_branch": "브랜치",
+    "stat_elapsed": "경과 시간",
+    "cost_breakdown_aria": "비용 내역: {{cost}}"
   },
   "terminate_dialog": {
     "title": "이 실행을 중지할까요?",
@@ -1145,7 +1192,8 @@
       "assignee_not_allowed": "이 담당자에게 배정할 수 없습니다",
       "properties_too_large": "사용자 지정 속성이 크기 제한을 넘습니다",
       "write_failed": "저장하지 못했습니다"
-    }
+    },
+    "delete_dialog_warning": "워크스페이스 멤버라면 누구나 태스크를 삭제할 수 있습니다."
   },
   "card": {
     "update_failed": "태스크를 업데이트하지 못했습니다",
@@ -1224,7 +1272,9 @@
       "recent_group": "최근",
       "members_group": "멤버",
       "agents_group": "에이전트",
-      "squads_group": "스쿼드"
+      "squads_group": "스쿼드",
+      "agent_runtime_required": "작업을 할당하기 전에 이 에이전트에 런타임을 연결하세요",
+      "squad_runtime_required": "작업을 할당하기 전에 이 스쿼드의 리더에 런타임을 연결하세요"
     },
     "start_date": {
       "trigger_label": "시작일",
@@ -1239,7 +1289,8 @@
       "search_placeholder": "라벨 찾기 또는 만들기...",
       "manage_action": "라벨 관리...",
       "create_action": "만들기",
-      "create_failed": "라벨을 만들지 못했습니다"
+      "create_failed": "라벨을 만들지 못했습니다",
+      "manage_dialog_title": "라벨 관리"
     },
     "status": {
       "mark_duplicate": "중복으로 표시",
@@ -1259,11 +1310,23 @@
     "delete_dialog_title": "라벨을 삭제할까요?",
     "create_failed": "라벨을 만들지 못했습니다",
     "update_failed": "라벨을 업데이트하지 못했습니다",
-    "delete_failed": "라벨을 삭제하지 못했습니다"
+    "delete_failed": "라벨을 삭제하지 못했습니다",
+    "new_aria": "새 라벨 이름",
+    "pick_color_aria": "색상 선택",
+    "save_aria": "저장",
+    "cancel_aria": "취소",
+    "delete_dialog_desc_prefix": "라벨 ",
+    "delete_dialog_desc_suffix": "이(가) 모든 태스크에서 제거됩니다. 이 작업은 되돌릴 수 없습니다.",
+    "delete_dialog_cancel": "취소",
+    "delete_dialog_confirm": "삭제"
   },
   "backlog_hint": {
     "title": "백로그에서는 에이전트가 대기합니다",
-    "description": "이 태스크는 보류 상태이므로 할당된 에이전트가 기다립니다. 에이전트를 시작하려면 할 일로 이동하세요."
+    "description": "이 태스크는 보류 상태이므로 할당된 에이전트가 기다립니다. 에이전트를 시작하려면 할 일로 이동하세요.",
+    "row_backlog_label": "백로그",
+    "row_backlog_hint": "에이전트를 대기 상태로 유지",
+    "row_todo_label": "할 일",
+    "row_todo_hint": "에이전트 시작"
   },
   "save_view": {
     "scope_label_workspace": "담당자 유형",
@@ -1274,7 +1337,39 @@
     "variant_my_any": "모든 관련",
     "variant_my_assigned": "나에게 할당됨",
     "variant_my_created": "내가 생성함",
-    "variant_my_involved": "내 에이전트의 작업"
+    "variant_my_involved": "내 에이전트의 작업",
+    "title": "뷰로 저장",
+    "hint_workspace": "워크스페이스 전체 태스크 기준으로 생성",
+    "hint_my_any": "「내 태스크 · 전체」 기준으로 생성",
+    "hint_my_assigned": "「내 태스크 · 나에게 할당됨」 기준으로 생성",
+    "hint_my_created": "「내 태스크 · 내가 생성함」 기준으로 생성",
+    "hint_my_involved": "「내 태스크 · 참여 중」 기준으로 생성",
+    "hint_project": "프로젝트 「{{title}}」 기준으로 생성, 해당 프로젝트 페이지에서만 사용 가능",
+    "hint_project_agents": "프로젝트 「{{title}}」에서 에이전트가 담당하는 태스크 기준으로 생성, 해당 프로젝트 페이지에서만 사용 가능",
+    "hint_project_members": "프로젝트 「{{title}}」에서 구성원이 담당하는 태스크 기준으로 생성, 해당 프로젝트 페이지에서만 사용 가능",
+    "my_private_note": "내 태스크 뷰는 본인에게만 표시됩니다",
+    "name_label": "이름",
+    "visibility_label": "공개 범위",
+    "visibility_private": "나만 보기",
+    "visibility_workspace": "워크스페이스 구성원에게 표시",
+    "filters_label": "필터",
+    "custom_property": "사용자 지정 속성",
+    "create": "뷰 만들기",
+    "layout_label": "레이아웃",
+    "display_defaults": "기본 표시",
+    "default_hint": "구성원이 이 뷰를 처음 열 때의 표시 방식이며, 이후 각자 조정할 수 있습니다",
+    "add_filter": "필터 추가",
+    "name_placeholder": "예: 리뷰 필요",
+    "cancel": "취소",
+    "name_required": "뷰 이름을 입력하세요",
+    "toast_created": "뷰가 생성되었습니다",
+    "toast_failed": "뷰 생성에 실패했습니다",
+    "edit_title": "뷰 편집",
+    "update": "변경 사항 저장",
+    "toast_updated": "뷰가 업데이트되었습니다",
+    "toast_conflict": "다른 사용자가 이 뷰를 편집했습니다. 다시 연 후 시도하세요",
+    "hint_workspace_members": "구성원이 담당하는 워크스페이스 태스크 기준으로 생성",
+    "hint_workspace_agents": "에이전트가 담당하는 워크스페이스 태스크 기준으로 생성"
   },
   "plugins": {
     "panels": "Plugins",
@@ -1284,7 +1379,9 @@
     "hook_refused": "{{name}}이(가) 실행되지 않았습니다.",
     "surface_loading": "{{name}} 불러오는 중…",
     "surface_unavailable": "{{name}}의 인터페이스를 불러올 수 없습니다. 설치된 버전에 포함되어 있지 않을 수 있습니다.",
-    "surface_navigated": "{{name}}이(가) 패널을 외부에서 불러온 페이지로 바꾸려 했습니다. 중지하고 연결을 끊었습니다. 워크스페이스 관리자에게 알리세요."
+    "surface_navigated": "{{name}}이(가) 패널을 외부에서 불러온 페이지로 바꾸려 했습니다. 중지하고 연결을 끊었습니다. 워크스페이스 관리자에게 알리세요.",
+    "hook_activity": "최근 호출",
+    "hook_never_run": "이 훅은 아직 실행되지 않았습니다."
   },
   "wakeups": {
     "title": "깨우기",
@@ -1523,7 +1620,8 @@
       "checked": "선택됨",
       "unchecked": "선택 안 됨",
       "assignee_comment_hint": "{{name}}은(는) 담당자라 멤버가 댓글을 달면 이미 실행됩니다. 이 규칙은 그 실행에 합쳐지고 새 실행을 만들지 않습니다. 추가 지시가 필요할 때만 사용하세요.",
-      "events_selected_other": "이벤트 {{count}}개"
+      "events_selected_other": "이벤트 {{count}}개",
+      "events_selected": "이벤트 {{count}}개"
     },
     "system": {
       "badge": "시스템",
@@ -1555,7 +1653,12 @@
       "chip_assignee": "모두 끝나면 담당자 깨우기",
       "chip_off": "완료 후 깨우기 꺼짐",
       "blocked_backlog": "백로그 상태라 지금은 깨우지 않음",
-      "blocked_none": "에이전트 담당자가 없어 깨우지 않음"
+      "blocked_none": "에이전트 담당자가 없어 깨우지 않음",
+      "wake_assignee": "담당자 {{name}} 깨우기",
+      "remaining_other": "{{count}}개 남음",
+      "blocked_member": "담당자가 멤버라 받은편지함으로 알립니다",
+      "turned_off": "이 태스크에서 꺼짐",
+      "notify_member": "받은편지함으로 {{name}}에게 알림"
     },
     "cond": {
       "status": "상태가 {{status}}(으)로 바뀌면",
@@ -1635,7 +1738,10 @@
       "hourly": "매시간",
       "every_hours": "{{hours}}시간마다",
       "every_seconds": "{{seconds}}초마다"
-    }
+    },
+    "turn_off": "끄기",
+    "upcoming": "활성 깨우기 규칙 {{count}}개",
+    "disabled_state": "꺼짐"
   },
   "duplicates": {
     "banner_prefix": "중복 원본:",
@@ -2207,5 +2313,35 @@
     "project_updated": "프로젝트가 업데이트되었습니다",
     "issue_moved": "이슈가 이동되었습니다",
     "issue_updated": "이슈가 업데이트되었습니다"
+  },
+  "view_selector": {
+    "trigger": "뷰",
+    "empty": "저장된 뷰가 아직 없습니다",
+    "private_group": "비공개",
+    "shared_group": "워크스페이스 공유",
+    "exit": "뷰 나가기",
+    "unavailable": "이 뷰는 더 이상 사용할 수 없습니다",
+    "edit": "뷰 편집"
+  },
+  "view_bar": {
+    "menu_label": "뷰",
+    "menu_new": "새 뷰",
+    "builtin_tag": "기본 제공",
+    "drag_handle": "드래그로 순서 변경",
+    "delete": "삭제",
+    "delete_title": "뷰를 삭제할까요?",
+    "delete_description": "「{{name}}」이(가) 볼 수 있는 모든 구성원에게서 삭제됩니다",
+    "toast_deleted": "뷰가 삭제되었습니다",
+    "context_edit": "뷰 편집",
+    "context_pin": "사이드바에 고정",
+    "context_unpin": "사이드바 고정 해제",
+    "row_menu": "추가 작업",
+    "row_hide": "바에서 숨기기",
+    "row_show": "바에 표시",
+    "menu_manage": "뷰 관리",
+    "manage_title": "뷰 관리",
+    "manage_hint": "순서와 표시 설정은 본인에게만 적용됩니다",
+    "visible_toggle": "뷰 바에 표시",
+    "more_label": "더 많은 뷰"
   }
 }

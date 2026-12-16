@@ -1,3 +1,14 @@
+import type {
+  InstanceAdmin, InstanceAgent, InstanceIssue, InstanceOverview, InstanceRuntime,
+  InstanceUser, InstanceWorkspace, InstanceIssueFilters, InstanceAdminDimensionDetail,
+  InstanceIssueTask, InstanceIssueTaskDetail,
+} from "../admin/types";
+import {
+  InstanceAdminMutationSchema, InstanceAdminsSchema, InstanceAgentsSchema,
+  InstanceIssuesSchema, InstanceOverviewSchema, InstanceRuntimesSchema,
+  InstanceUsersSchema, InstanceWorkspacesSchema, InstanceAdminDimensionSchema,
+  InstanceIssueTasksSchema, InstanceIssueTaskDetailSchema,
+} from "../admin/schemas";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
 import type { AccountDeletionPreflight } from "../types/account-deletion";
 import { ListWeixinInstallationsSchema, WeixinLoginSchema, EMPTY_WEIXIN_INSTALLATIONS, INVALID_WEIXIN_LOGIN } from "../weixin/schema";
@@ -7039,5 +7050,109 @@ export class ApiClient {
       EMPTY_REDEEM_TELEGRAM_BINDING_TOKEN_RESPONSE,
       { endpoint: "POST /api/telegram/binding/redeem" },
     );
+  }
+
+  // Instance administration (global, not workspace-scoped).
+  async getInstanceOverview(): Promise<InstanceOverview> {
+    const raw = await this.fetch<unknown>("/api/admin/overview");
+    return parseWithFallback(raw, InstanceOverviewSchema, {
+      counts: { user_count: 0, workspace_count: 0, issue_count: 0, completed_issue_count: 0, blocked_issue_count: 0, agent_count: 0, runtime_count: 0, task_count: 0, active_task_count: 0, running_task_count: 0, running_agent_count: 0, running_issue_count: 0, completed_task_count: 0, failed_task_count: 0, token_count: 0 },
+      trend: [],
+      issue_trend: [],
+      tool_analytics: {
+        summary: { call_count: 0, result_count: 0, task_count: 0, failed_task_count: 0, failed_task_rate: 0, unique_tool_count: 0 },
+        top_tools: [],
+        trend: [],
+      },
+    }, { endpoint: "GET /api/admin/overview" });
+  }
+
+  private instanceAdminSearchPath(resource: string, search: string, offset: number, taskStatus = "", limit = 100, sortBy = "", userId = ""): string {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (search.trim()) params.set("search", search.trim());
+    if (taskStatus) params.set("task_status", taskStatus);
+    if (sortBy) params.set("sort_by", sortBy);
+    if (userId) params.set("user_id", userId);
+    return `/api/admin/${resource}?${params}`;
+  }
+
+  async listInstanceUsers(search = "", offset = 0): Promise<InstanceUser[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("users", search, offset));
+    return parseWithFallback(raw, InstanceUsersSchema, { users: [] }, { endpoint: "GET /api/admin/users" }).users;
+  }
+
+  async listInstanceWorkspaces(search = "", offset = 0, limit = 100, sortBy: "" | "issues" | "tokens" = "", userId = ""): Promise<InstanceWorkspace[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("workspaces", search, offset, "", limit, sortBy, userId));
+    return parseWithFallback(raw, InstanceWorkspacesSchema, { workspaces: [] }, { endpoint: "GET /api/admin/workspaces" }).workspaces;
+  }
+
+  async listInstanceIssues(filters: InstanceIssueFilters = {}): Promise<InstanceIssue[]> {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value === undefined || value === null || value === "") return;
+      if (key === "workspace_id" && Array.isArray(value)) {
+        if (value.length > 0) params.set("workspace_id", value.join(","));
+        return;
+      }
+      params.set(key, String(value));
+    });
+    const raw = await this.fetch<unknown>(`/api/admin/issues${params.size ? `?${params}` : ""}`);
+    return parseWithFallback(raw, InstanceIssuesSchema, { issues: [] }, { endpoint: "GET /api/admin/issues" }).issues;
+  }
+
+  /** Toggle a workspace's `default_visible` flag from the admin workspace list.
+   * The handler is callable by either an instance administrator or the
+   * workspace's owner; a non-admin owner can still curate their own row. */
+  async setInstanceWorkspaceDefaultVisible(workspaceId: string, defaultVisible: boolean): Promise<void> {
+    await this.fetch<unknown>(
+      `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/default-visible`,
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ default_visible: defaultVisible }),
+      },
+    );
+  }
+
+  async listInstanceIssueTasks(issueId: string): Promise<InstanceIssueTask[]> {
+    const raw = await this.fetch<unknown>(`/api/admin/issues/${encodeURIComponent(issueId)}/tasks`);
+    return parseWithFallback(raw, InstanceIssueTasksSchema, { tasks: [] }, { endpoint: "GET /api/admin/issues/:id/tasks" }).tasks;
+  }
+
+  async getInstanceIssueTask(issueId: string, taskId: string): Promise<InstanceIssueTaskDetail | null> {
+    const raw = await this.fetch<unknown>(`/api/admin/issues/${encodeURIComponent(issueId)}/tasks/${encodeURIComponent(taskId)}`);
+    return parseWithFallback(raw, InstanceIssueTaskDetailSchema.nullable(), null, { endpoint: "GET /api/admin/issues/:id/tasks/:taskId" });
+  }
+
+  async listInstanceAgents(search = "", offset = 0, taskStatus = ""): Promise<InstanceAgent[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("agents", search, offset, taskStatus));
+    return parseWithFallback(raw, InstanceAgentsSchema, { agents: [] }, { endpoint: "GET /api/admin/agents" }).agents;
+  }
+
+  async listInstanceRuntimes(search = "", offset = 0): Promise<InstanceRuntime[]> {
+    const raw = await this.fetch<unknown>(this.instanceAdminSearchPath("runtimes", search, offset));
+    return parseWithFallback(raw, InstanceRuntimesSchema, { runtimes: [] }, { endpoint: "GET /api/admin/runtimes" }).runtimes;
+  }
+
+  async listInstanceAdmins(): Promise<InstanceAdmin[]> {
+    const raw = await this.fetch<unknown>("/api/admin/admins");
+    return parseWithFallback(raw, InstanceAdminsSchema, { admins: [] }, { endpoint: "GET /api/admin/admins" }).admins;
+  }
+
+  async getInstanceAdminDimension(resource: "users"|"workspaces"|"issues"|"agents"|"runtimes", id: string, options?: { include_child_issues?: boolean }): Promise<InstanceAdminDimensionDetail | null> {
+    const params = new URLSearchParams();
+    if (options?.include_child_issues !== undefined) params.set("include_child_issues", String(options.include_child_issues));
+    const raw = await this.fetch<unknown>(`/api/admin/${resource}/${encodeURIComponent(id)}${params.size ? `?${params}` : ""}`);
+    return parseWithFallback(raw, InstanceAdminDimensionSchema.nullable(), null, { endpoint: `GET /api/admin/${resource}/:id` });
+  }
+
+  async grantInstanceAdmin(email: string): Promise<InstanceAdmin> {
+    const raw = await this.fetch<unknown>("/api/admin/admins", { method: "POST", body: JSON.stringify({ email }) });
+    const fallback: InstanceAdmin = { email, user_id: null, user_name: "", avatar_url: null, status: "pending", created_at: "", activated_at: null };
+    return parseWithFallback(raw, InstanceAdminMutationSchema, { admin: fallback }, { endpoint: "POST /api/admin/admins" }).admin;
+  }
+
+  async revokeInstanceAdmin(email: string): Promise<void> {
+    await this.fetch(`/api/admin/admins/${encodeURIComponent(email)}`, { method: "DELETE" });
   }
 }

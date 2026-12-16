@@ -12,7 +12,8 @@
     },
     "no_matches": "Aucun squad correspondant",
     "row_menu": "Actions du squad",
-    "archive_action": "Archiver"
+    "archive_action": "Archiver",
+    "empty_no_squads": "Aucun squad pour l’instant."
   },
   "member_type": {
     "agent": "Agent",
@@ -27,7 +28,13 @@
     "success": "Squad archivé"
   },
   "name_editor": {
-    "placeholder": "Nom du squad"
+    "placeholder": "Nom du squad",
+    "title": "Renommer le squad",
+    "required": "Le nom est obligatoire",
+    "cancel": "Annuler",
+    "save": "Enregistrer",
+    "saved": "Enregistré",
+    "save_failed": "Échec de l'enregistrement"
   },
   "add_member_dialog": {
     "title": "Ajouter un membre",
@@ -67,7 +74,10 @@
     "status_unstable": "Instable",
     "status_archived": "Archivé",
     "issue_status_blocked": "bloqué",
-    "active_issue_more": "et {{count}} de plus"
+    "active_issue_more": "et {{count}} de plus",
+    "section_count_one": "{{count}} membre dans ce squad",
+    "section_count_other": "{{count}} membres dans ce squad",
+    "last_active_label": "dernière activité {{time}}"
   },
   "detail": {
     "assign_work": "Assigner du travail",
@@ -170,5 +180,40 @@
       "role_testing": "Tests",
       "role_product": "Produit"
     }
+  },
+  "inspector": {
+    "details_section": "Détails",
+    "archive_button": "Archiver",
+    "feishu_bot_title": "Bot Feishu",
+    "feishu_bot_description": "Connectez le bot Feishu de l'espace de travail pour traiter les requêtes envoyées depuis les discussions."
+  },
+  "description_dialog": {
+    "title": "Modifier la description",
+    "placeholder_empty": "Ajouter une description",
+    "cancel": "Annuler",
+    "responsibility_placeholder": "De quoi ce squad est-il responsable ?",
+    "save": "Enregistrer"
+  },
+  "discard_changes_dialog": {
+    "title": "Abandonner les modifications non enregistrées ?",
+    "description": "Cet onglet contient des modifications non enregistrées. Changer d'onglet les abandonnera.",
+    "keep_editing": "Continuer à modifier",
+    "discard_button": "Abandonner"
+  },
+  "detail_tabs": {
+    "members": "Membres",
+    "instructions": "Instructions"
+  },
+  "toolbar": {
+    "display": "Affichage",
+    "sort_by": "Trier par",
+    "direction_asc": "Croissant",
+    "direction_desc": "Décroissant",
+    "section_columns": "Colonnes",
+    "result_count_title": "Squads correspondants / tous les squads",
+    "filter_label": "Filtrer",
+    "filter_active_count_one": "{{count}} filtre",
+    "filter_active_count_other": "{{count}} filtres",
+    "clear_filters": "Effacer les filtres"
   }
 }

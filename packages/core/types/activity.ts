@@ -46,6 +46,10 @@ export interface TimelineEntry {
    * `isDeletedComment`.
    */
   deleted_at?: string | null;
+  /** True when a member-authored comment came from an instance administrator. */
+  author_is_instance_admin?: boolean;
+  /** The author's own name, for comments the client cannot resolve on its own. */
+  author_display_name?: string;
   /** Set by frontend coalescing when consecutive identical activities are merged. */
   coalesced_count?: number;
   /** Client-only optimistic delivery state for newly submitted comments. */

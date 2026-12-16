@@ -1183,6 +1183,15 @@ type InboxItem struct {
 	ReturnedAt    pgtype.Timestamptz `json:"returned_at"`
 }
 
+type InstanceAdmin struct {
+	Email           string             `json:"email"`
+	UserID          pgtype.UUID        `json:"user_id"`
+	Status          string             `json:"status"`
+	GrantedByUserID pgtype.UUID        `json:"granted_by_user_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ActivatedAt     pgtype.Timestamptz `json:"activated_at"`
+}
+
 type InstanceTelemetryState struct {
 	Singleton         bool               `json:"singleton"`
 	InstanceID        pgtype.UUID        `json:"instance_id"`
@@ -2529,6 +2538,7 @@ type Workspace struct {
 	// When TRUE, an agent run that resolves to no precise accountable human (would be owner_fallback) is refused at enqueue instead of degrading to the agent owner (MUL-4302 §3.5). Default FALSE = owner_fallback. Never affects authorization (originator_user_id).
 	AttributionFailClosed bool               `json:"attribution_fail_closed"`
 	DeletionPendingAt     pgtype.Timestamptz `json:"deletion_pending_at"`
+	DefaultVisible        bool               `json:"default_visible"`
 }
 
 type WorkspaceAppSetting struct {

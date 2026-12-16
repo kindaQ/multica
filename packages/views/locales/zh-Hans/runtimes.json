@@ -12,7 +12,9 @@
     "no_matches": {
       "title": "无匹配",
       "with_query": "没有运行时匹配 \"{{query}}\"{{filterSuffix}}。",
-      "with_query_filter_suffix": "（在当前筛选下）"
+      "with_query_filter_suffix": "（在当前筛选下）",
+      "no_query": "当前筛选下没有匹配的运行时。",
+      "try_widening": "试试放宽筛选或清除条件。"
     },
     "bootstrapping": {
       "title": "正在启动本地运行时...",
@@ -63,7 +65,13 @@
       "all": "全部运行时",
       "online": "在线",
       "offline": "离线"
-    }
+    },
+    "tagline": "为智能体跑 CLI 会话的机器和云端 worker。",
+    "learn_more": "了解更多 →",
+    "connect_remote": "添加电脑",
+    "search_placeholder": "搜索运行时...",
+    "live_tooltip": "实时更新 · 离线检测 75 秒以内",
+    "filter_all_description": "当前视图下的所有运行时"
   },
   "mika_setup": {
     "title": "运行时已准备好，和 Mika 开始。",
@@ -94,7 +102,11 @@
       "workload_hint": "{{running}} 个运行中 · {{queued}} 个排队中",
       "cli": "CLI",
       "cloud_worker": "云端节点",
-      "local_daemon": "本地守护进程"
+      "local_daemon": "本地守护进程",
+      "runtimes_hint_other": "{{count}} 个在线",
+      "health_clear": "无异常",
+      "health_issues_other": "{{count}} 个异常",
+      "workload_value_idle": "空闲"
     },
     "rename": "重命名机器",
     "rename_dialog": {
@@ -108,7 +120,18 @@
       "toast_saved": "已重命名机器",
       "toast_cleared": "已清除机器名称",
       "toast_failed": "重命名机器失败"
-    }
+    },
+    "section_local": "本机",
+    "section_remote": "远程",
+    "section_cloud": "云端",
+    "local_badge": "本地 · 这台机器",
+    "pending_custom_runtimes": "待注册自定义运行时",
+    "runtime_count_other": "{{count}} 个运行时",
+    "busy_count_other": "{{count}} 个忙碌",
+    "no_matches_title": "没有机器",
+    "no_matches_hint": "没有机器匹配当前搜索或筛选。",
+    "select_machine": "选择一台机器查看它的运行时。",
+    "select_runtime": "内置运行时会自动出现。选择一项查看设置，或添加自定义命令。"
   },
   "health": {
     "online": {
@@ -229,7 +252,11 @@
     "toast_deleted": "已删除运行时",
     "toast_delete_failed": "删除运行时失败",
     "running_chip_other": "· {{count}} 个进行中",
-    "queued_chip_other": "· {{count}} 个排队中"
+    "queued_chip_other": "· {{count}} 个排队中",
+    "technical_details": "技术详情",
+    "serving_title": "服务中",
+    "serving_count_other": "{{count}} 个智能体",
+    "diagnostics_title": "诊断"
   },
   "detail_page": {
     "not_found_title": "未找到运行时",
@@ -328,7 +355,9 @@
     "pending_health_error": "注册错误",
     "pending_health_disabled": "已禁用",
     "pending_cli_unknown": "等待中",
-    "col_rate_limits": "额度"
+    "col_rate_limits": "额度",
+    "cli_managed_badge": "桌面端",
+    "delete_admin_hint": "只有运行时所有者和工作区管理员可以删除运行时。"
   },
   "profiles": {
     "cta": "添加运行时",
@@ -471,7 +500,10 @@
     "table_output": "输出",
     "table_cache_r": "缓存读",
     "table_cache_w": "缓存写",
-    "no_data": "还没有使用数据"
+    "no_data": "还没有使用数据",
+    "dimension_label": "维度",
+    "when_tab_daily": "按天",
+    "when_tab_weekly": "按周"
   },
   "qoder": {
     "title": "Qoder Cloud Agents 运行时",
@@ -658,5 +690,44 @@
     "duration_minutes": "{{minutes}} 分钟",
     "duration_hours": "{{hours}} 小时 {{minutes}} 分",
     "duration_days": "{{days}} 天 {{hours}} 小时"
+  },
+  "cloud_runtime": {
+    "action": "云端运行时",
+    "title": "云端运行时",
+    "description": "创建云端运行环境。",
+    "create_title": "新节点",
+    "nodes_title": "Fleet 节点",
+    "refresh": "刷新",
+    "nodes_empty": "还没有云端节点",
+    "nodes_failed": "云端运行时不可用",
+    "nodes_failed_hint": "无法加载云端节点，请重试。",
+    "node_fallback_name": "云端节点",
+    "create": "创建节点",
+    "creating": "创建中...",
+    "cancel": "取消",
+    "toast_created": "云端节点已创建",
+    "toast_create_failed": "创建云端节点失败",
+    "delete": "删除节点",
+    "delete_confirm": "确定要删除此云节点吗？此操作无法撤销。",
+    "toast_deleted": "云节点已删除",
+    "toast_delete_failed": "删除云节点失败",
+    "fields": {
+      "name": "名称",
+      "instance_type": "实例规格",
+      "region": "Region",
+      "disk_size": "磁盘大小 GiB",
+      "image_id": "AMI ID",
+      "subnet_id": "Subnet ID",
+      "key_name": "Key pair",
+      "bootstrap_pat": "Bootstrap PAT"
+    },
+    "placeholders": {
+      "name": "cloud-dev-01",
+      "key_name": "dev-key"
+    },
+    "validation": {
+      "instance_type_required": "实例规格不能为空",
+      "disk_size_invalid": "磁盘大小必须是正整数"
+    }
   }
 }

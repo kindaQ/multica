@@ -70,7 +70,8 @@
     "switch_target_pending": "{{name}} a déjà une exécution en démarrage sur ce fil",
     "switch_forbidden": "Vous n'avez pas l'autorisation d'exécuter cet agent.",
     "switch_failed": "Impossible de changer d'agent.",
-    "reassigned_to_agent": "Basculé vers {{name}}"
+    "reassigned_to_agent": "Basculé vers {{name}}",
+    "show_earlier": "Afficher {{count}} étapes précédentes"
   },
   "working_filter_error": {
     "title": "Impossible de charger les tâches en cours de traitement par les agents"
@@ -176,7 +177,9 @@
     "empty_description": "Une tâche est un travail concret confié à un membre ou à un agent. Assignée à un agent, elle démarre seule sur votre runtime.",
     "break_down_with_chat": "Découper avec le chat",
     "break_down_prompt": "Voici ce que je veux accomplir. Posez-moi les questions nécessaires, puis découpez-le en tâches dans cet espace de travail :\n\n",
-    "move_failed": "Échec du déplacement de la tâche"
+    "move_failed": "Échec du déplacement de la tâche",
+    "breadcrumb_title": "Tâches",
+    "breadcrumb_workspace_fallback": "Espace de travail"
   },
   "status": {
     "backlog": "À planifier",
@@ -210,7 +213,9 @@
     "all_label": "Toutes",
     "members_label": "Membres",
     "members_description": "Tâches assignées aux membres de l'équipe",
-    "agents_description": "Tâches assignées aux agents IA"
+    "agents_description": "Tâches assignées aux agents IA",
+    "all_description": "Toutes les tâches de cet espace de travail",
+    "agents_label": "Agents"
   },
   "filters": {
     "tooltip": "Filtrer",
@@ -443,7 +448,11 @@
       "count": "Nombre"
     },
     "export_success_one": "{{count}} tâche exportée",
-    "export_success_other": "{{count}} tâches exportées"
+    "export_success_other": "{{count}} tâches exportées",
+    "quick_create_placeholder": "Ajouter une tâche…",
+    "quick_create_submit": "Ajouter",
+    "group_active": "Regroupement : {{group}}",
+    "export_success": "{{count}} tâches exportées"
   },
   "gantt": {
     "header_issue": "Tâche",
@@ -495,7 +504,9 @@
     "empty_grouping": "Aucune tâche correspondante",
     "no_value": "Aucune valeur",
     "ordered_by": "Tableau trié par {{field}}",
-    "manual_reorder_hint": "Passez au tri Manuel pour réorganiser les tâches dans une colonne."
+    "manual_reorder_hint": "Passez au tri Manuel pour réorganiser les tâches dans une colonne.",
+    "hidden_columns_label": "Colonnes masquées",
+    "show_column": "Afficher la colonne"
   },
   "peek": {
     "panel_label": "Aperçu de la tâche",
@@ -671,7 +682,16 @@
       "created_for": "Créée par {{creator}} au nom de {{requester}} · {{date}}",
       "created_at": "Créée : {{time}}",
       "updated_at": "Mise à jour : {{time}}"
-    }
+    },
+    "section_details": "Détails",
+    "prop_created_by": "Créé par",
+    "prop_created": "Création",
+    "prop_updated": "Mise à jour",
+    "mark_done_tooltip": "Marquer comme terminé",
+    "pin_tooltip": "Épingler à la barre latérale",
+    "unpin_tooltip": "Détacher de la barre latérale",
+    "scroll_to_top": "Aller au début",
+    "scroll_to_latest": "Aller au plus récent"
   },
   "timeline": {
     "loading": "Chargement...",
@@ -938,7 +958,17 @@
       "tooltip_title": "Publié via un client MCP externe",
       "tooltip_client": "Client : {{client}}",
       "tooltip_view_log": "Voir le journal MCP"
-    }
+    },
+    "admin_badge": "Admin",
+    "admin_badge_tooltip": "Publié par un administrateur d'instance",
+    "trigger_skipped_label": "Ignoré",
+    "trigger_reason_mention_squad_leader": "Dirige un squad mentionné ici.",
+    "trigger_reason_unknown": "Démarrera à partir de ce commentaire.",
+    "trigger_will_start_count_one": "{{count}} agent démarrera à l'envoi",
+    "trigger_will_start_count_other": "{{count}} agents démarreront à l'envoi",
+    "trigger_click_to_skip": "Cliquez pour ignorer cette fois.",
+    "trigger_click_to_restore": "Ne démarrera pas cette fois. Cliquez pour rétablir.",
+    "steer_attachment_notice": "Seul du texte peut rejoindre une exécution en cours : un message avec des fichiers sera traité après."
   },
   "reply": {
     "recipients_changed": "La cible de la réponse a changé. Vérifiez les destinataires avant de réessayer.",
@@ -989,7 +1019,8 @@
     "chip_agents_working_other": "{{count}} agents au travail",
     "issues_count_one": "{{count}} tâche",
     "issues_count_other": "{{count}} tâches",
-    "chip_agents_working_unknown": "Agents au travail : —"
+    "chip_agents_working_unknown": "Agents au travail : —",
+    "filter_active_label": "Affichage des tâches avec des agents au travail"
   },
   "filtered_empty": {
     "title": "Aucune tâche ne correspond à ces filtres",
@@ -1013,7 +1044,13 @@
     "is_queued": "{{name}} est en file d'attente",
     "fallback_name": "Agent",
     "stop_tooltip": "Arrêter l'agent",
-    "cancel_failed": "Échec de l'arrêt de l'exécution"
+    "cancel_failed": "Échec de l'arrêt de l'exécution",
+    "is_waiting_local_directory": "{{name}} attend le répertoire local",
+    "queued_elapsed_prefix": "en file d'attente depuis {{elapsed}}",
+    "tool_count_one": "{{count}} outil",
+    "tool_count_other": "{{count}} outils",
+    "transcript_button": "Voir la transcription",
+    "stop_button": "Arrêter"
   },
   "execution_log": {
     "latest": "Récentes",
@@ -1068,7 +1105,17 @@
     "more_runs_one": "Afficher {{count}} de plus",
     "more_runs_other": "Afficher {{count}} de plus",
     "queued_count_one": "{{count}} en attente",
-    "queued_count_other": "{{count}} en attente"
+    "queued_count_other": "{{count}} en attente",
+    "agent_time": "{{duration}} de travail d'agent",
+    "elapsed": "sur {{duration}}",
+    "strip_aria": "Coût cumulé dans le temps — ouvrir la chronologie",
+    "strip_no_usage": "Aucune consommation enregistrée",
+    "sparkline_now": "Maintenant",
+    "task_tokens": "Jetons",
+    "task_token_input": "Entrée",
+    "task_token_output": "Sortie",
+    "task_token_cache_read": "Cache lu",
+    "task_token_cache_write": "Cache écrit"
   },
   "runs_timeline": {
     "title": "Exécutions",
@@ -1136,7 +1183,9 @@
     "detail_cache": "Taux de cache",
     "cache_hit_value": "{{percent}} · {{amount}} économisés",
     "detail_time": "Heure",
-    "detail_branch": "Branche"
+    "detail_branch": "Branche",
+    "stat_elapsed": "Écoulé",
+    "cost_breakdown_aria": "Détail du coût : {{cost}}"
   },
   "terminate_dialog": {
     "title": "Arrêter cette exécution ?",
@@ -1204,7 +1253,8 @@
       "assignee_not_allowed": "Impossible de l'attribuer à ce responsable",
       "properties_too_large": "Ses propriétés personnalisées dépasseraient la taille maximale",
       "write_failed": "Impossible d'enregistrer cette tâche"
-    }
+    },
+    "delete_dialog_warning": "Tout membre de l'espace de travail peut supprimer des tâches."
   },
   "card": {
     "update_failed": "Échec de la mise à jour de la tâche",
@@ -1283,7 +1333,9 @@
       "recent_group": "Récents",
       "members_group": "Membres",
       "agents_group": "Agents",
-      "squads_group": "Squads"
+      "squads_group": "Squads",
+      "agent_runtime_required": "Associez un runtime avant d'assigner du travail à cet agent",
+      "squad_runtime_required": "Associez un runtime au chef de ce squad avant d'assigner du travail"
     },
     "start_date": {
       "trigger_label": "Date de début",
@@ -1298,7 +1350,8 @@
       "search_placeholder": "Trouver ou créer une étiquette…",
       "manage_action": "Gérer les étiquettes…",
       "create_action": "Créer",
-      "create_failed": "Échec de la création de l'étiquette"
+      "create_failed": "Échec de la création de l'étiquette",
+      "manage_dialog_title": "Gérer les étiquettes"
     },
     "status": {
       "mark_duplicate": "Marquer comme doublon",
@@ -1318,11 +1371,23 @@
     "delete_dialog_title": "Supprimer l'étiquette ?",
     "create_failed": "Échec de la création de l'étiquette",
     "update_failed": "Échec de la mise à jour de l'étiquette",
-    "delete_failed": "Échec de la suppression de l'étiquette"
+    "delete_failed": "Échec de la suppression de l'étiquette",
+    "new_aria": "Nom de la nouvelle étiquette",
+    "pick_color_aria": "Choisir une couleur",
+    "save_aria": "Enregistrer",
+    "cancel_aria": "Annuler",
+    "delete_dialog_desc_prefix": "L'étiquette ",
+    "delete_dialog_desc_suffix": " sera retirée de toutes les tâches. Cette action est irréversible.",
+    "delete_dialog_cancel": "Annuler",
+    "delete_dialog_confirm": "Supprimer"
   },
   "backlog_hint": {
     "title": "L'agent est en pause dans À planifier",
-    "description": "Cette tâche est mise de côté : l'agent assigné attendra donc. Déplacez-la vers « À faire » quand vous voulez que l'agent démarre."
+    "description": "Cette tâche est mise de côté : l'agent assigné attendra donc. Déplacez-la vers « À faire » quand vous voulez que l'agent démarre.",
+    "row_backlog_label": "À planifier",
+    "row_backlog_hint": "laisse l'agent en pause",
+    "row_todo_label": "À faire",
+    "row_todo_hint": "démarre l'agent"
   },
   "save_view": {
     "scope_label_workspace": "Type d'assigné",
@@ -1333,7 +1398,39 @@
     "variant_my_any": "Toute relation",
     "variant_my_assigned": "Qui me sont assignés",
     "variant_my_created": "Que j'ai créés",
-    "variant_my_involved": "Travail de mes agents"
+    "variant_my_involved": "Travail de mes agents",
+    "title": "Enregistrer comme vue",
+    "hint_workspace": "Fondée sur toutes les tâches de l'espace de travail",
+    "hint_my_any": "Fondée sur Mes tâches · Toutes",
+    "hint_my_assigned": "Fondée sur Mes tâches · Assignées",
+    "hint_my_created": "Fondée sur Mes tâches · Créées",
+    "hint_my_involved": "Fondée sur Mes tâches · Impliqué",
+    "hint_project": "Fondée sur le projet « {{title}} », disponible uniquement sur la page de ce projet",
+    "hint_project_agents": "Fondée sur les tâches du projet « {{title}} » assignées à des agents, disponible uniquement sur la page de ce projet",
+    "hint_project_members": "Fondée sur les tâches du projet « {{title}} » assignées à des membres, disponible uniquement sur la page de ce projet",
+    "my_private_note": "Les vues Mes tâches ne sont visibles que par vous",
+    "name_label": "Nom",
+    "visibility_label": "Visibilité",
+    "visibility_private": "Visible par moi seul",
+    "visibility_workspace": "Visible par les membres de l'espace de travail",
+    "filters_label": "Filtres",
+    "custom_property": "Propriété personnalisée",
+    "create": "Créer la vue",
+    "layout_label": "Disposition",
+    "display_defaults": "Affichage par défaut",
+    "default_hint": "L'aspect initial de cette vue pour les membres ; chacun peut ensuite l'ajuster pour soi",
+    "add_filter": "Ajouter un filtre",
+    "name_placeholder": "ex. À relire",
+    "cancel": "Annuler",
+    "name_required": "Saisissez un nom de vue",
+    "toast_created": "Vue créée",
+    "toast_failed": "Échec de la création de la vue",
+    "edit_title": "Modifier la vue",
+    "update": "Enregistrer les modifications",
+    "toast_updated": "Vue mise à jour",
+    "toast_conflict": "Quelqu'un d'autre a modifié cette vue — rouvrez-la et réessayez",
+    "hint_workspace_members": "Fondée sur les tâches de l'espace de travail assignées à des membres",
+    "hint_workspace_agents": "Fondée sur les tâches de l'espace de travail assignées à des agents"
   },
   "plugins": {
     "panels": "Plugins",
@@ -1343,7 +1440,9 @@
     "hook_refused": "{{name}} n'a pas été exécuté.",
     "surface_loading": "Chargement de {{name}}…",
     "surface_unavailable": "{{name}} n'a pas pu charger son interface. La version installée ne la contient peut-être pas.",
-    "surface_navigated": "{{name}} a tenté de remplacer son panneau par une page chargée depuis une autre source. Il a été arrêté et déconnecté : prévenez l'administrateur de votre espace de travail."
+    "surface_navigated": "{{name}} a tenté de remplacer son panneau par une page chargée depuis une autre source. Il a été arrêté et déconnecté : prévenez l'administrateur de votre espace de travail.",
+    "hook_activity": "Appels récents",
+    "hook_never_run": "Ce hook n'a encore jamais été exécuté."
   },
   "wakeups": {
     "title": "Réveils",
@@ -1585,7 +1684,8 @@
       "unchecked": "Décochée",
       "assignee_comment_hint": "{{name}} est le responsable et s’exécute déjà quand un membre commente. Cette règle rejoint cette exécution au lieu d’en lancer une autre ; ajoutez-la seulement pour lui donner une instruction de plus.",
       "events_selected_one": "{{count}} événement",
-      "events_selected_other": "{{count}} événements"
+      "events_selected_other": "{{count}} événements",
+      "events_selected": "{{count}} événements"
     },
     "system": {
       "badge": "Système",
@@ -1617,7 +1717,13 @@
       "chip_assignee": "Réveille le responsable à la fin",
       "chip_off": "Réveil de fin désactivé",
       "blocked_backlog": "Tâche en backlog ; pas de réveil pour l’instant",
-      "blocked_none": "Aucun agent responsable ; personne n’est réveillé"
+      "blocked_none": "Aucun agent responsable ; personne n’est réveillé",
+      "wake_assignee": "Réveiller le responsable {{name}}",
+      "remaining_one": "encore {{count}}",
+      "remaining_other": "encore {{count}}",
+      "blocked_member": "Responsable humain ; il reçoit une notification",
+      "turned_off": "Désactivé pour cette tâche",
+      "notify_member": "Notifier {{name}} dans sa boîte de réception"
     },
     "cond": {
       "status": "Quand cette tâche passe à {{status}}",
@@ -1699,7 +1805,10 @@
       "hourly": "Chaque heure",
       "every_hours": "Toutes les {{hours}} heures",
       "every_seconds": "Toutes les {{seconds}} secondes"
-    }
+    },
+    "turn_off": "Désactiver",
+    "upcoming": "{{count}} règles de réveil activées",
+    "disabled_state": "Désactivé"
   },
   "duplicates": {
     "banner_prefix": "Doublon de",
@@ -2302,5 +2411,35 @@
     "project_updated": "Projet mis à jour",
     "issue_moved": "Tâche déplacée",
     "issue_updated": "Tâche mise à jour"
+  },
+  "view_selector": {
+    "trigger": "Vues",
+    "empty": "Aucune vue enregistrée pour l'instant",
+    "private_group": "Privées",
+    "shared_group": "Partagées avec l'espace de travail",
+    "exit": "Quitter la vue",
+    "unavailable": "Cette vue n'est plus disponible",
+    "edit": "Modifier la vue"
+  },
+  "view_bar": {
+    "menu_label": "Vues",
+    "menu_new": "Nouvelle vue",
+    "builtin_tag": "Intégrée",
+    "drag_handle": "Faire glisser pour réorganiser",
+    "delete": "Supprimer",
+    "delete_title": "Supprimer la vue ?",
+    "delete_description": "« {{name}} » sera supprimée pour toutes les personnes qui peuvent la voir",
+    "toast_deleted": "Vue supprimée",
+    "context_edit": "Modifier la vue",
+    "context_pin": "Épingler à la barre latérale",
+    "context_unpin": "Détacher de la barre latérale",
+    "row_menu": "Plus d'actions",
+    "row_hide": "Masquer de la barre",
+    "row_show": "Afficher sur la barre",
+    "menu_manage": "Gérer les vues",
+    "manage_title": "Gérer les vues",
+    "manage_hint": "L'ordre et la visibilité ne concernent que vous",
+    "visible_toggle": "Afficher dans la barre de vues",
+    "more_label": "Plus de vues"
   }
 }

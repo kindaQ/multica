@@ -14,7 +14,8 @@
     "apps": "アプリ",
     "settings": "設定",
     "views": "ビュー",
-    "docs": "ドキュメント"
+    "docs": "ドキュメント",
+    "memories": "メモリ"
   },
   "tab": {
     "issue": "タスク",
@@ -93,7 +94,19 @@
     "new_issue": "新規タスク",
     "pinned_label": "ピン留め済み",
     "show_more_pins": "さらに {{count}} 件を表示…",
-    "show_fewer_pins": "表示を減らす"
+    "show_fewer_pins": "表示を減らす",
+    "invitation_workspace_fallback": "ワークスペース",
+    "invitation_join": "参加",
+    "invitation_decline": "辞退",
+    "admin_dashboard": "管理ダッシュボード",
+    "new_issue_shortcut": "C",
+    "work_group": "仕事",
+    "ai_team_group": "AI チーム",
+    "unread_overflow": "99+",
+    "discord_card": {
+      "title": "Discord に参加",
+      "dismiss": "閉じる"
+    }
   },
   "spaces": {
     "work": "作業",

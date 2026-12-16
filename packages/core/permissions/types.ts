@@ -11,6 +11,9 @@ import type { MemberRole } from "../types";
 export interface PermissionContext {
   userId: string | null;
   role: MemberRole | null;
+  /** True when the caller holds an active instance-admin grant. Separates
+   * "not a member" from "admin reading someone else's workspace". */
+  isInstanceAdmin?: boolean;
 }
 
 /**

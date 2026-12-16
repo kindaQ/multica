@@ -14,7 +14,8 @@
     "apps": "앱",
     "settings": "설정",
     "views": "뷰",
-    "docs": "문서"
+    "docs": "문서",
+    "memories": "메모리"
   },
   "tab": {
     "issue": "태스크",
@@ -93,7 +94,19 @@
     "new_issue": "새 태스크",
     "pinned_label": "고정됨",
     "show_more_pins": "{{count}}개 더 보기…",
-    "show_fewer_pins": "접기"
+    "show_fewer_pins": "접기",
+    "invitation_workspace_fallback": "워크스페이스",
+    "invitation_join": "참가",
+    "invitation_decline": "거절",
+    "admin_dashboard": "관리 대시보드",
+    "new_issue_shortcut": "C",
+    "work_group": "업무",
+    "ai_team_group": "AI 팀",
+    "unread_overflow": "99+",
+    "discord_card": {
+      "title": "Discord 참여하기",
+      "dismiss": "닫기"
+    }
   },
   "spaces": {
     "work": "작업",

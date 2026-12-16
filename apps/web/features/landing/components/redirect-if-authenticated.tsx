@@ -34,7 +34,7 @@ export function RedirectIfAuthenticated() {
   useEffect(() => {
     if (isLoading || !user || !ready) return;
     if (isOfficialMarketingHost(window.location.hostname)) return;
-    router.replace(resolvePostAuthDestination(workspaces, hasOnboarded));
+    router.replace(resolvePostAuthDestination(workspaces, hasOnboarded, user.is_instance_admin));
   }, [isLoading, user, ready, workspaces, hasOnboarded, router]);
 
   return null;

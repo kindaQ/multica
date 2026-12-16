@@ -82,7 +82,8 @@
     "builtin_badge": "Built-in",
     "workflow_usage_one": "{{count}} workflow uses it",
     "workflow_usage_other": "{{count}} workflows use it",
-    "workflow_usage_none": "In no workflow"
+    "workflow_usage_none": "In no workflow",
+    "built_in_dialog": {}
   },
   "quick_actions": {
     "title": "Quick actions",
@@ -188,7 +189,14 @@
       "quick": "Create with agent",
       "manual": "Manual create",
       "unsupported": "Not available when creating with an agent"
-    }
+    },
+    "theme": {
+      "title": "Theme",
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "appearance_title": "Appearance"
   },
   "appearance": {
     "reset": "Reset to defaults",
@@ -701,7 +709,9 @@
       "channels": "Messaging",
       "workflows": "Workflows",
       "voice_input": "Voice input",
-      "multica_mcp": "Multica MCP"
+      "multica_mcp": "Multica MCP",
+      "wakeups": "Wakeups",
+      "apps": "Connected apps"
     },
     "groups": {
       "personal": "Personal",
@@ -716,7 +726,8 @@
     "search_empty": "No matching settings",
     "search_results_one": "{{count}} result",
     "search_results_other": "{{count}} results",
-    "admin_only": "Only owners and admins can change this"
+    "admin_only": "Only owners and admins can change this",
+    "my_account": "My Account"
   },
   "plugins": {
     "title": "Plugins",
@@ -924,7 +935,8 @@
       "confirm": "Delete label",
       "failed": "Couldn't delete label",
       "description_one": "Delete \"{{name}}\"? It will be removed from {{count}} item. This can't be undone.",
-      "description_other": "Delete \"{{name}}\"? It will be removed from {{count}} items. This can't be undone."
+      "description_other": "Delete \"{{name}}\"? It will be removed from {{count}} items. This can't be undone.",
+      "description": "Delete \"{{name}}\"? It will be removed from {{count}} resources. This can't be undone."
     }
   },
   "account": {
@@ -1120,7 +1132,8 @@
     },
     "system": {
       "title": "System notifications",
-      "label": "Show system notifications when Multica is in the background"
+      "label": "Show system notifications when Multica is in the background",
+      "description": "Show system notifications when Multica is in the background."
     },
     "browser": {
       "label": "Browser notifications",
@@ -1221,7 +1234,58 @@
     "prefix_new_label": "New prefix",
     "prefix_rule": "Letters and numbers only, up to 10 characters.",
     "prefix_confirm_action": "Change to {{prefix}}",
-    "prefix_external_warning": "Old keys such as {{oldExample}} in PR titles, branch names, docs, and chat are not updated, so those links stop working."
+    "prefix_external_warning": "Old keys such as {{oldExample}} in PR titles, branch names, docs, and chat are not updated, so those links stop working.",
+    "codex_section": "Codex",
+    "codex_compaction_threshold_label": "Context compaction threshold (tokens)",
+    "codex_compaction_threshold_description": "Codex uses this threshold for tasks started after the setting is saved. Enter 0 to use Codex's native default.",
+    "codex_compaction_toast_saved": "Codex context compaction setting saved",
+    "codex_compaction_toast_failed": "Failed to save Codex context compaction setting",
+    "claude_section": "Claude Code",
+    "claude_compaction_threshold_label": "Claude Code context compaction threshold (tokens)",
+    "claude_compaction_threshold_description": "Claude Code uses this threshold for tasks started after the setting is saved. Enter 0 to use Claude Code's native default. Custom values must be between 100000 and 1000000.",
+    "claude_compaction_toast_saved": "Claude Code context compaction setting saved",
+    "claude_compaction_toast_failed": "Failed to save Claude Code context compaction setting",
+    "feishu_topic_section": "Feishu",
+    "feishu_issue_topic_label": "Group replies into a topic per issue",
+    "feishu_issue_topic_description": "In Feishu the bot opens one topic per issue and files every later reply about that issue inside it, leaving a single topic entry in the conversation. It works in direct chats and in groups.",
+    "feishu_issue_topic_toast_saved": "Feishu topic setting saved",
+    "feishu_issue_topic_toast_failed": "Failed to save Feishu topic setting",
+    "monitor_section": "Task monitoring",
+    "monitor_enabled_label": "Silent-stop detection",
+    "monitor_enabled_description": "Check runs completed within the last 24 hours. The original agent assesses and resumes stalled work; Feishu reports check failures. Completed, cancelled and user-stopped issues are excluded.",
+    "monitor_start_label": "Daily start time",
+    "monitor_time_description": "Times use {{timezone}} and are precise to the minute.",
+    "monitor_end_label": "Daily end time",
+    "monitor_end_description": "An end time earlier than the start time creates an overnight window. Equal times mean all day.",
+    "monitor_interval_label": "Scan interval (minutes)",
+    "monitor_interval_description": "How often to scan during the active window. Minimum 1 minute, maximum 1440 minutes.",
+    "monitor_toast_saved": "Task monitoring settings saved",
+    "monitor_toast_failed": "Failed to save task monitoring settings",
+    "manage_hint": "Only admins and owners can update workspace settings.",
+    "memory": {
+      "section": "Memory",
+      "enabled": "Automatically extract memories",
+      "state_on": "On",
+      "state_off": "Off",
+      "active_description": "Automatically review conversations after the selected idle period. Checked every 10 minutes.",
+      "description": "Automatic extraction is off. Existing memories and manual additions remain available.",
+      "clear": "Clear all memories",
+      "confirm_title": "Clear all memories?",
+      "confirm_description": "This clears shared memories and all project memories in {{name}}.",
+      "cancel": "Cancel",
+      "continue": "Continue",
+      "final_title": "Confirm clearing all memories",
+      "final_description": "Shared memories, all project memories and their revision history in {{name}} will be permanently deleted. Pending and running reviews will be cancelled. This cannot be undone.",
+      "confirm_clear": "Clear all memories",
+      "clearing": "Clearing...",
+      "cleared": "All memories cleared",
+      "clear_failed": "Unable to clear memories. Please retry.",
+      "save_failed": "Unable to save memory settings.",
+      "shared_title": "Workspace shared memories",
+      "manage_shared": "Manage shared memories",
+      "idle_label": "Review after idle",
+      "idle_hours": "{{count}} hours"
+    }
   },
   "delete_workspace_dialog": {
     "title": "Delete this workspace?",
@@ -1233,7 +1297,9 @@
     "deleting": "Deleting..."
   },
   "labs": {
-    "toast_failed": "Failed to update setting"
+    "toast_failed": "Failed to update setting",
+    "section_placeholder_title": "No experiments yet",
+    "section_placeholder_description": "Experimental settings will land here as they ship. Today this tab is intentionally empty."
   },
   "github": {
     "master_description_off": "GitHub features are paused. Existing data is kept.",
@@ -1353,7 +1419,52 @@
     "install_error_installer_bind": "Installed the bot, but could not bind your Lark identity. Try again or contact support.",
     "install_error_session_lost": "Install session expired or was lost. Scan again to start over.",
     "install_error_forbidden": "You no longer have permission to install Lark bots in this workspace. Ask a workspace admin to continue.",
-    "install_error_generic": "Install failed. Try again."
+    "install_error_generic": "Install failed. Try again.",
+    "not_enabled_title": "Lark integration not enabled",
+    "not_enabled_description_prefix": "Set",
+    "not_enabled_description_suffix": "on the server to enable Lark Bot installations.",
+    "not_enabled_self_host_hint": "Self-hosters: see the project README for details.",
+    "connected_bots": "Connected bots",
+    "empty_description_prefix": "Open an Agent in this workspace and click",
+    "empty_description_cta": "Bind to Lark",
+    "empty_description_suffix": "to install a Bot for it.",
+    "revoked_badge": "revoked",
+    "region_lark": "Lark",
+    "installed_at_label": "Installed {{when}}",
+    "bind_button": "Bind to Lark",
+    "bind_button_title": "Bind {{agent}} to a Lark Bot",
+    "bind_button_feishu": "Bind to Feishu",
+    "bind_button_lark": "Bind to Lark",
+    "bind_button_feishu_title": "Bind {{agent}} to a Feishu (mainland) Bot",
+    "bind_button_lark_title": "Bind {{agent}} to a Lark (international) Bot",
+    "use_leader_bot": "Use leader's Feishu Bot",
+    "using_leader_bot": "Connecting leader's Bot…",
+    "toast_squad_bot_connected": "Leader's Feishu Bot is now connected to the squad",
+    "toast_squad_bot_connect_failed": "Could not connect the leader's Feishu Bot to the squad",
+    "agent_bot_connected_label": "Connected to Lark",
+    "agent_bot_manage_link": "Manage in Lark",
+    "agent_bot_manage_tooltip": "Open this Bot's app page in Lark — manage scopes, edit display name, request additional permissions.",
+    "agent_bot_connected_label_feishu": "Connected to Feishu",
+    "agent_bot_connected_label_lark": "Connected to Lark",
+    "agent_bot_silent_hint": "Bot connected but silent? Check that the app delivers events over the long connection.",
+    "agent_bot_manage_tooltip_feishu": "Open this Bot's app page in Feishu — manage scopes, edit display name, request additional permissions.",
+    "agent_bot_manage_tooltip_lark": "Open this Bot's app page in Lark — manage scopes, edit display name, request additional permissions.",
+    "agent_bot_disconnect_tooltip": "Unbind this Lark Bot from the Agent. The Bot will stop receiving Lark messages.",
+    "install_dialog_title": "Bind to Lark",
+    "install_dialog_description": "Open Lark on your phone and scan the code below to create a PersonalAgent Bot.",
+    "install_dialog_description_for_agent": "Open Lark on your phone and scan the code below to create a Bot for {{agent}}.",
+    "install_dialog_title_feishu": "Bind to Feishu",
+    "install_dialog_title_lark": "Bind to Lark",
+    "install_dialog_description_feishu": "Open Feishu on your phone and scan the code below to create a PersonalAgent Bot.",
+    "install_dialog_description_lark": "Open Lark on your phone and scan the code below to create a PersonalAgent Bot.",
+    "install_dialog_description_for_agent_feishu": "Open Feishu on your phone and scan the code below to create a Bot for {{agent}}.",
+    "install_dialog_description_for_agent_lark": "Open Lark on your phone and scan the code below to create a Bot for {{agent}}.",
+    "install_scan_hint": "Lark → Scan → authorize the new PersonalAgent.",
+    "install_open_link_fallback": "Or tap here to open in Lark",
+    "install_success": "Install complete — your Bot is online.",
+    "install_success_toast": "Lark Bot installed",
+    "install_success_toast_feishu": "Feishu Bot installed",
+    "install_success_toast_lark": "Lark Bot installed"
   },
   "slack": {
     "section_title": "Slack",
@@ -1372,7 +1483,31 @@
     "connecting": "Opening Slack...",
     "byo_dialog_title": "Connect a Slack bot",
     "byo_bot_token_label": "Bot token (xoxb-)",
-    "byo_app_token_label": "App-level token (xapp-)"
+    "byo_app_token_label": "App-level token (xapp-)",
+    "not_enabled_title": "Slack integration not enabled",
+    "not_enabled_description_prefix": "Set",
+    "not_enabled_description_suffix": "on the server to enable Slack bot installations.",
+    "not_enabled_self_host_hint": "Self-hosters: see the project README for details.",
+    "connected_bots": "Connected bots",
+    "empty_description_prefix": "Open an Agent in this workspace and click",
+    "empty_description_cta": "Connect Slack",
+    "empty_description_suffix": "to install a bot for it.",
+    "revoked_badge": "revoked",
+    "installed_at_label": "Installed {{when}}",
+    "bind_button": "Connect Slack",
+    "bind_button_title": "Connect {{agent}} to a Slack bot",
+    "connect_failed_toast": "Could not start the Slack install",
+    "agent_bot_connected_label": "Connected to Slack",
+    "agent_bot_disconnect_tooltip": "Unbind this Slack bot from the Agent. The bot will stop receiving Slack messages.",
+    "agent_bot_manage_link": "Open in Slack",
+    "agent_bot_manage_tooltip": "Open this bot's Slack workspace.",
+    "byo_video_cta": "Watch the setup walkthrough",
+    "byo_docs_link": "Step-by-step: connect your Multica agent to Slack",
+    "byo_submit": "Connect",
+    "byo_submitting": "Connecting…",
+    "byo_cancel": "Cancel",
+    "byo_success_toast": "Slack bot connected",
+    "byo_failed_toast": "Could not connect the Slack bot"
   },
   "dingtalk": {
     "section_title": "DingTalk",
@@ -1413,7 +1548,30 @@
     "toast_disconnect_failed": "Disconnect failed",
     "byo_dialog_title": "Connect a DingTalk bot",
     "byo_appkey_label": "AppKey (Client ID)",
-    "byo_appsecret_label": "AppSecret (Client Secret)"
+    "byo_appsecret_label": "AppSecret (Client Secret)",
+    "agent_page_description": "Chat with this agent in DingTalk or use /issue to create an issue.",
+    "groups_count": "{{count}}",
+    "not_enabled_title": "DingTalk integration not enabled",
+    "not_enabled_description_prefix": "Set",
+    "not_enabled_description_suffix": "on the server to enable DingTalk robot installations.",
+    "not_enabled_self_host_hint": "Self-hosters: see the project README for details.",
+    "connections_title": "Connections",
+    "empty_description_prefix": "Open an Agent in this workspace and click",
+    "empty_description_cta": "Connect DingTalk",
+    "empty_description_suffix": "to install a robot for it.",
+    "revoked_badge": "revoked",
+    "installed_at_label": "Installed {{when}}",
+    "identity_label": "Linked staff ID: {{identity}}",
+    "bind_button": "Connect DingTalk",
+    "bind_button_title": "Connect {{agent}} to a DingTalk bot",
+    "agent_bot_connected_label": "Connected bot:",
+    "agent_bot_disconnect_tooltip": "Unbind this DingTalk bot from the Agent. The bot will stop receiving DingTalk messages.",
+    "byo_docs_link": "Step-by-step: connect your Multica agent to DingTalk",
+    "byo_submit": "Connect",
+    "byo_submitting": "Connecting…",
+    "byo_cancel": "Cancel",
+    "byo_success_toast": "DingTalk bot connected",
+    "byo_failed_toast": "Could not connect the DingTalk bot"
   },
   "wecom": {
     "section_title": "WeCom",
@@ -1501,7 +1659,31 @@
     "disconnect_confirm_cancel": "Cancel",
     "toast_disconnected": "Disconnected Telegram bot",
     "toast_disconnect_failed": "Disconnect failed",
-    "bot_token_label": "Bot token"
+    "bot_token_label": "Bot token",
+    "not_enabled_title": "Telegram integration not enabled",
+    "not_enabled_description_prefix": "Set",
+    "not_enabled_description_suffix": "on the server to enable Telegram bot installations.",
+    "not_enabled_self_host_hint": "Self-hosters: see the project README for details.",
+    "connected_bots": "Connected bots",
+    "empty_description_prefix": "Open an Agent in this workspace and click",
+    "empty_description_cta": "Connect Telegram",
+    "empty_description_suffix": "to install a bot for it.",
+    "revoked_badge": "revoked",
+    "installed_at_label": "Installed {{when}}",
+    "bind_button": "Connect Telegram",
+    "bind_button_title": "Connect {{agent}} to a Telegram bot",
+    "agent_bot_connected_label": "Connected to Telegram",
+    "agent_bot_disconnect_tooltip": "Unbind this Telegram bot from the Agent. The bot will stop receiving Telegram messages.",
+    "agent_bot_manage_link": "Open in Telegram",
+    "agent_bot_manage_tooltip": "Open a chat with this bot in Telegram.",
+    "connect_dialog_title": "Connect a Telegram bot",
+    "connect_dialog_description": "Create a bot with @BotFather in Telegram, then paste its token below. The token is verified live and stored encrypted.",
+    "connect_docs_link": "Step-by-step: connect your Multica agent to Telegram",
+    "connect_submit": "Connect",
+    "connect_submitting": "Connecting…",
+    "connect_cancel": "Cancel",
+    "connect_success_toast": "Telegram bot connected",
+    "connect_failed_toast": "Could not connect the Telegram bot"
   },
   "repositories": {
     "section_title": "Repositories",
@@ -1547,7 +1729,10 @@
     "url_label": "Repository URL",
     "description_label": "Description",
     "duplicate": "This repository is already added.",
-    "actions_aria": "Actions for {{url}}"
+    "actions_aria": "Actions for {{url}}",
+    "github_not_configured": "GitHub connection is not configured for this deployment.",
+    "saved_hint": "All changes saved",
+    "cancel_aria": "Cancel edit"
   },
   "desktop": {
     "tabs": {
@@ -1861,7 +2046,8 @@
     "save_projects": "Save",
     "toast_projects_updated": "Projects updated",
     "revoke_invitation_confirm": "Revoke invitation",
-    "remove_member_confirm": "Remove member"
+    "remove_member_confirm": "Remove member",
+    "cannot_demote_last_owner": "Cannot demote the last owner"
   },
   "integrations": {
     "status_connected": "Connected",
@@ -2634,5 +2820,52 @@
     "endpoint_badge": "Streamable HTTP · OAuth 2.1 · No key",
     "endpoint_hint": "Paste this URL into any standard MCP client (OpenCode, Claude Code, Codex, Cursor, Claude.ai, Windsurf, Cline, or custom harnesses) to authorize in your browser.",
     "quick_setup_title": "Client quick setup"
+  },
+  "wakeups": {
+    "description": "Platform rules that apply to every issue. Each issue can change them in its Wakeups section.",
+    "child_done_title": "When sub-issues finish",
+    "child_done_description": "Wakes the parent's assignee when a stage finishes and a later stage is waiting, and once more when every sub-issue is closed. A member assignee gets an inbox notification instead.",
+    "enabled": "On by default",
+    "instruction": "Default instruction",
+    "instruction_hint": "Sent to the woken agent. Leave empty to use the built-in instruction below.",
+    "instruction_placeholder": "Leave empty to use the built-in instruction",
+    "builtin": "Built-in instruction",
+    "instruction_invalid": "Keep the instruction within 4,000 bytes.",
+    "save": "Save",
+    "saving": "Saving…",
+    "save_error": "Could not save the default.",
+    "customized_one": "{{count}} open issue has its own setting and ignores this default.",
+    "customized_other": "{{count}} open issues have their own setting and ignore this default.",
+    "admin_only": "Only owners and admins can change these defaults.",
+    "load_error": "Could not load wakeup defaults."
+  },
+  "composio": {
+    "page_description": "Connect apps your agents can use.",
+    "not_enabled_title": "Composio integration not enabled",
+    "not_enabled_description_prefix": "Set",
+    "not_enabled_description_suffix": "on the server to enable Composio toolkit connections.",
+    "loading": "Loading toolkits…",
+    "load_failed": "Failed to load Composio toolkits.",
+    "empty_title": "No connectable apps yet",
+    "empty_description": "No toolkit has an enabled auth config in your Composio project yet. Enable one in the Composio dashboard to make it available here.",
+    "search_placeholder": "Search toolkits…",
+    "connect": "Connect",
+    "connecting": "Connecting…",
+    "connected": "Connected",
+    "disconnect": "Disconnect",
+    "disconnecting": "Disconnecting…",
+    "connect_failed": "Couldn't start the connection. Please try again.",
+    "disconnect_failed": "Couldn't disconnect. Please try again.",
+    "toast_disconnected": "Disconnected",
+    "disconnect_confirm_title": "Disconnect this app?",
+    "disconnect_confirm_description": "Your connected account will be revoked at Composio and your agents will lose access to this toolkit. You can reconnect later.",
+    "disconnect_confirm_cancel": "Cancel",
+    "connections_load_failed": "Couldn't load your existing connections, so connected status may be incomplete.",
+    "toast_connected": "Connected",
+    "toast_connect_failed": "Couldn't complete the connection. Please try again.",
+    "last_used": "Last used {{when}}",
+    "last_used_never": "Never used",
+    "expired": "Token expired",
+    "reconnect": "Reconnect"
   }
 }

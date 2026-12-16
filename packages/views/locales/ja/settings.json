@@ -81,7 +81,8 @@
     "built_in_locked": "組み込みステータスはシステムの動作に使われるため、編集やアーカイブはできません。並び順は変更できます。",
     "builtin_badge": "組み込み",
     "workflow_usage_other": "{{count}} 件のワークフローで使用中",
-    "workflow_usage_none": "ワークフローで未使用"
+    "workflow_usage_none": "ワークフローで未使用",
+    "built_in_dialog": {}
   },
   "quick_actions": {
     "title": "クイックアクション",
@@ -187,7 +188,14 @@
       "quick": "エージェントで作成",
       "manual": "手動作成",
       "unsupported": "エージェントでの作成では使用できません"
-    }
+    },
+    "theme": {
+      "title": "テーマ",
+      "light": "ライト",
+      "dark": "ダーク",
+      "system": "システム"
+    },
+    "appearance_title": "外観"
   },
   "appearance": {
     "reset": "デフォルトに戻す",
@@ -695,7 +703,9 @@
       "channels": "メッセージング",
       "workflows": "ワークフロー",
       "voice_input": "音声入力",
-      "multica_mcp": "Multica MCP"
+      "multica_mcp": "Multica MCP",
+      "wakeups": "ウェイクアップ",
+      "apps": "接続済みアプリ"
     },
     "groups": {
       "personal": "個人",
@@ -709,7 +719,8 @@
     "search_clear": "検索をクリア",
     "search_empty": "一致する設定はありません",
     "search_results_other": "{{count}} 件の結果",
-    "admin_only": "オーナーと管理者のみ変更できます"
+    "admin_only": "オーナーと管理者のみ変更できます",
+    "my_account": "マイアカウント"
   },
   "plugins": {
     "title": "プラグイン",
@@ -914,7 +925,8 @@
       "cancel": "キャンセル",
       "confirm": "ラベルを削除",
       "failed": "ラベルを削除できませんでした",
-      "description_other": "「{{name}}」を削除しますか？{{count}} 件のリソースから削除されます。この操作は元に戻せません。"
+      "description_other": "「{{name}}」を削除しますか？{{count}} 件のリソースから削除されます。この操作は元に戻せません。",
+      "description": "「{{name}}」を削除しますか？{{count}} 件のリソースから削除されます。この操作は元に戻せません。"
     }
   },
   "account": {
@@ -1110,7 +1122,8 @@
     },
     "system": {
       "title": "システム通知",
-      "label": "Multica がバックグラウンドにあるときにシステム通知を表示"
+      "label": "Multica がバックグラウンドにあるときにシステム通知を表示",
+      "description": "Multica がバックグラウンドにあるときにシステム通知を表示します。"
     },
     "browser": {
       "label": "ブラウザ通知",
@@ -1211,7 +1224,58 @@
     "prefix_new_label": "新しいプレフィックス",
     "prefix_rule": "英字と数字のみ、最大 10 文字です。",
     "prefix_confirm_action": "{{prefix}} に変更",
-    "prefix_external_warning": "PR タイトル、ブランチ名、ドキュメント、チャット内の古いキー（{{oldExample}} など）は更新されないため、それらのリンクは機能しなくなります。"
+    "prefix_external_warning": "PR タイトル、ブランチ名、ドキュメント、チャット内の古いキー（{{oldExample}} など）は更新されないため、それらのリンクは機能しなくなります。",
+    "codex_section": "Codex",
+    "codex_compaction_threshold_label": "コンテキスト圧縮のしきい値（tokens）",
+    "codex_compaction_threshold_description": "保存後に開始する Task では、このしきい値が使用されます。0 を入力すると Codex の既定値を使用します。",
+    "codex_compaction_toast_saved": "Codex のコンテキスト圧縮設定を保存しました",
+    "codex_compaction_toast_failed": "Codex のコンテキスト圧縮設定を保存できませんでした",
+    "claude_section": "Claude Code",
+    "claude_compaction_threshold_label": "Claude Code コンテキスト圧縮しきい値（tokens）",
+    "claude_compaction_threshold_description": "保存後に開始する Task でこのしきい値を使用します。0 は Claude Code の既定値を使用します。カスタム値は 100000～1000000 の範囲です。",
+    "claude_compaction_toast_saved": "Claude Code のコンテキスト圧縮設定を保存しました",
+    "claude_compaction_toast_failed": "Claude Code のコンテキスト圧縮設定を保存できませんでした",
+    "feishu_topic_section": "Feishu",
+    "feishu_issue_topic_label": "Issue ごとにトピックへまとめる",
+    "feishu_issue_topic_description": "Feishu では Issue ごとにボットがトピックを作成し、以後の返信はそのトピック内にまとめられます。会話にはトピックが 1 件だけ残ります。個人チャットでもグループチャットでも同様に動作します。",
+    "feishu_issue_topic_toast_saved": "Feishu のトピック設定を保存しました",
+    "feishu_issue_topic_toast_failed": "Feishu のトピック設定を保存できませんでした",
+    "monitor_section": "タスク監視",
+    "monitor_enabled_label": "サイレント停止の検出",
+    "monitor_enabled_description": "過去24時間以内に終了した実行を確認し、元のエージェントが停止した処理の再開を判断します。確認失敗はFeishuで通知します。完了、キャンセル、ユーザーが停止したタスクは対象外です。",
+    "monitor_start_label": "毎日の開始時刻",
+    "monitor_time_description": "時刻は {{timezone}} タイムゾーンを使用し、分単位で指定します。",
+    "monitor_end_label": "毎日の終了時刻",
+    "monitor_end_description": "終了時刻が開始時刻より前の場合は日をまたぎ、同じ場合は終日となります。",
+    "monitor_interval_label": "スキャン間隔（分）",
+    "monitor_interval_description": "有効時間内のスキャン間隔です。1 分から 1440 分まで指定できます。",
+    "monitor_toast_saved": "タスク監視設定を保存しました",
+    "monitor_toast_failed": "タスク監視設定の保存に失敗しました",
+    "manage_hint": "ワークスペース設定を更新できるのは admin と owner のみです。",
+    "memory": {
+      "section": "記憶",
+      "enabled": "記憶を自動抽出",
+      "state_on": "オン",
+      "state_off": "オフ",
+      "active_description": "設定した待機時間後に会話を整理します。10分ごとに確認します。",
+      "description": "自動抽出はオフです。既存のメモリと手動追加は引き続き利用できます。",
+      "clear": "すべての記憶を削除",
+      "confirm_title": "すべての記憶を削除しますか？",
+      "confirm_description": "ワークスペース「{{name}}」の共有記憶と全プロジェクトの記憶を削除します。",
+      "cancel": "キャンセル",
+      "continue": "続行",
+      "final_title": "すべての記憶の削除を再確認",
+      "final_description": "ワークスペース「{{name}}」の共有記憶、全プロジェクトの記憶と変更履歴を完全に削除します。待機中および実行中の記憶整理も停止します。この操作は取り消せません。",
+      "confirm_clear": "すべての記憶を削除",
+      "clearing": "削除中...",
+      "cleared": "すべての記憶を削除しました",
+      "clear_failed": "記憶を削除できません。再試行してください。",
+      "save_failed": "記憶の設定を保存できません。",
+      "shared_title": "ワークスペースの共有記憶",
+      "manage_shared": "共有記憶を管理",
+      "idle_label": "待機後に整理",
+      "idle_hours": "{{count}} 時間"
+    }
   },
   "delete_workspace_dialog": {
     "title": "このワークスペースを削除しますか？",
@@ -1223,7 +1287,9 @@
     "deleting": "削除中..."
   },
   "labs": {
-    "toast_failed": "設定を更新できませんでした"
+    "toast_failed": "設定を更新できませんでした",
+    "section_placeholder_title": "まだ実験機能はありません",
+    "section_placeholder_description": "実験的な設定はリリースされ次第ここに表示されます。現在このタブは意図的に空にしてあります。"
   },
   "github": {
     "master_description_off": "GitHub 機能は停止中です。既存データは保持されています。",
@@ -1343,7 +1409,52 @@
     "install_error_installer_bind": "ボットは設置されましたが、Lark の身元情報を連携できませんでした。もう一度お試しいただくか、サポートにお問い合わせください。",
     "install_error_session_lost": "設置セッションが期限切れまたは失われました。もう一度スキャンしてやり直してください。",
     "install_error_forbidden": "このワークスペースに Lark ボットを設置する権限がなくなりました。ワークスペース管理者にお問い合わせください。",
-    "install_error_generic": "設置に失敗しました。もう一度お試しください。"
+    "install_error_generic": "設置に失敗しました。もう一度お試しください。",
+    "not_enabled_title": "Lark 連携が有効化されていません",
+    "not_enabled_description_prefix": "Lark ボットの設置を有効化するにはサーバーに",
+    "not_enabled_description_suffix": "を設定してください。",
+    "not_enabled_self_host_hint": "セルフホスト運用者の方は、詳細はプロジェクトの README を参照してください。",
+    "connected_bots": "接続済みのボット",
+    "empty_description_prefix": "このワークスペースのエージェントを開いて",
+    "empty_description_cta": "Lark に接続",
+    "empty_description_suffix": "をクリックすると、対応するボットを設置できます。",
+    "revoked_badge": "取り消し済み",
+    "region_lark": "Lark",
+    "installed_at_label": "{{when}} に設置",
+    "bind_button": "Lark に接続",
+    "bind_button_title": "{{agent}} を Lark ボットに接続",
+    "bind_button_feishu": "Feishu に接続",
+    "bind_button_lark": "Lark に接続",
+    "bind_button_feishu_title": "{{agent}} を Feishu（中国本土版）ボットに接続",
+    "bind_button_lark_title": "{{agent}} を Lark（国際版）ボットに接続",
+    "use_leader_bot": "リーダーの Feishu ボットを使用",
+    "using_leader_bot": "リーダーのボットを接続中…",
+    "toast_squad_bot_connected": "リーダーの Feishu ボットをスクワッドに接続しました",
+    "toast_squad_bot_connect_failed": "リーダーの Feishu ボットをスクワッドに接続できませんでした",
+    "agent_bot_connected_label": "Lark に接続済み",
+    "agent_bot_manage_link": "Lark で管理",
+    "agent_bot_manage_tooltip": "Lark のデベロッパーコンソールでこのボットのアプリページを開き、スコープ管理 / 名称変更 / 追加権限の申請ができます。",
+    "agent_bot_connected_label_feishu": "Feishu に接続済み",
+    "agent_bot_connected_label_lark": "Lark に接続済み",
+    "agent_bot_silent_hint": "接続済みなのに Bot が応答しない場合は、アプリのイベント購読方法が長時間接続になっているか確認してください。",
+    "agent_bot_manage_tooltip_feishu": "Feishu のデベロッパーコンソールでこのボットのアプリページを開き、スコープ管理 / 名称変更 / 追加権限の申請ができます。",
+    "agent_bot_manage_tooltip_lark": "Lark のデベロッパーコンソールでこのボットのアプリページを開き、スコープ管理 / 名称変更 / 追加権限の申請ができます。",
+    "agent_bot_disconnect_tooltip": "この Lark ボットとエージェントの連携を解除します。ボットは Lark メッセージの受信を停止します。",
+    "install_dialog_title": "Lark に接続",
+    "install_dialog_description": "Lark を開き、以下のコードをスキャンして PersonalAgent ボットを作成してください。",
+    "install_dialog_description_for_agent": "Lark を開き、以下のコードをスキャンして {{agent}} 用のボットを作成してください。",
+    "install_dialog_title_feishu": "Feishu に接続",
+    "install_dialog_title_lark": "Lark に接続",
+    "install_dialog_description_feishu": "Feishu を開き、以下のコードをスキャンして PersonalAgent ボットを作成してください。",
+    "install_dialog_description_lark": "Lark を開き、以下のコードをスキャンして PersonalAgent ボットを作成してください。",
+    "install_dialog_description_for_agent_feishu": "Feishu を開き、以下のコードをスキャンして {{agent}} 用のボットを作成してください。",
+    "install_dialog_description_for_agent_lark": "Lark を開き、以下のコードをスキャンして {{agent}} 用のボットを作成してください。",
+    "install_scan_hint": "Lark → スキャン → 新しい PersonalAgent を承認してください。",
+    "install_open_link_fallback": "ここをタップして Lark で開く",
+    "install_success": "設置が完了しました — ボットはオンラインです。",
+    "install_success_toast": "Lark ボットを設置しました",
+    "install_success_toast_feishu": "Feishu ボットを設置しました",
+    "install_success_toast_lark": "Lark ボットを設置しました"
   },
   "slack": {
     "section_title": "Slack",
@@ -1362,7 +1473,31 @@
     "connecting": "Slack を開いています…",
     "byo_dialog_title": "Slack ボットを接続",
     "byo_bot_token_label": "Bot トークン（xoxb-）",
-    "byo_app_token_label": "App レベルトークン（xapp-）"
+    "byo_app_token_label": "App レベルトークン（xapp-）",
+    "not_enabled_title": "Slack 連携が有効になっていません",
+    "not_enabled_description_prefix": "サーバーで",
+    "not_enabled_description_suffix": "を設定すると Slack ボットのインストールが有効になります。",
+    "not_enabled_self_host_hint": "セルフホストの場合: 詳細はプロジェクトの README を参照してください。",
+    "connected_bots": "接続済みのボット",
+    "empty_description_prefix": "このワークスペースのエージェントを開き、",
+    "empty_description_cta": "Slack を接続",
+    "empty_description_suffix": "をクリックしてボットをインストールします。",
+    "revoked_badge": "取り消し済み",
+    "installed_at_label": "{{when}} にインストール",
+    "bind_button": "Slack を接続",
+    "bind_button_title": "{{agent}} を Slack ボットに接続",
+    "connect_failed_toast": "Slack のインストールを開始できませんでした",
+    "agent_bot_connected_label": "Slack に接続済み",
+    "agent_bot_disconnect_tooltip": "この Slack ボットをエージェントから解除します。ボットは Slack メッセージを受信しなくなります。",
+    "agent_bot_manage_link": "Slack で開く",
+    "agent_bot_manage_tooltip": "このボットの Slack ワークスペースを開きます。",
+    "byo_video_cta": "セットアップ手順の動画を見る",
+    "byo_docs_link": "Step-by-step：Multica エージェントを Slack に接続する",
+    "byo_submit": "接続",
+    "byo_submitting": "接続中…",
+    "byo_cancel": "キャンセル",
+    "byo_success_toast": "Slack ボットを接続しました",
+    "byo_failed_toast": "Slack ボットを接続できませんでした"
   },
   "dingtalk": {
     "section_title": "DingTalk",
@@ -1402,7 +1537,30 @@
     "toast_disconnect_failed": "切断に失敗しました",
     "byo_dialog_title": "DingTalk ボットを接続",
     "byo_appkey_label": "AppKey（client id）",
-    "byo_appsecret_label": "AppSecret（client secret）"
+    "byo_appsecret_label": "AppSecret（client secret）",
+    "agent_page_description": "DingTalk でこのエージェントと対話し、/issue でタスクを作成できます。",
+    "groups_count": "{{count}}",
+    "not_enabled_title": "DingTalk 連携が有効になっていません",
+    "not_enabled_description_prefix": "サーバーで",
+    "not_enabled_description_suffix": "を設定すると DingTalk ロボットのインストールが有効になります。",
+    "not_enabled_self_host_hint": "セルフホストの場合: 詳細はプロジェクトの README を参照してください。",
+    "connections_title": "接続",
+    "empty_description_prefix": "このワークスペースのエージェントを開き、",
+    "empty_description_cta": "DingTalk を接続",
+    "empty_description_suffix": "をクリックしてロボットをインストールします。",
+    "revoked_badge": "取り消し済み",
+    "installed_at_label": "{{when}} にインストール",
+    "identity_label": "連携済みの Staff ID：{{identity}}",
+    "bind_button": "DingTalk を接続",
+    "bind_button_title": "{{agent}} を DingTalk ボットに接続",
+    "agent_bot_connected_label": "接続済みボット：",
+    "agent_bot_disconnect_tooltip": "この DingTalk ボットをエージェントから解除します。ボットは DingTalk メッセージを受信しなくなります。",
+    "byo_docs_link": "Step-by-step：Multica エージェントを DingTalk に接続する",
+    "byo_submit": "接続",
+    "byo_submitting": "接続中…",
+    "byo_cancel": "キャンセル",
+    "byo_success_toast": "DingTalk ボットを接続しました",
+    "byo_failed_toast": "DingTalk ボットを接続できませんでした"
   },
   "wecom": {
     "section_title": "WeCom",
@@ -1490,7 +1648,31 @@
     "disconnect_confirm_cancel": "キャンセル",
     "toast_disconnected": "Telegram ボットを切断しました",
     "toast_disconnect_failed": "切断に失敗しました",
-    "bot_token_label": "ボットトークン"
+    "bot_token_label": "ボットトークン",
+    "not_enabled_title": "Telegram 連携が有効になっていません",
+    "not_enabled_description_prefix": "サーバーで",
+    "not_enabled_description_suffix": "を設定すると Telegram ボットのインストールが有効になります。",
+    "not_enabled_self_host_hint": "セルフホストの場合はプロジェクトの README をご覧ください。",
+    "connected_bots": "接続済みのボット",
+    "empty_description_prefix": "このワークスペースのエージェントを開き、",
+    "empty_description_cta": "Telegram に接続",
+    "empty_description_suffix": "をクリックしてボットをインストールします。",
+    "revoked_badge": "無効化済み",
+    "installed_at_label": "インストール日時 {{when}}",
+    "bind_button": "Telegram に接続",
+    "bind_button_title": "{{agent}} を Telegram ボットに接続",
+    "agent_bot_connected_label": "Telegram に接続済み",
+    "agent_bot_disconnect_tooltip": "このエージェントと Telegram ボットのバインドを解除します。ボットはメッセージを受信しなくなります。",
+    "agent_bot_manage_link": "Telegram で開く",
+    "agent_bot_manage_tooltip": "Telegram でこのボットとのチャットを開きます。",
+    "connect_dialog_title": "Telegram ボットを接続",
+    "connect_dialog_description": "Telegram の @BotFather でボットを作成し、そのトークンを以下に貼り付けてください。トークンは即時検証され、暗号化して保存されます。",
+    "connect_docs_link": "手順ガイド：Multica エージェントを Telegram に接続する",
+    "connect_submit": "接続",
+    "connect_submitting": "接続中…",
+    "connect_cancel": "キャンセル",
+    "connect_success_toast": "Telegram ボットを接続しました",
+    "connect_failed_toast": "Telegram ボットを接続できませんでした"
   },
   "repositories": {
     "section_title": "リポジトリ",
@@ -1535,7 +1717,10 @@
     "url_label": "リポジトリ URL",
     "description_label": "説明",
     "duplicate": "このリポジトリは追加済みです。",
-    "actions_aria": "{{url}} の操作"
+    "actions_aria": "{{url}} の操作",
+    "github_not_configured": "この環境では GitHub 接続が設定されていません。",
+    "saved_hint": "すべての変更を保存しました",
+    "cancel_aria": "編集をキャンセル"
   },
   "desktop": {
     "tabs": {
@@ -1845,7 +2030,8 @@
     "save_projects": "保存",
     "toast_projects_updated": "プロジェクトを更新しました",
     "revoke_invitation_confirm": "招待を取り消す",
-    "remove_member_confirm": "メンバーを削除"
+    "remove_member_confirm": "メンバーを削除",
+    "cannot_demote_last_owner": "最後の owner は降格できません"
   },
   "integrations": {
     "status_connected": "接続済み",
@@ -2612,5 +2798,51 @@
     "endpoint_badge": "Streamable HTTP · OAuth 2.1 · キー不要",
     "endpoint_hint": "標準の MCP OAuth 2.1 に対応する任意のクライアント（OpenCode、Claude Code、Codex、Cursor、Claude.ai、Windsurf、Cline など）にこの URL を設定すると、ブラウザで認可できます。",
     "quick_setup_title": "クライアント別クイック設定"
+  },
+  "wakeups": {
+    "description": "すべてのタスクに適用されるプラットフォームのルールです。各タスクの「ウェイクアップ」セクションで個別に変更できます。",
+    "child_done_title": "サブタスクが終わったとき",
+    "child_done_description": "あるステージが終わり、後のステージが待っているときに親タスクの担当者を起こし、すべてのサブタスクが終わったときにもう一度起こします。担当者がメンバーの場合は受信トレイに通知します。",
+    "enabled": "既定でオン",
+    "instruction": "既定の指示",
+    "instruction_hint": "起こしたエージェントに送られます。空欄のままなら下の組み込みの指示を使います。",
+    "instruction_placeholder": "空欄なら組み込みの指示を使います",
+    "builtin": "組み込みの指示",
+    "instruction_invalid": "指示は 4,000 バイト以内にしてください。",
+    "save": "保存",
+    "saving": "保存中…",
+    "save_error": "既定値を保存できませんでした。",
+    "customized_other": "進行中の {{count}} 件のタスクが個別の設定を使っており、この既定値に従いません。",
+    "admin_only": "既定値を変更できるのはオーナーと管理者だけです。",
+    "load_error": "ウェイクアップの既定値を読み込めませんでした。"
+  },
+  "composio": {
+    "page_description": "エージェントが使えるアプリに接続します。",
+    "not_enabled_title": "Composio integration not enabled",
+    "not_enabled_description_prefix": "Set",
+    "not_enabled_description_suffix": "on the server to enable Composio toolkit connections.",
+    "loading": "Loading toolkits…",
+    "load_failed": "Failed to load Composio toolkits.",
+    "empty_title": "No connectable apps yet",
+    "empty_description": "No toolkit has an enabled auth config in your Composio project yet. Enable one in the Composio dashboard to make it available here.",
+    "search_placeholder": "Search toolkits…",
+    "connect": "Connect",
+    "connecting": "Connecting…",
+    "connected": "Connected",
+    "disconnect": "Disconnect",
+    "disconnecting": "Disconnecting…",
+    "connect_failed": "Couldn't start the connection. Please try again.",
+    "disconnect_failed": "Couldn't disconnect. Please try again.",
+    "toast_disconnected": "Disconnected",
+    "disconnect_confirm_title": "Disconnect this app?",
+    "disconnect_confirm_description": "Your connected account will be revoked at Composio and your agents will lose access to this toolkit. You can reconnect later.",
+    "disconnect_confirm_cancel": "Cancel",
+    "connections_load_failed": "Couldn't load your existing connections, so connected status may be incomplete.",
+    "toast_connected": "接続しました",
+    "toast_connect_failed": "接続を完了できませんでした。もう一度お試しください。",
+    "last_used": "最終使用 {{when}}",
+    "last_used_never": "未使用",
+    "expired": "トークンの有効期限切れ",
+    "reconnect": "再接続"
   }
 }

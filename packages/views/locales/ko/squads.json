@@ -12,7 +12,8 @@
     },
     "no_matches": "일치하는 스쿼드가 없습니다",
     "row_menu": "스쿼드 작업",
-    "archive_action": "보관"
+    "archive_action": "보관",
+    "empty_no_squads": "스쿼드가 없습니다."
   },
   "member_type": {
     "agent": "에이전트",
@@ -27,7 +28,13 @@
     "success": "스쿼드를 보관했습니다"
   },
   "name_editor": {
-    "placeholder": "스쿼드 이름"
+    "placeholder": "스쿼드 이름",
+    "title": "스쿼드 이름 변경",
+    "required": "이름을 입력하세요",
+    "cancel": "취소",
+    "save": "저장",
+    "saved": "저장했습니다",
+    "save_failed": "저장하지 못했습니다"
   },
   "add_member_dialog": {
     "title": "멤버 추가",
@@ -67,7 +74,9 @@
     "status_unstable": "불안정",
     "status_archived": "보관됨",
     "issue_status_blocked": "막힘",
-    "active_issue_more": "외 {{count}}개"
+    "active_issue_more": "외 {{count}}개",
+    "section_count_other": "이 스쿼드의 멤버 {{count}}명",
+    "last_active_label": "마지막 활동 {{time}}"
   },
   "detail": {
     "assign_work": "작업 할당",
@@ -168,5 +177,39 @@
       "role_testing": "테스트",
       "role_product": "프로덕트"
     }
+  },
+  "inspector": {
+    "details_section": "세부 정보",
+    "archive_button": "보관",
+    "feishu_bot_title": "Feishu 봇",
+    "feishu_bot_description": "하나의 봇을 리더와 스쿼드의 다른 에이전트가 함께 사용합니다."
+  },
+  "description_dialog": {
+    "title": "설명 수정",
+    "placeholder_empty": "설명 추가",
+    "cancel": "취소",
+    "responsibility_placeholder": "이 스쿼드는 무엇을 담당하나요?",
+    "save": "저장"
+  },
+  "discard_changes_dialog": {
+    "title": "저장하지 않은 변경사항을 버릴까요?",
+    "description": "이 탭에 저장하지 않은 변경사항이 있습니다. 탭을 전환하면 변경사항이 사라집니다.",
+    "keep_editing": "계속 편집",
+    "discard_button": "버리기"
+  },
+  "detail_tabs": {
+    "members": "멤버",
+    "instructions": "지침"
+  },
+  "toolbar": {
+    "display": "표시",
+    "sort_by": "정렬",
+    "direction_asc": "오름차순",
+    "direction_desc": "내림차순",
+    "section_columns": "열",
+    "result_count_title": "일치하는 스쿼드 / 전체 스쿼드",
+    "filter_label": "필터",
+    "filter_active_count_other": "필터 {{count}}개",
+    "clear_filters": "필터 지우기"
   }
 }

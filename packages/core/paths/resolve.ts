@@ -30,7 +30,14 @@ import { paths } from "./paths";
 export function resolvePostAuthDestination(
   workspaces: Workspace[],
   hasOnboarded: boolean,
+  isInstanceAdmin = false,
 ): string {
+  // An administrator who also participates in normal work should land in
+  // their workspace like any other member. The admin console remains a
+  // privileged destination, not a mode that replaces the product.
+  if (isInstanceAdmin && workspaces.length === 0) {
+    return paths.admin.overview();
+  }
   if (!hasOnboarded) {
     return paths.onboarding();
   }

@@ -65,6 +65,8 @@ export interface User {
   email: string;
   avatar_url: string | null;
   onboarded_at: string | null;
+  /** Instance administrator flag; only the admin console uses it. */
+  is_instance_admin?: boolean;
   /**
    * JSONB payload from the server. Typed as `unknown` here so this module
    * stays independent of the questionnaire shape — the onboarding views

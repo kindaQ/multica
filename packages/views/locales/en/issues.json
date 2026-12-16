@@ -70,7 +70,8 @@
     "switch_target_pending": "{{name}} already has a run starting on this thread",
     "switch_forbidden": "You don't have permission to run this agent.",
     "switch_failed": "Could not switch agent.",
-    "reassigned_to_agent": "Switched to {{name}}"
+    "reassigned_to_agent": "Switched to {{name}}",
+    "show_earlier": "Show {{count}} earlier steps"
   },
   "working_filter_error": {
     "title": "Couldn't load issues with working agents"
@@ -176,7 +177,9 @@
     "empty_description": "An issue is one concrete piece of work for a member or an agent. Assign it to an agent and it starts on your runtime.",
     "break_down_with_chat": "Break down with chat",
     "break_down_prompt": "I want to get the following done. Ask me what you need to know, then break it into issues in this workspace:\n\n",
-    "move_failed": "Failed to move issue"
+    "move_failed": "Failed to move issue",
+    "breadcrumb_title": "Issues",
+    "breadcrumb_workspace_fallback": "Workspace"
   },
   "status": {
     "backlog": "Backlog",
@@ -210,7 +213,9 @@
     "all_label": "All",
     "members_label": "Members",
     "members_description": "Issues assigned to team members",
-    "agents_description": "Issues assigned to AI agents"
+    "agents_description": "Issues assigned to AI agents",
+    "all_description": "All issues in this workspace",
+    "agents_label": "Agents"
   },
   "filters": {
     "tooltip": "Filter",
@@ -443,7 +448,11 @@
       "count": "Count"
     },
     "export_success_one": "Exported {{count}} issue",
-    "export_success_other": "Exported {{count}} issues"
+    "export_success_other": "Exported {{count}} issues",
+    "quick_create_placeholder": "Add an issue…",
+    "quick_create_submit": "Add",
+    "group_active": "Group: {{group}}",
+    "export_success": "Exported {{count}} issues"
   },
   "gantt": {
     "header_issue": "Issue",
@@ -495,7 +504,9 @@
     "empty_grouping": "No matching issues",
     "no_value": "No value",
     "ordered_by": "Board ordered by {{field}}",
-    "manual_reorder_hint": "Switch to Manual ordering to rearrange issues within a column."
+    "manual_reorder_hint": "Switch to Manual ordering to rearrange issues within a column.",
+    "hidden_columns_label": "Hidden columns",
+    "show_column": "Show column"
   },
   "peek": {
     "panel_label": "Issue preview",
@@ -671,7 +682,16 @@
       "created_for": "Created by {{creator}} for {{requester}} · {{date}}",
       "created_at": "Created {{time}}",
       "updated_at": "Updated {{time}}"
-    }
+    },
+    "section_details": "Details",
+    "prop_created_by": "Created by",
+    "prop_created": "Created",
+    "prop_updated": "Updated",
+    "mark_done_tooltip": "Mark as done",
+    "pin_tooltip": "Pin to sidebar",
+    "unpin_tooltip": "Unpin from sidebar",
+    "scroll_to_top": "Back to top",
+    "scroll_to_latest": "Jump to latest comment"
   },
   "timeline": {
     "loading": "Loading...",
@@ -938,7 +958,17 @@
       "tooltip_title": "Posted via external MCP",
       "tooltip_client": "Client: {{client}}",
       "tooltip_view_log": "View MCP log"
-    }
+    },
+    "admin_badge": "Admin",
+    "admin_badge_tooltip": "Posted by an instance administrator",
+    "trigger_skipped_label": "Skipped",
+    "trigger_reason_mention_squad_leader": "Leads a squad mentioned here.",
+    "trigger_reason_unknown": "Will start from this comment.",
+    "trigger_will_start_count_one": "{{count}} agent will start when sent",
+    "trigger_will_start_count_other": "{{count}} agents will start when sent",
+    "trigger_click_to_skip": "Click to skip this time.",
+    "trigger_click_to_restore": "Won't start this time. Click to restore.",
+    "steer_attachment_notice": "Only text can join a running run, so a message with files is handled after it."
   },
   "reply": {
     "recipients_changed": "Reply target changed. Review the recipients before sending again.",
@@ -989,7 +1019,8 @@
     "chip_agents_working_other": "{{count}} agents working",
     "issues_count_one": "{{count}} issue",
     "issues_count_other": "{{count}} issues",
-    "chip_agents_working_unknown": "Agents working: —"
+    "chip_agents_working_unknown": "Agents working: —",
+    "filter_active_label": "Viewing issues with agents working"
   },
   "filtered_empty": {
     "title": "No issues match these filters",
@@ -1013,7 +1044,13 @@
     "is_queued": "{{name}} is queued",
     "fallback_name": "Agent",
     "stop_tooltip": "Stop agent",
-    "cancel_failed": "Failed to stop run"
+    "cancel_failed": "Failed to stop run",
+    "is_waiting_local_directory": "{{name}} is waiting for the local directory",
+    "queued_elapsed_prefix": "queued for {{elapsed}}",
+    "tool_count_one": "{{count}} tool",
+    "tool_count_other": "{{count}} tools",
+    "transcript_button": "View transcript",
+    "stop_button": "Stop"
   },
   "execution_log": {
     "latest": "Latest",
@@ -1068,7 +1105,17 @@
     "more_runs_one": "Show {{count}} more",
     "more_runs_other": "Show {{count}} more",
     "queued_count_one": "{{count}} queued",
-    "queued_count_other": "{{count}} queued"
+    "queued_count_other": "{{count}} queued",
+    "task_tokens": "{{value}} Token",
+    "task_token_input": "Input",
+    "task_token_output": "Output",
+    "task_token_cache_read": "Cache read",
+    "task_token_cache_write": "Cache write",
+    "agent_time": "{{duration}} agent time",
+    "elapsed": "{{duration}} elapsed",
+    "strip_aria": "Cumulative cost over time — open the run timeline",
+    "strip_no_usage": "No usage recorded",
+    "sparkline_now": "Now"
   },
   "runs_timeline": {
     "title": "Runs",
@@ -1136,7 +1183,9 @@
     "detail_cache": "Cache hit",
     "cache_hit_value": "{{percent}} · saved {{amount}}",
     "detail_time": "Time",
-    "detail_branch": "Branch"
+    "detail_branch": "Branch",
+    "stat_elapsed": "Elapsed",
+    "cost_breakdown_aria": "Cost breakdown: {{cost}}"
   },
   "terminate_dialog": {
     "title": "Stop this run?",
@@ -1204,7 +1253,8 @@
       "assignee_not_allowed": "Can't be assigned to this assignee",
       "properties_too_large": "Its custom properties would exceed the size limit",
       "write_failed": "Couldn't save this issue"
-    }
+    },
+    "delete_dialog_warning": "Any workspace member can delete issues."
   },
   "card": {
     "update_failed": "Failed to update issue",
@@ -1283,7 +1333,9 @@
       "recent_group": "Recent",
       "members_group": "Members",
       "agents_group": "Agents",
-      "squads_group": "Squads"
+      "squads_group": "Squads",
+      "agent_runtime_required": "Bind a runtime before assigning work to this agent",
+      "squad_runtime_required": "Bind a runtime to this squad's leader before assigning work"
     },
     "start_date": {
       "trigger_label": "Start date",
@@ -1298,7 +1350,8 @@
       "search_placeholder": "Find or create a label...",
       "manage_action": "Manage labels...",
       "create_action": "Create",
-      "create_failed": "Failed to create label"
+      "create_failed": "Failed to create label",
+      "manage_dialog_title": "Manage labels"
     },
     "status": {
       "mark_duplicate": "Mark as duplicate",
@@ -1318,11 +1371,23 @@
     "delete_dialog_title": "Delete label?",
     "create_failed": "Failed to create label",
     "update_failed": "Failed to update label",
-    "delete_failed": "Failed to delete label"
+    "delete_failed": "Failed to delete label",
+    "new_aria": "New label name",
+    "pick_color_aria": "Pick a color",
+    "save_aria": "Save",
+    "cancel_aria": "Cancel",
+    "delete_dialog_desc_prefix": "The label ",
+    "delete_dialog_desc_suffix": " will be removed from all issues. This cannot be undone.",
+    "delete_dialog_cancel": "Cancel",
+    "delete_dialog_confirm": "Delete"
   },
   "backlog_hint": {
     "title": "Agent is paused in Backlog",
-    "description": "This issue is parked, so the assigned agent will wait. Move it to Todo when you want the agent to start."
+    "description": "This issue is parked, so the assigned agent will wait. Move it to Todo when you want the agent to start.",
+    "row_backlog_label": "Backlog",
+    "row_backlog_hint": "keeps the agent paused",
+    "row_todo_label": "Todo",
+    "row_todo_hint": "starts the agent"
   },
   "save_view": {
     "scope_label_workspace": "Assignee type",
@@ -1333,7 +1398,39 @@
     "variant_my_any": "Any relation",
     "variant_my_assigned": "Assigned to me",
     "variant_my_created": "Created by me",
-    "variant_my_involved": "My agents' work"
+    "variant_my_involved": "My agents' work",
+    "title": "Save as view",
+    "hint_workspace": "Based on all workspace issues",
+    "hint_my_any": "Based on My issues · All",
+    "hint_my_assigned": "Based on My issues · Assigned",
+    "hint_my_created": "Based on My issues · Created",
+    "hint_my_involved": "Based on My issues · Involved",
+    "hint_project": "Based on project “{{title}}”, available only on that project page",
+    "hint_project_agents": "Based on project “{{title}}” issues assigned to agents, available only on that project page",
+    "hint_project_members": "Based on project “{{title}}” issues assigned to members, available only on that project page",
+    "my_private_note": "My issues views are visible only to you",
+    "name_label": "Name",
+    "visibility_label": "Visibility",
+    "visibility_private": "Only visible to me",
+    "visibility_workspace": "Visible to workspace members",
+    "filters_label": "Filters",
+    "custom_property": "Custom property",
+    "create": "Create view",
+    "layout_label": "Layout",
+    "display_defaults": "Default display",
+    "default_hint": "How members first see this view; everyone can adjust for themselves afterwards",
+    "add_filter": "Add filter",
+    "name_placeholder": "e.g. Needs review",
+    "cancel": "Cancel",
+    "name_required": "Enter a view name",
+    "toast_created": "View created",
+    "toast_failed": "Failed to create view",
+    "edit_title": "Edit view",
+    "update": "Save changes",
+    "toast_updated": "View updated",
+    "toast_conflict": "Someone else edited this view — reopen it and try again",
+    "hint_workspace_members": "Based on workspace issues assigned to members",
+    "hint_workspace_agents": "Based on workspace issues assigned to agents"
   },
   "plugins": {
     "panels": "Plugins",
@@ -1343,7 +1440,9 @@
     "hook_refused": "{{name}} was not run.",
     "surface_loading": "Loading {{name}}...",
     "surface_unavailable": "{{name}} could not load its interface. The installed version may not include it.",
-    "surface_navigated": "{{name}} tried to replace its panel with a page loaded from elsewhere. It has been stopped and disconnected — tell your workspace admin."
+    "surface_navigated": "{{name}} tried to replace its panel with a page loaded from elsewhere. It has been stopped and disconnected — tell your workspace admin.",
+    "hook_activity": "Recent calls",
+    "hook_never_run": "This hook has not run yet."
   },
   "wakeups": {
     "title": "Wakeups",
@@ -1585,7 +1684,8 @@
       "unchecked": "Unchecked",
       "assignee_comment_hint": "{{name}} is the assignee and already runs when a member comments. This rule joins that run instead of starting another; add it only to give that run an extra instruction.",
       "events_selected_one": "{{count}} event",
-      "events_selected_other": "{{count}} events"
+      "events_selected_other": "{{count}} events",
+      "events_selected": "{{count}} events"
     },
     "system": {
       "badge": "System",
@@ -1617,7 +1717,13 @@
       "chip_assignee": "Wakes the assignee when all finish",
       "chip_off": "Sub-issue wakeup off",
       "blocked_backlog": "Issue is in backlog; no wakeup for now",
-      "blocked_none": "No agent assignee; nobody is woken"
+      "blocked_none": "No agent assignee; nobody is woken",
+      "wake_assignee": "Wake assignee {{name}}",
+      "remaining_one": "{{count}} to go",
+      "remaining_other": "{{count}} to go",
+      "blocked_member": "Assignee is a member; they get an inbox notification",
+      "turned_off": "Turned off for this issue",
+      "notify_member": "Notify {{name}} in their inbox"
     },
     "cond": {
       "status": "When this issue moves to {{status}}",
@@ -1699,7 +1805,10 @@
       "hourly": "Every hour",
       "every_hours": "Every {{hours}} hours",
       "every_seconds": "Every {{seconds}} seconds"
-    }
+    },
+    "turn_off": "Turn off",
+    "upcoming": "{{count}} enabled wakeup rules",
+    "disabled_state": "Turned off"
   },
   "duplicates": {
     "banner_prefix": "Duplicate of",
@@ -2302,5 +2411,35 @@
     "project_updated": "Project updated",
     "issue_moved": "Issue moved",
     "issue_updated": "Issue updated"
+  },
+  "view_selector": {
+    "trigger": "Views",
+    "empty": "No saved views yet",
+    "private_group": "Private",
+    "shared_group": "Shared with workspace",
+    "exit": "Exit view",
+    "unavailable": "This view is no longer available",
+    "edit": "Edit view"
+  },
+  "view_bar": {
+    "menu_label": "Views",
+    "menu_new": "New view",
+    "builtin_tag": "Built-in",
+    "drag_handle": "Drag to reorder",
+    "delete": "Delete",
+    "delete_title": "Delete view?",
+    "delete_description": "“{{name}}” will be deleted for everyone who can see it",
+    "toast_deleted": "View deleted",
+    "context_edit": "Edit view",
+    "context_pin": "Pin to sidebar",
+    "context_unpin": "Unpin from sidebar",
+    "row_menu": "More actions",
+    "row_hide": "Hide from bar",
+    "row_show": "Show on bar",
+    "menu_manage": "Manage views",
+    "manage_title": "Manage views",
+    "manage_hint": "Order and visibility only affect you",
+    "visible_toggle": "Show in view bar",
+    "more_label": "More views"
   }
 }
