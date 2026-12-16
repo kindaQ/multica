@@ -4,6 +4,7 @@
 package execenv
 
 import (
+	"github.com/multica-ai/multica/server/pkg/projectmemory"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -170,6 +171,8 @@ type TaskContextForEnv struct {
 	ProjectDescription            string                  // durable project-level context, rendered into the brief's Project Context section
 	ProjectArchived               bool                    // project is archived; rendered as a note in the Project Context section
 	ProjectResources              []ProjectResourceForEnv // resources attached to the project
+	MemoryJobID                  string                  `json:"memory_job_id,omitempty"`
+	ProjectMemory                 *projectmemory.Snapshot // immutable memory snapshot for this task
 	ChatSessionID                 string                  // non-empty for chat tasks
 	DocID                         string                  // non-empty for doc discussion tasks (MUL-9933)
 	// ChatChannelType is the IM platform behind a chat session ("slack",

@@ -33,6 +33,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/projectmemory"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/remotemcp"
 )
@@ -410,6 +411,11 @@ type AgentTaskResponse struct {
 	ReassignedToTaskID       string                 `json:"reassigned_to_task_id,omitempty"`
 	ReassignedToAgentID      string                 `json:"reassigned_to_agent_id,omitempty"`
 	CancelledBy              *TaskCancellationActor `json:"cancelled_by,omitempty"`
+	MemoryJobID              string                 `json:"memory_job_id,omitempty"`
+	// ProjectMemory is an immutable snapshot handed to the agent at claim time.
+	// The daemon renders it into the brief and writes it to the task's memory
+	// directory. Absent for memory review tasks and workspaces without memory.
+	ProjectMemory *projectmemory.Snapshot `json:"project_memory,omitempty"`
 
 	ID                   string                 `json:"id"`
 	AgentID              string                 `json:"agent_id"`

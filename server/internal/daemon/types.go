@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"github.com/multica-ai/multica/server/pkg/projectmemory"
 	"encoding/json"
 
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
@@ -227,6 +228,8 @@ type Task struct {
 	// Empty or non-task-scoped values are fatal for writable agent tasks; the
 	// daemon must not fall back to its own token. See MUL-3292.
 	AuthToken string `json:"auth_token,omitempty"`
+	MemoryJobID   string                  `json:"memory_job_id,omitempty"`
+	ProjectMemory *projectmemory.Snapshot `json:"project_memory,omitempty"`
 }
 
 // ChatAttachmentMeta is the structured attachment metadata the daemon

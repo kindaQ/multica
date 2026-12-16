@@ -14,7 +14,7 @@ import (
 const createWorkspace = `-- name: CreateWorkspace :one
 INSERT INTO workspace (name, slug, description, context, issue_prefix)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, deletion_pending_at
+RETURNING id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, deletion_pending_at, memory_revision, memory_auto_after
 `
 
 type CreateWorkspaceParams struct {
@@ -49,6 +49,8 @@ func (q *Queries) CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams
 		&i.AvatarUrl,
 		&i.AttributionFailClosed,
 		&i.DeletionPendingAt,
+		&i.MemoryRevision,
+		&i.MemoryAutoAfter,
 	)
 	return i, err
 }
@@ -250,7 +252,7 @@ func (q *Queries) GetDaemonWorkspace(ctx context.Context, id pgtype.UUID) (GetDa
 }
 
 const getWorkspace = `-- name: GetWorkspace :one
-SELECT id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, deletion_pending_at FROM workspace
+SELECT id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, deletion_pending_at, memory_revision, memory_auto_after FROM workspace
 WHERE id = $1
 `
 
@@ -272,6 +274,8 @@ func (q *Queries) GetWorkspace(ctx context.Context, id pgtype.UUID) (Workspace, 
 		&i.AvatarUrl,
 		&i.AttributionFailClosed,
 		&i.DeletionPendingAt,
+		&i.MemoryRevision,
+		&i.MemoryAutoAfter,
 	)
 	return i, err
 }
@@ -291,7 +295,7 @@ func (q *Queries) GetWorkspaceAttributionFailClosed(ctx context.Context, id pgty
 }
 
 const getWorkspaceBySlug = `-- name: GetWorkspaceBySlug :one
-SELECT id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, deletion_pending_at FROM workspace
+SELECT id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, deletion_pending_at, memory_revision, memory_auto_after FROM workspace
 WHERE slug = $1
 `
 
@@ -313,6 +317,8 @@ func (q *Queries) GetWorkspaceBySlug(ctx context.Context, slug string) (Workspac
 		&i.AvatarUrl,
 		&i.AttributionFailClosed,
 		&i.DeletionPendingAt,
+		&i.MemoryRevision,
+		&i.MemoryAutoAfter,
 	)
 	return i, err
 }
@@ -570,7 +576,7 @@ UPDATE workspace SET
     avatar_url = COALESCE($8, avatar_url),
     updated_at = now()
 WHERE id = $1
-RETURNING id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, deletion_pending_at
+RETURNING id, name, slug, description, settings, created_at, updated_at, context, repos, issue_prefix, issue_counter, avatar_url, attribution_fail_closed, deletion_pending_at, memory_revision, memory_auto_after
 `
 
 type UpdateWorkspaceParams struct {
@@ -611,6 +617,8 @@ func (q *Queries) UpdateWorkspace(ctx context.Context, arg UpdateWorkspaceParams
 		&i.AvatarUrl,
 		&i.AttributionFailClosed,
 		&i.DeletionPendingAt,
+		&i.MemoryRevision,
+		&i.MemoryAutoAfter,
 	)
 	return i, err
 }

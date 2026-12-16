@@ -140,6 +140,18 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"834_memory_identity":                                       "memory_identity_idx",
+	"835_memory_key":                                            "memory_key_idx",
+	"836_memory_history":                                        "memory_history_idx",
+	"837_memory_job_identity":                                   "memory_job_identity_idx",
+	"838_memory_job_source":                                     "memory_job_source_idx",
+	"839_memory_job_due":                                        "memory_job_due_idx",
+	"840_memory_manager":                                        "memory_manager_idx",
+	"842_workspace_memory_key":                                  "workspace_memory_key",
+	"844_memory_interaction_identity":                           "memory_interaction_identity",
+	"845_memory_interaction_id":                                 "memory_interaction_id",
+	"846_memory_interaction_job":                                "memory_interaction_job",
+	"849_memory_review_result_index":                            "memory_revision_task_idx",
 	"832_activity_log_status_changed_idx":                       "idx_activity_log_status_changed",
 	"831_cli_login_code_consumed_idx":                           "idx_cli_login_code_consumed",
 	"830_cli_login_code_unredeemed_expires_idx":                 "idx_cli_login_code_unredeemed_expires",

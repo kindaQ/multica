@@ -29,6 +29,7 @@ type ProjectResponse struct {
 	Title       string  `json:"title"`
 	Description *string `json:"description"`
 	Icon        *string `json:"icon"`
+	MemoryPreview *string `json:"memory_preview,omitempty"`
 	Status      string  `json:"status"`
 	Priority    string  `json:"priority"`
 	LeadType    *string `json:"lead_type"`
@@ -318,6 +319,7 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 	// Batch-fetch issue stats and resource counts for all projects
 	statsMap := map[string]db.GetProjectIssueStatsRow{}
 	resourceCountMap := make(map[string]int64)
+	previewMap := map[string]*string{}
 	if len(projects) > 0 {
 		projectIDs := make([]pgtype.UUID, len(projects))
 		for i, p := range projects {
@@ -330,6 +332,13 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 				resourceCountMap[uuidToString(c.ProjectID)] = c.ResourceCount
 			}
 		}
+		previews, err := h.Queries.GetProjectMemoryPreviews(r.Context(), db.GetProjectMemoryPreviewsParams{WorkspaceID: wsUUID, ProjectIds: projectIDs})
+		if err == nil {
+			for _, row := range previews {
+				preview := row.Preview
+				previewMap[uuidToString(row.ProjectID)] = &preview
+			}
+		}
 	}
 
 	resp := make([]ProjectResponse, len(projects))
@@ -339,6 +348,11 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 			applyProjectIssueStats(&resp[i], p.UpdatedAt, s)
 		}
 		resp[i].ResourceCount = resourceCountMap[resp[i].ID]
+		preview := ""
+		if p, ok := previewMap[resp[i].ID]; ok {
+			preview = *p
+		}
+		resp[i].MemoryPreview = &preview
 	}
 	sortProjectResponses(resp, query.sort, query.desc)
 	total := len(resp)

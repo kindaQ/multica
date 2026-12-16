@@ -128,6 +128,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"mcp_oauth_grant":                    workspaceDelete,
 	"mcp_oauth_token":                    workspaceDelete,
 	"mcp_call_log":                       workspaceDelete,
+	"memory_interaction":                 workspaceDelete,
 	"workspace_mcp_server":               workspaceDelete,
 	"workspace_object_purge":             workspaceDeleteSettle, // Durable purge intent for the deleted workspace's stored objects.
 	"notification_preference":            workspaceDelete,
@@ -142,6 +143,9 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"plugin_package_version":             workspaceDelete,
 	"plugin_package_file":                workspaceDelete,
 	"project":                            workspaceDelete,
+	"project_memory":                     workspaceDelete,
+	"project_memory_job":                 workspaceDelete,
+	"project_memory_revision":            workspaceDelete,
 	"project_folder":                     workspaceDelete,
 	"project_member":                     workspaceDelete,
 	"project_subscriber":                 workspaceDelete,

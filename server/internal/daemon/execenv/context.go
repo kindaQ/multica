@@ -200,6 +200,9 @@ func writeContextFilesTracked(workDir, provider string, ctx TaskContextForEnv, m
 		return preparedSkillNames, fmt.Errorf("write project resources: %w", err)
 	}
 
+	if err := writeProjectMemory(workDir, ctx, manifest); err != nil {
+		return nil, err
+	}
 	return preparedSkillNames, nil
 }
 
@@ -1043,4 +1046,35 @@ func writeSkillFilesWithNamesTracked(skillsDir string, skills []SkillContextForE
 	}
 
 	return preparedSkillNames, nil
+}
+
+// writeProjectMemory stores immutable project/revision snapshots; the prompt carries
+// the authoritative current version even when a local directory already has a file.
+func writeProjectMemory(workDir string, ctx TaskContextForEnv, manifest *sidecarManifest) error {
+	if ctx.ProjectMemory == nil {
+		return nil
+	}
+	if ctx.ProjectMemory.TaskID == "" || filepath.Base(ctx.ProjectMemory.TaskID) != ctx.ProjectMemory.TaskID || ctx.ProjectMemory.TaskID == ".." {
+		return fmt.Errorf("invalid memory task identity")
+	}
+	dir := filepath.Join(workDir, ".multica", "project", "memory", ctx.ProjectMemory.TaskID)
+	if err := recordMkdirAll(dir, 0700, manifest); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(ctx.ProjectMemory, "", "  ")
+	if err != nil {
+		return err
+	}
+	name := fmt.Sprintf("%s-v%d.json", ctx.ProjectMemory.ProjectID, ctx.ProjectMemory.Revision)
+	if ctx.ProjectMemory.WorkspaceID != "" {
+		name = fmt.Sprintf("%s-w%d-%s-v%d.json", ctx.ProjectMemory.WorkspaceID, ctx.ProjectMemory.WorkspaceRevision, ctx.ProjectMemory.ProjectID, ctx.ProjectMemory.Revision)
+	}
+	if filepath.Base(name) != name {
+		return fmt.Errorf("invalid project memory identity")
+	}
+	err = recordWriteFile(filepath.Join(dir, name), data, 0600, manifest)
+	if errors.Is(err, errPathPreExists) {
+		return nil
+	}
+	return err
 }

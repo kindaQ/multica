@@ -544,6 +544,10 @@ func (h *Handler) UpdateWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Settings != nil {
 		if incoming, ok := req.Settings.(map[string]any); ok {
+			if err := validateMemoryWorkspaceSettings(incoming); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
 			if err := validateAgentGitIdentityModeSetting(incoming); err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
@@ -594,7 +598,25 @@ func (h *Handler) UpdateWorkspace(w http.ResponseWriter, r *http.Request) {
 		params.AvatarUrl = pgtype.Text{String: accepted, Valid: true}
 	}
 
-	ws, err := h.Queries.UpdateWorkspace(r.Context(), params)
+	// Memory settings share the workspace lock with memory dispatch. Turning
+	// extraction off must cancel queued reviews and reset the activation clock;
+	// the dedicated helper does that inside the same transaction as the update.
+	updatesMemorySetting := false
+	if req.Settings != nil {
+		if incoming, ok := req.Settings.(map[string]any); ok {
+			_, updatesMemorySetting = incoming["project_memory_enabled"]
+			if !updatesMemorySetting {
+				_, updatesMemorySetting = incoming["memory_manager_runtime_id"]
+			}
+		}
+	}
+	var ws db.Workspace
+	var err error
+	if updatesMemorySetting {
+		ws, err = h.updateWorkspaceMemorySettings(r.Context(), params)
+	} else {
+		ws, err = h.Queries.UpdateWorkspace(r.Context(), params)
+	}
 	if err != nil {
 		slog.Warn("update workspace failed", append(logger.RequestAttrs(r), "error", err, "workspace_id", id)...)
 		writeError(w, http.StatusInternalServerError, "failed to update workspace")

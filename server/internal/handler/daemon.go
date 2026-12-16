@@ -40,6 +40,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/agent"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
+	"github.com/multica-ai/multica/server/pkg/projectmemory"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/redact"
 	"github.com/multica-ai/multica/server/pkg/skillbundle"
@@ -3431,6 +3432,15 @@ func claimResponseAgentIdentityMatches(resp AgentTaskResponse) bool {
 func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQueue, runtime db.AgentRuntime, runtimeID, runtimeWorkspaceID string) (resp AgentTaskResponse, deliveredCommentIDs []pgtype.UUID, issueSnapshot []byte, agentSkillCount, builtinSkillCount int, failure *claimBuildFailure) {
 	// Build response with fresh agent data (name + skills + custom_env + custom_args).
 	resp = taskToResponse(*task, runtimeWorkspaceID)
+	// Memory review tasks carry their job identity in the task context, not in
+	// a dedicated column. Surface it so the daemon routes them to the memory
+	// brief instead of treating them as ordinary issue work.
+	if run, ok := projectmemory.ParseRun(task.Context); ok {
+		resp.MemoryJobID = run.JobID
+		if resp.ProjectID == "" && run.ProjectID != "" {
+			resp.ProjectID = run.ProjectID
+		}
+	}
 	// Installed daemons treat a non-empty claim `squad_id` as a quick-create
 	// squad-leader signal (daemon/prompt.go:taskIsSquadLeader). Clear the row's
 	// attribution SquadID here so non-leader squad member runs are never promoted
@@ -4985,7 +4995,43 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		resp.InitiatorGitEmail = originator.GitEmail
 	}
 
+	// Hand the agent an immutable project-memory snapshot for this run. Skip
+	// memory review tasks (the manager agent) so a review never recalls its own
+	// output, and skip workspaces that have not turned memory on. A failure to
+	// build the snapshot is non-fatal: the run proceeds without recalled memory
+	// rather than losing the task.
+	h.attachClaimProjectMemory(r.Context(), task, &resp)
+
 	return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, nil
+}
+
+// attachClaimProjectMemory loads the memory snapshot a claimed task should
+// see and attaches it to the claim response. The daemon renders it into the
+// brief and writes it into the task's memory directory. Memory review tasks
+// are excluded, and a workspace that has not enabled memory gets nothing.
+func (h *Handler) attachClaimProjectMemory(ctx context.Context, task *db.AgentTaskQueue, resp *AgentTaskResponse) {
+	if resp.WorkspaceID == "" {
+		return
+	}
+	agentRow, err := h.Queries.GetAgent(ctx, task.AgentID)
+	if err == nil && agentRow.SystemKey.String == "project_memory_manager" {
+		return
+	}
+	workspace, err := h.Queries.GetWorkspace(ctx, parseUUID(resp.WorkspaceID))
+	if err != nil || !projectmemory.AutomaticEnabled(workspace.Settings) {
+		return
+	}
+	var projectID pgtype.UUID
+	if resp.ProjectID != "" {
+		projectID = parseUUID(resp.ProjectID)
+	}
+	snapshot, err := h.TaskService.ProjectMemorySnapshot(ctx, parseUUID(resp.WorkspaceID), projectID, resp.ThreadName)
+	if err != nil {
+		slog.Warn("claim: could not load project memory snapshot",
+			"task_id", uuidToString(task.ID), "workspace_id", resp.WorkspaceID, "error", err)
+		return
+	}
+	resp.ProjectMemory = &snapshot
 }
 
 // worktreeClaimBlockReason returns a user-facing reason when this runtime must

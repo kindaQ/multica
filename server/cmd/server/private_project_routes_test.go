@@ -40,6 +40,8 @@ type privateRouteResolver func(f *privateRouteFixture, caller string) string
 var projectScopedRouteParams = map[string]privateRouteResolver{
 	"projects/{id}":                    func(f *privateRouteFixture, _ string) string { return f.projectID },
 	"resources/{resourceId}":           func(f *privateRouteFixture, _ string) string { return f.projectResource() },
+	"memories/{memoryId}":              func(f *privateRouteFixture, _ string) string { return f.projectMemory() },
+	"jobs/{jobId}":                     func(f *privateRouteFixture, _ string) string { return f.memoryJob() },
 	"issue-views/{id}":                 func(f *privateRouteFixture, _ string) string { return f.projectView() },
 	"issues/{id}":                      func(f *privateRouteFixture, _ string) string { return f.issue() },
 	"comments/{commentId}":             func(f *privateRouteFixture, _ string) string { return f.comment() },
@@ -72,7 +74,7 @@ type outsideProjectParam struct {
 // it cannot name a private project's object. A route declaring only these is
 // not probed.
 var routeParamsOutsideProjects = map[string]outsideProjectParam{
-	"workspaces/{id}":                {why: "the workspace itself"},
+	"workspaces/{id}":                {why: "the workspace itself", value: func(f *privateRouteFixture) string { return f.fx.WorkspaceID }},
 	"members/{memberId}":             {why: "a workspace membership"},
 	"invitations/{id}":               {why: "the caller's own workspace invitation"},
 	"invitations/{invitationId}":     {why: "a workspace invitation"},
@@ -107,6 +109,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"properties/{propertyId}":        {why: "a workspace issue property definition", value: func(f *privateRouteFixture) string { return f.shared.propertyID }},
 	"quick-actions/{id}":             {why: "a workspace quick action"},
 	"quick-actions/{quickActionId}":  {why: "a workspace quick action", value: func(f *privateRouteFixture) string { return f.shared.quickActionID }},
+	"shared-memories/{memoryId}":     {why: "a workspace shared memory", value: func(f *privateRouteFixture) string { return f.sharedMemory() }},
 	"issue-statuses/{id}":            {why: "a workspace issue status"},
 	"issue-workflows/{id}":           {why: "a workspace workflow; the projects using it are filtered out of its payload"},
 	"handoffs/{status}":              {why: "a workflow handoff status key"},
@@ -152,8 +155,11 @@ var routePrefixesNotProbed = map[string]string{
 // privateProjectRoutesNotProbed lists routes ("METHOD pattern") declaring a
 // project-scoped parameter that the probe cannot judge, each with the reason.
 var privateProjectRoutesNotProbed = map[string]string{
-	"GET /api/attachments/{id}/signed-download": "the signed URL is the credential, not a session; it is minted only by the attachment routes probed here",
-	"POST /api/projects/{id}/join":              "the workspace owner's way into a private project they cannot see; TestWorkspaceOwnerJoinsPrivateProject covers who may call it",
+	"GET /api/attachments/{id}/signed-download":                     "the signed URL is the credential, not a session; it is minted only by the attachment routes probed here",
+	"POST /api/projects/{id}/join":                                  "the workspace owner's way into a private project they cannot see; TestWorkspaceOwnerJoinsPrivateProject covers who may call it",
+	"POST /api/workspaces/{id}/shared-memories/jobs/{jobId}/finish": "workspace-level memory job, not scoped to a private project",
+	"POST /api/workspaces/{id}/shared-memories/jobs/{jobId}/retry":  "workspace-level memory job, not scoped to a private project",
+	"GET /api/workspaces/{id}/shared-memories/jobs/{jobId}/sources": "workspace-level memory job, not scoped to a private project",
 }
 
 // privateRouteRequest shapes the probe for a route an empty request cannot
@@ -336,6 +342,35 @@ func (f *privateRouteFixture) webhookDelivery() string {
 		return f.fx.Insert(f.t, "webhook_delivery", dbfx.Cols{
 			"workspace_id": f.fx.WorkspaceID, "autopilot_id": f.autopilot(), "trigger_id": f.autopilotTrigger(),
 			"provider": "generic", "status": "failed", "raw_body": dbfx.Raw(`'\x7b7d'::bytea`),
+		})
+	})
+}
+
+func (f *privateRouteFixture) projectMemory() string {
+	return f.once("projectMemory", func() string {
+		return f.fx.Insert(f.t, "project_memory", dbfx.Cols{
+			"workspace_id": f.fx.WorkspaceID, "project_id": f.projectID,
+			"key": "probe", "title": "Probe", "summary": "", "content": "probe",
+			"state": "active", "updated_by": f.shared.insiderID,
+		})
+	})
+}
+
+func (f *privateRouteFixture) sharedMemory() string {
+	return f.once("sharedMemory", func() string {
+		return f.fx.Insert(f.t, "project_memory", dbfx.Cols{
+			"workspace_id": f.fx.WorkspaceID,
+			"key":          "shared-probe", "title": "Shared Probe", "summary": "", "content": "probe",
+			"state": "active", "updated_by": f.shared.insiderID,
+		})
+	})
+}
+
+func (f *privateRouteFixture) memoryJob() string {
+	return f.once("memoryJob", func() string {
+		return f.fx.Insert(f.t, "project_memory_job", dbfx.Cols{
+			"workspace_id": f.fx.WorkspaceID, "project_id": f.projectID,
+			"requested_by": f.shared.insiderID, "request": "probe",
 		})
 	})
 }

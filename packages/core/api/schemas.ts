@@ -5664,3 +5664,12 @@ export const ListMcpCallLogsResponseSchema = z.object({
   next_cursor: z.string().optional(),
   can_view_workspace: z.boolean().optional().catch(false).default(false),
 }).loose();
+
+export const ProjectListResponseSchema = z.object({
+  projects: z.array(ProjectSchema.extend({
+    status: z.enum(["planned", "in_progress", "paused", "completed", "cancelled"]).catch("planned"),
+    priority: z.enum(["urgent", "high", "medium", "low", "none"]).catch("none"),
+    lead_type: z.enum(["member", "agent"]).nullable().catch(null),
+  })),
+  total: z.number(),
+});

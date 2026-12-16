@@ -1976,6 +1976,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// /v1 prevents the Public API from accepting session cookies.
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(queries, patCache, cfSigner))
+		r.Use(middleware.MemoryTaskAccess(queries))
 		r.Route(pluginBridgePrefix, func(r chi.Router) {
 			registerPluginActionRoutes(r, h)
 			// ui / manual only. `event` is dispatched by the host off the event
@@ -1986,6 +1987,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(queries, patCache, cfSigner))
+		r.Use(middleware.MemoryTaskAccess(queries))
 		r.Use(middleware.RefreshCloudFrontCookies(cfSigner))
 
 		// Plugin Action API. Called by the HOST PAGE on the signed-in user's
@@ -2110,6 +2112,16 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// see what is mounted in their workspace and which scopes
 					// it holds; install / configure / remove stay admin-only.
 					r.Get("/plugins", h.ListPlugins)
+					r.Get("/shared-memories", h.SharedMemory(h.ListProjectMemories))
+					r.Post("/shared-memories", h.SharedMemory(h.SaveProjectMemory))
+					r.Get("/shared-memories/count", h.SharedMemory(h.CountProjectMemories))
+					r.Get("/shared-memories/{memoryId}", h.SharedMemory(h.GetProjectMemory))
+					r.Put("/shared-memories/{memoryId}", h.SharedMemory(h.SaveProjectMemory))
+					r.Delete("/shared-memories/{memoryId}", h.SharedMemory(h.DeleteProjectMemory))
+					r.Post("/shared-memories/requests", h.SharedMemory(h.RequestProjectMemory))
+					r.Get("/shared-memories/jobs/{jobId}/sources", h.SharedMemory(h.ProjectMemorySources))
+					r.Post("/shared-memories/jobs/{jobId}/finish", h.SharedMemory(h.FinishProjectMemory))
+					r.Post("/shared-memories/jobs/{jobId}/retry", h.SharedMemory(h.RetryProjectMemory))
 					// One short-lived hosted surface launch. Member-visible
 					// because opening an issue is what asks for it; executable
 					// bytes stay off the authenticated app/API origin.
@@ -2124,6 +2136,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// steered by the content it works on.
 					r.With(handler.RequireHumanActor).Put("/", h.UpdateWorkspace)
 					r.With(handler.RequireHumanActor).Patch("/", h.UpdateWorkspace)
+					r.Delete("/memories", h.ClearWorkspaceMemories)
 					// Who belongs to the workspace, and with what role, is decided by a
 					// human: an agent run would otherwise manage members with its
 					// runtime owner's authority.
@@ -2679,6 +2692,16 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/activity", h.ListProjectActivity)
 					r.Put("/", h.UpdateProject)
 					r.Delete("/", h.DeleteProject)
+					r.Get("/memories", h.ListProjectMemories)
+					r.Get("/memories/count", h.CountProjectMemories)
+					r.Post("/memories", h.SaveProjectMemory)
+					r.Get("/memories/{memoryId}", h.GetProjectMemory)
+					r.Put("/memories/{memoryId}", h.SaveProjectMemory)
+					r.Delete("/memories/{memoryId}", h.DeleteProjectMemory)
+					r.Post("/memories/requests", h.RequestProjectMemory)
+					r.Get("/memories/jobs/{jobId}/sources", h.ProjectMemorySources)
+					r.Post("/memories/jobs/{jobId}/finish", h.FinishProjectMemory)
+					r.Post("/memories/jobs/{jobId}/retry", h.RetryProjectMemory)
 					r.With(handler.RequireHumanActor).Post("/join", h.JoinPrivateProject)
 					r.Post("/archive", h.ArchiveProject)
 					r.Post("/restore", h.RestoreProject)
