@@ -672,3 +672,8 @@ func LaunchHeader(agentType string) string {
 	}
 	return ""
 }
+
+// SessionController is the runtime-native handle for steering a live turn.
+type SessionController interface {
+	Steer(ctx context.Context, text, clientMessageID string) error
+}

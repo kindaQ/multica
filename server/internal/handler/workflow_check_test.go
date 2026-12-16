@@ -394,11 +394,3 @@ func TestWorkflowCheckEnqueuesSourceCompletedBeforeServiceStart(t *testing.T) {
 		t.Fatalf("checks=%d, want one for the recent source run", count)
 	}
 }
-
-
-func expectSilentExit(t *testing.T, issue string, count int) {
-	t.Helper()
-	if got := scanSilentExit(t, issue); len(got) != count {
-		t.Fatalf("candidates=%d want=%d: %+v", len(got), count, got)
-	}
-}

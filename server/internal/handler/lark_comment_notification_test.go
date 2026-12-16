@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"github.com/jackc/pgx/v5/pgtype"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -647,55 +646,4 @@ func TestFeishuFileOnIssueCommentReachesAgent(t *testing.T) {
 			}
 		})
 	}
-}
-
-type silentExitFixture struct{ issue, runtime, agent, task string }
-
-func newSilentExitFixture(t *testing.T) silentExitFixture {
-	t.Helper()
-	f := silentExitFixture{issue: dbfx.Issue(t, "silent exit", testutil.Cols{"status": "in_review"}), runtime: dbfx.Runtime(t, "watchdog")}
-	f.agent = dbfx.Agent(t, "worker", f.runtime)
-	f.task = dbfx.Task(t, f.agent, testutil.Cols{"issue_id": f.issue, "runtime_id": f.runtime, "status": "completed",
-		"created_at": testutil.Raw("now() - interval '20 minutes'"), "completed_at": testutil.Raw("now() - interval '10 minutes'"),
-		"delegated_from_task_id": testutil.Raw("gen_random_uuid()")})
-	return f
-}
-
-func (f silentExitFixture) comment(t *testing.T, content string) string {
-	return dbfx.Comment(t, f.issue, content, testutil.Cols{"author_type": "agent", "author_id": f.agent, "source_task_id": f.task})
-}
-
-
-func scanSilentExit(t *testing.T, issue string) []db.ListSilentExitCandidatesRow {
-	t.Helper()
-	rows, err := testHandler.Queries.ListSilentExitCandidates(context.Background(), db.ListSilentExitCandidatesParams{
-		WorkspaceID: parseUUID(testWorkspaceID), IssueID: parseUUID(issue), CandidateLimit: 100,
-		CompletedAfter:  pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true},
-		CompletedBefore: pgtype.Timestamptz{Time: time.Now().Add(-90 * time.Second), Valid: true},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rows
-}
-
-
-func (f silentExitFixture) delivery(t *testing.T, comment, key, status string) string {
-	t.Helper()
-	id := dbfx.Insert(t, "channel_delivery", testutil.Cols{"workspace_id": testWorkspaceID, "installation_id": testutil.Raw("gen_random_uuid()"),
-		"channel_type": "feishu", "kind": "proactive_push", "request_key": key, "route_type": "issue", "reply_policy": "issue_route",
-		"issue_id": f.issue, "agent_id": f.agent, "destination_channel_user_id": "test-user", "status": status})
-	cols := testutil.Cols{"delivery_id": id, "idempotency_key": id, "status": status}
-	if comment != "" {
-		cols["source_comment_id"] = comment
-	}
-	dbfx.Insert(t, "channel_delivery_message", cols)
-	return id
-}
-
-
-func (f silentExitFixture) event(t *testing.T, delivery, event string) {
-	t.Helper()
-	dbfx.Insert(t, "activity_log", testutil.Cols{"id": delivery, "workspace_id": testWorkspaceID, "issue_id": f.issue,
-		"actor_type": "agent", "actor_id": f.agent, "action": "channel_notification", "details": fmt.Sprintf(`{"event":%q}`, event)})
 }

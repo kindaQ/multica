@@ -1805,3 +1805,10 @@ func (c *Client) InvokeAgentPluginHook(ctx context.Context, daemonToken, taskID,
 	}
 	return response.Output, nil
 }
+
+
+func (c *Client) CompleteTaskSteer(ctx context.Context, carrierTaskID, activeTaskID string) error {
+	return c.postJSONWithRetry(ctx, fmt.Sprintf("/api/daemon/tasks/%s/steer-complete", carrierTaskID), map[string]any{
+		"active_task_id": activeTaskID,
+	}, nil, defaultTerminalRetrySchedule)
+}

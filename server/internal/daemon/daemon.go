@@ -820,6 +820,10 @@ type Daemon struct {
 	// counts tasks blocked on a local_directory path mutex. Both are diagnostic
 	// /health dimensions and must never replace activeTasks in safety barriers.
 	runningTasks      atomic.Int64
+	// activeSessionControllers maps running task ids to runtime-native
+	// controllers so websocket steering can reach a live turn.
+	activeSessionControllers sync.Map
+	steeringCarriers         sync.Map
 	resourceWaitTasks atomic.Int64
 	// taskSummariesMu guards activeTaskSummaries and recentTaskSummaries so
 	// /health can snapshot sanitized task metadata without contending with d.mu.
@@ -12692,4 +12696,46 @@ func defaultArgsForProvider(cfg Config, provider string) []string {
 		return nil
 	}
 	return append([]string(nil), args...)
+}
+
+type activeSessionController struct {
+	controller agent.SessionController
+	mu         sync.Mutex
+	cond       *sync.Cond
+	closing    bool
+	inFlight   int
+}
+
+func newActiveSessionController(controller agent.SessionController) *activeSessionController {
+	state := &activeSessionController{controller: controller}
+	state.cond = sync.NewCond(&state.mu)
+	return state
+}
+
+func (s *activeSessionController) acquire() (agent.SessionController, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return nil, false
+	}
+	s.inFlight++
+	return s.controller, true
+}
+
+func (s *activeSessionController) release() {
+	s.mu.Lock()
+	s.inFlight--
+	if s.inFlight == 0 {
+		s.cond.Broadcast()
+	}
+	s.mu.Unlock()
+}
+
+func (s *activeSessionController) closeAndWait() {
+	s.mu.Lock()
+	s.closing = true
+	for s.inFlight > 0 {
+		s.cond.Wait()
+	}
+	s.mu.Unlock()
 }

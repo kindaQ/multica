@@ -579,3 +579,68 @@ func sleepWithContextOrRuntimeChange(ctx context.Context, d time.Duration, runti
 		return nil
 	}
 }
+
+
+func (d *Daemon) handleTaskSteerAvailable(parent context.Context, payload protocol.TaskSteerAvailablePayload) {
+	if payload.InputID != "" {
+		d.handleIssueSteer(parent, payload)
+		return
+	}
+	if payload.ActiveTaskID == "" || payload.CarrierTaskID == "" || strings.TrimSpace(payload.Content) == "" {
+		return
+	}
+	if _, loaded := d.steeringCarriers.LoadOrStore(payload.CarrierTaskID, struct{}{}); loaded {
+		return
+	}
+	controllerValue, ok := d.activeSessionControllers.Load(payload.ActiveTaskID)
+	if !ok {
+		// The durable carrier stays queued. It will execute normally after the
+		// active task finishes, which is also the fallback for an old runtime or
+		// a hint that raced provider startup/teardown.
+		d.steeringCarriers.Delete(payload.CarrierTaskID)
+		return
+	}
+	controllerState, ok := controllerValue.(*activeSessionController)
+	if !ok {
+		d.steeringCarriers.Delete(payload.CarrierTaskID)
+		return
+	}
+	controller, ok := controllerState.acquire()
+	if !ok {
+		d.steeringCarriers.Delete(payload.CarrierTaskID)
+		return
+	}
+	defer controllerState.release()
+	steerCtx, cancel := context.WithTimeout(parent, 20*time.Second)
+	err := controller.Steer(steerCtx, payload.Content, payload.ClientMessageID)
+	cancel()
+	if err != nil {
+		d.logger.Info("live task steer unavailable; carrier remains queued",
+			"active_task_id", payload.ActiveTaskID,
+			"carrier_task_id", payload.CarrierTaskID,
+			"error", err,
+		)
+		d.steeringCarriers.Delete(payload.CarrierTaskID)
+		return
+	}
+
+	// Codex has accepted the input. Retiring the carrier is now a terminal
+	// callback and gets the same retry treatment as task completion, so a brief
+	// server outage does not later execute the message a second time.
+	completeCtx, completeCancel := context.WithTimeout(context.Background(), 45*time.Second)
+	err = d.client.CompleteTaskSteer(completeCtx, payload.CarrierTaskID, payload.ActiveTaskID)
+	completeCancel()
+	if err != nil {
+		d.logger.Error("live task steer accepted but carrier retirement failed",
+			"active_task_id", payload.ActiveTaskID,
+			"carrier_task_id", payload.CarrierTaskID,
+			"error", err,
+		)
+		return
+	}
+	d.logger.Info("queued chat task steered into active Codex turn",
+		"active_task_id", payload.ActiveTaskID,
+		"carrier_task_id", payload.CarrierTaskID,
+	)
+	time.AfterFunc(24*time.Hour, func() { d.steeringCarriers.Delete(payload.CarrierTaskID) })
+}
