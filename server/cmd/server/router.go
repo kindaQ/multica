@@ -1593,6 +1593,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/tasks/{taskId}/wait-local-directory", h.MarkTaskWaitingLocalDirectory)
 		r.Post("/tasks/{taskId}/progress", h.ReportTaskProgress)
 		r.Post("/tasks/{taskId}/complete", h.CompleteTask)
+		r.Get("/tasks/{taskId}/workflow/actions", h.GetTaskWorkflowActions)
+		r.Post("/tasks/{taskId}/workflow/results", h.SubmitTaskWorkflowResult)
+		r.Post("/tasks/{taskId}/workflow/human-responses", h.SubmitTaskWorkflowHumanResponse)
+		r.Post("/tasks/{taskId}/workflow/actions/{actionId}", h.UpdateTaskWorkflowAction)
 		r.Post("/tasks/{taskId}/fail", h.FailTask)
 		r.Post("/tasks/{taskId}/usage", h.ReportTaskUsage)
 		r.Post("/tasks/{taskId}/messages", h.ReportTaskMessages)
@@ -1989,6 +1993,23 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// --- Workspace-scoped routes (all require workspace membership) ---
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.RequireWorkspaceMember(queries))
+
+			r.Route("/api/workflows", func(r chi.Router) {
+				r.Get("/releases", h.ListWorkflowReleases)
+				r.Post("/releases", h.PublishWorkflowRelease)
+				r.Get("/releases/{releaseId}", h.GetWorkflowRelease)
+				r.Get("/releases/{releaseId}/stages/{stageKey}", h.GetWorkflowStageResources)
+				r.Get("/releases/{releaseId}/files", h.GetWorkflowReleaseFile)
+				r.Post("/releases/{releaseId}/enable", h.EnableWorkflowRelease)
+				r.Get("/context", h.GetWorkflowContext)
+				r.Post("/results", h.SubmitWorkflowResult)
+				r.Get("/instances", h.ListWorkflows)
+				r.Post("/instances", h.StartWorkflow)
+				r.Get("/instances/{instanceId}", h.GetWorkflow)
+				r.Post("/instances/{instanceId}/human-responses", h.WorkflowHumanResponse)
+				r.Post("/instances/{instanceId}/action-resolutions", h.ResolveWorkflowAction)
+				r.Post("/instances/{instanceId}/cancel", h.CancelWorkflow)
+			})
 
 			// Assignee frequency
 			r.Get("/api/assignee-frequency", h.GetAssigneeFrequency)

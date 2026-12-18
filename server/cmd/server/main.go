@@ -769,6 +769,7 @@ func main() {
 	if replicaPool != nil {
 		go runDBStatsLogger(sweepCtx, "replica", replicaPool)
 	}
+	go h.RunWorkflowNotifications(sweepCtx)
 	if h.WebhookDeliveryWorker != nil {
 		go h.WebhookDeliveryWorker.Run(sweepCtx)
 	}

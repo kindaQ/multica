@@ -3465,6 +3465,10 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if errors.Is(err, service.ErrWorkflowConflict) || errors.Is(err, service.ErrWorkflowForbidden) {
+		workflowError(w, err)
+		return
+	}
 	if errors.Is(err, service.ErrParentIssueNotFound) {
 		writeError(w, http.StatusBadRequest, "parent issue not found in this workspace")
 		return
@@ -3634,7 +3638,7 @@ func refreshUntouchedNullableIssueParams(params *db.UpdateIssueParams, current d
 
 var errIssueFieldConflict = errors.New("issue text field conflict")
 
-func (h *Handler) updateIssueAtomically(ctx context.Context, workspaceID pgtype.UUID, params db.UpdateIssueParams, rawFields map[string]json.RawMessage, titleBase, descriptionBase *string, attachmentIDs []pgtype.UUID, statusKey string) (db.Issue, db.Issue, bool, error) {
+func (h *Handler) updateIssueAtomically(ctx context.Context, workspaceID pgtype.UUID, params db.UpdateIssueParams, rawFields map[string]json.RawMessage, titleBase, descriptionBase *string, attachmentIDs []pgtype.UUID, statusKey string, hooks ...func(pgx.Tx, *db.Queries, db.Issue, db.Issue) error) (db.Issue, db.Issue, bool, error) {
 	if h.TxStarter == nil {
 		return db.Issue{}, db.Issue{}, false, errors.New("atomic issue update requires transaction starter")
 	}
@@ -3643,6 +3647,13 @@ func (h *Handler) updateIssueAtomically(ctx context.Context, workspaceID pgtype.
 		return db.Issue{}, db.Issue{}, false, fmt.Errorf("begin atomic issue update: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	if len(hooks) > 0 {
+		// The workflow start path takes workspace then root locks. Preserve
+		// that order before this native update takes the issue row lock.
+		if _, err := h.Queries.WithTx(tx).LockWorkflowWorkspace(ctx, workspaceID); err != nil {
+			return db.Issue{}, db.Issue{}, false, err
+		}
+	}
 
 	qtx := h.Queries.WithTx(tx)
 	// This path opens its own transaction, so it carries the archive-race guard
@@ -3733,6 +3744,17 @@ func (h *Handler) updateIssueAtomically(ctx context.Context, workspaceID pgtype.
 			}
 		}
 	}
+	for _, hook := range hooks {
+		if err := hook(tx, qtx, current, issue); err != nil {
+			return db.Issue{}, current, false, err
+		}
+	}
+	if len(hooks) > 0 {
+		issue, err = qtx.GetIssueInWorkspace(ctx, db.GetIssueInWorkspaceParams{WorkspaceID: workspaceID, ID: issue.ID})
+		if err != nil {
+			return db.Issue{}, current, false, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return db.Issue{}, current, false, fmt.Errorf("commit atomic issue update: %w", err)
 	}
@@ -3766,6 +3788,9 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	// Track which fields were explicitly present in JSON (even if null)
 	var rawFields map[string]json.RawMessage
 	json.Unmarshal(bodyBytes, &rawFields)
+	if !h.allowWorkflowIssueMutation(w, r, prevIssue, rawFields) {
+		return
+	}
 
 	if prevIssue.TriageState.Valid {
 		if field := triageLockedField(rawFields); field != "" {
@@ -3976,10 +4001,46 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 
 	var issue db.Issue
 	attachmentsChanged := false
-	if req.Description != nil || req.TitleBase != nil || req.DescriptionBase != nil || len(attachmentIDs) > 0 {
+	actorType, actorID := h.resolveActor(r, userID, workspaceID)
+	workflowEnabled, workflowHandled := false, false
+	var workflowTask db.AgentTaskQueue
+	if h.WorkflowService != nil {
+		_, enableErr := h.Queries.GetEnabledWorkflowRelease(r.Context(), prevIssue.WorkspaceID)
+		if enableErr != nil && !errors.Is(enableErr, pgx.ErrNoRows) {
+			writeError(w, http.StatusInternalServerError, "cannot load workspace workflow")
+			return
+		}
+		workflowEnabled = enableErr == nil
+	}
+	var workflowHooks []func(pgx.Tx, *db.Queries, db.Issue, db.Issue) error
+	if workflowEnabled && !req.SuppressRun {
+		workflowHooks = append(workflowHooks, func(tx pgx.Tx, q *db.Queries, before, after db.Issue) error {
+			issueService := *h.IssueService
+			issueService.Queries = q
+			changed := before.AssigneeType != after.AssigneeType || before.AssigneeID != after.AssigneeID
+			trigger, shouldRun := issueService.WillEnqueueRun(r.Context(), service.IssueTriggerInput{Issue: after, PrevStatus: before.Status, AssigneeChanged: changed, StatusChanged: before.Status != after.Status}, h.issueTriggerWriteProbe(r, actorType, actorID, after))
+			if !shouldRun {
+				return nil
+			}
+			workflow := *h.WorkflowService
+			workflow.Queries = q
+			workflow.TxStarter = tx
+			workflow.Tasks = nil
+			workflow.Bus = nil
+			squadID := pgtype.UUID{}
+			if trigger.AssigneeType == "squad" {
+				squadID = after.AssigneeID
+			}
+			originator := parseUUID(h.invokeOriginatorFromRequest(r, actorType, actorID))
+			var startErr error
+			workflowTask, workflowHandled, startErr = workflow.DispatchAssignment(r.Context(), after, trigger.AgentID, squadID, pgtype.UUID{}, originator)
+			return startErr
+		})
+	}
+	if workflowEnabled || req.Description != nil || req.TitleBase != nil || req.DescriptionBase != nil || len(attachmentIDs) > 0 {
 		var lockedPrev db.Issue
 		issue, lockedPrev, attachmentsChanged, err = h.updateIssueAtomically(
-			r.Context(), prevIssue.WorkspaceID, params, rawFields, req.TitleBase, req.DescriptionBase, attachmentIDs, statusKeyForGuard,
+			r.Context(), prevIssue.WorkspaceID, params, rawFields, req.TitleBase, req.DescriptionBase, attachmentIDs, statusKeyForGuard, workflowHooks...,
 		)
 		if lockedPrev.ID.Valid {
 			prevIssue = lockedPrev
@@ -3988,6 +4049,10 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 		issue, err = h.updateIssueWithStatusGuard(r.Context(), prevIssue.WorkspaceID, statusKeyForGuard, params)
 	}
 	if err != nil {
+		if errors.Is(err, service.ErrWorkflowConflict) || errors.Is(err, service.ErrWorkflowForbidden) {
+			workflowError(w, err)
+			return
+		}
 		if writeIssueStatusRaceError(w, err) {
 			return
 		}
@@ -4010,8 +4075,9 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Determine actor identity: agent (via X-Agent-ID header) or member.
-	actorType, actorID := h.resolveActor(r, userID, workspaceID)
+	if workflowHandled {
+		h.WorkflowService.AssignmentCommitted(r.Context(), issue.WorkspaceID, workflowTask)
+	}
 
 	prefix := h.getIssuePrefix(r.Context(), issue.WorkspaceID)
 	resp := issueToResponse(issue, prefix)
@@ -4096,7 +4162,7 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 			StatusChanged:   statusChanged,
 		},
 		h.issueTriggerWriteProbe(r, actorType, actorID, issue),
-	); ok && !req.SuppressRun {
+	); ok && !req.SuppressRun && !workflowHandled {
 		h.dispatchIssueRun(r.Context(), issue, trigger, actorType, actorID, req.HandoffNote)
 	}
 
@@ -4171,7 +4237,7 @@ func (h *Handler) validateAssigneePair(ctx context.Context, r *http.Request, wor
 			// mode (MUL-6380 / GH #7180).
 			return http.StatusForbidden, "you do not have permission to assign work to this agent"
 		}
-		return 0, ""
+		return h.validateWorkflowAssignee(ctx, r, wsUUID, assigneeType.String, assigneeID, actorType, actorID)
 	case "squad":
 		squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{
 			ID:          assigneeID,
@@ -4194,7 +4260,7 @@ func (h *Handler) validateAssigneePair(ctx context.Context, r *http.Request, wor
 			// avoids disclosing the leader agent's permission mode.
 			return http.StatusForbidden, "you do not have permission to assign work to this squad"
 		}
-		return 0, ""
+		return h.validateWorkflowAssignee(ctx, r, wsUUID, assigneeType.String, assigneeID, actorType, actorID)
 	default:
 		return http.StatusBadRequest, "assignee_type must be 'member', 'agent', or 'squad'"
 	}
@@ -4322,6 +4388,9 @@ func (h *Handler) DeleteIssue(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !h.allowWorkflowIssueDelete(w, r.Context(), issue) {
+		return
+	}
 
 	h.TaskService.CancelTasksForIssue(r.Context(), issue.ID)
 	// Fail any linked autopilot runs before delete (ON DELETE SET NULL clears issue_id).
@@ -4404,6 +4473,18 @@ func (h *Handler) deleteIssuesAndCollectAttachmentURLs(ctx context.Context, issu
 		}
 		for _, duplicate := range cleared {
 			result.ClearedDuplicates = append(result.ClearedDuplicates, clearedDuplicate{Issue: duplicate, Original: issue})
+		}
+		workflows, workflowErr := qtx.ListWorkflowInstancesForIssue(ctx, db.ListWorkflowInstancesForIssueParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID})
+		if workflowErr != nil {
+			return issueDeleteResult{}, workflowErr
+		}
+		for _, workflow := range workflows {
+			if workflow.Status != "completed" && workflow.Status != "cancelled" {
+				return issueDeleteResult{}, fmt.Errorf("cancel the active workflow before deleting its issue")
+			}
+		}
+		if err := qtx.DeleteWorkflowDataForIssue(ctx, db.DeleteWorkflowDataForIssueParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID}); err != nil {
+			return issueDeleteResult{}, err
 		}
 		attachmentURLs, err := qtx.ListAttachmentURLsByIssueOrComments(ctx, issue.ID)
 		if err != nil {
@@ -4609,6 +4690,18 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 	// One Resolver for the whole batch — a per-issue filler would query the
 	// catalog once per custom-status row. (MUL-6243)
 	fillBatch := h.newStatusCategoryFiller(r.Context(), wsUUID)
+	if isMachineCredentialActor(r) {
+		for _, id := range req.IssueIDs {
+			parsed, err := util.ParseUUID(id)
+			if err != nil {
+				continue
+			}
+			issue, err := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{WorkspaceID: wsUUID, ID: parsed})
+			if err == nil && !h.allowWorkflowIssueMutation(w, r, issue, rawUpdates) {
+				return
+			}
+		}
+	}
 	// Parents whose sub-issues changed this batch. Their rules are evaluated
 	// once after the loop against the final state (MUL-4155), not per child
 	// against a mid-batch snapshot.
@@ -4896,8 +4989,13 @@ func (h *Handler) BatchDeleteIssues(w http.ResponseWriter, r *http.Request) {
 		}
 
 		seenIssueIDs[issueUUID] = struct{}{}
+		if !h.allowWorkflowIssueDelete(w, r.Context(), issue) {
+			return
+		}
 		issues = append(issues, issue)
 		excludedIDs = append(excludedIDs, issue.ID)
+	}
+	for _, issue := range issues {
 		h.TaskService.CancelTasksForIssue(r.Context(), issue.ID)
 		_ = h.AutopilotService.FailAutopilotRunsByIssue(r.Context(), issue.ID)
 	}

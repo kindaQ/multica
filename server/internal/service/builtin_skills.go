@@ -32,8 +32,8 @@ const (
 const PlatformSkillName = "multica-platform"
 
 // builtinSkillSystemKey restricts a built-in skill to one product-defined
-// agent, keyed by that agent's system key. A skill absent from this map is
-// universal and every agent receives it.
+// agent, keyed by that agent's system key. Workflow guidance is selected
+// separately for tasks in workspaces with an enabled workflow.
 //
 // The scoping exists because a built-in skill costs every agent that receives
 // it: its description sits in the always-loaded skill listing, and its files
@@ -89,8 +89,22 @@ func (s *TaskService) AllBuiltinSkills() []AgentSkillData {
 	return append(loadBuiltinSkillDirs(func(string) bool { return true }), legacyRedirectSkills()...)
 }
 
+const workflowSkillName = "multica-managed-workflows"
+
+// WorkflowBuiltinSkills adds the stage protocol only to managed runs.
+func (s *TaskService) WorkflowBuiltinSkills(agentSystemKey string, legacyRedirects bool) []AgentSkillData {
+	skills := s.BuiltinSkills(agentSystemKey, legacyRedirects)
+	if skill, ok := loadBuiltinSkill(builtinSkillsFS, builtinSkillsRoot, workflowSkillName); ok {
+		skills = append(skills, skill)
+	}
+	return skills
+}
+
 func loadBuiltinSkills(agentSystemKey string) []AgentSkillData {
 	return loadBuiltinSkillDirs(func(name string) bool {
+		if name == workflowSkillName {
+			return false
+		}
 		want, scoped := builtinSkillSystemKey[name]
 		return !scoped || want == agentSystemKey
 	})

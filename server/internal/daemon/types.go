@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
+	wf "github.com/multica-ai/multica/server/internal/workflow"
 	"github.com/multica-ai/multica/server/pkg/remotemcp"
 )
 
@@ -71,6 +72,11 @@ type Task struct {
 	// StartClaimSupported gates retries when talking to older servers.
 	StartClaimSupported  bool                   `json:"start_claim_supported,omitempty"`
 	DispatchedAt         string                 `json:"dispatched_at,omitempty"`
+	WorkflowReplyOnly    bool                   `json:"workflow_reply_only,omitempty"`
+	WorkflowStepID       string                 `json:"workflow_step_id,omitempty"`
+	ManagedWorkflow      bool                   `json:"managed_workflow,omitempty"`
+	WorkflowActionsOnly  bool                   `json:"workflow_actions_only,omitempty"`
+	WorkflowPreparation  *wf.Preparation        `json:"workflow_preparation,omitempty"`
 	ID                   string                 `json:"id"`
 	AgentID              string                 `json:"agent_id"`
 	RuntimeID            string                 `json:"runtime_id"`

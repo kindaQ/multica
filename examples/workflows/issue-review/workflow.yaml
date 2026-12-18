@@ -1,0 +1,37 @@
+api_version: multica/v1
+name: issue-review
+version: "1.0.0"
+issue_scope: root
+entry: draft
+roles: [planner, leader]
+role_instructions:
+  planner: roles/planner.md
+  leader: roles/leader.md
+
+rework_cycles:
+  revision:
+    stages: [draft, review]
+    limit: 3
+
+stages:
+  draft:
+    title: Draft acceptance criteria
+    role: planner
+    skills: [skills/workflow-stage/SKILL.md]
+    notify: false
+    transitions:
+      - outcome: completed
+        next: review
+
+  review:
+    title: Review acceptance criteria
+    role: leader
+    skills: [skills/workflow-stage/SKILL.md]
+    notify: true
+    approval_outcomes: [completed]
+    decline_next: draft
+    transitions:
+      - outcome: rework
+        next: draft
+      - outcome: completed
+        next: $done

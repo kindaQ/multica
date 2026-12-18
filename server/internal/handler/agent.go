@@ -26,6 +26,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
+	wf "github.com/multica-ai/multica/server/internal/workflow"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -362,6 +363,11 @@ type AgentTaskResponse struct {
 	CancelledByCommentChange bool                   `json:"cancelled_by_comment_change,omitempty"`
 	CancelledBy              *TaskCancellationActor `json:"cancelled_by,omitempty"`
 
+	WorkflowReplyOnly    bool                   `json:"workflow_reply_only,omitempty"`
+	WorkflowStepID       string                 `json:"workflow_step_id,omitempty"`
+	ManagedWorkflow      bool                   `json:"managed_workflow,omitempty"`
+	WorkflowActionsOnly  bool                   `json:"workflow_actions_only,omitempty"`
+	WorkflowPreparation  *wf.Preparation        `json:"workflow_preparation,omitempty"`
 	ID                   string                 `json:"id"`
 	AgentID              string                 `json:"agent_id"`
 	RuntimeID            string                 `json:"runtime_id"`

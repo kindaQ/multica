@@ -254,6 +254,12 @@ func sanitizeBriefCodeToken(s string) string {
 // comment-list bullet so the slim brief preserves the same agent
 // behaviour as the legacy brief on that path.
 func writeAvailableCommands(b *strings.Builder, ctx TaskContextForEnv) {
+	if ctx.ManagedWorkflow {
+		b.WriteString("## Available Commands\n\n")
+		b.WriteString("需要操作 Multica 时，先按需查询 `multica --help`，再查询 `multica <command> --help` 或具体子命令的 `--help`，确认参数后执行。命令可用性不代表本轮需要执行；操作范围与结果格式遵循当前任务和角色要求。\n\n")
+		b.WriteString("读取结构化结果使用 `--output json`；结果写入 stdout，提示信息写入 stderr，禁止使用 `2>&1` 合并后解析，避免误判写入失败。\n\n")
+		return
+	}
 	b.WriteString("## Available Commands\n\n")
 	b.WriteString("Prefer `--output json` for structured data. The default brief lists only the core agent loop and common issue create/update tasks; for everything else run `multica --help` or `multica <command> --help`.\n\n")
 	b.WriteString("`--output json` writes JSON to stdout; confirmations and warnings go to stderr. Do not merge them (`2>&1`) into anything that parses the output — that makes a write that SUCCEEDED look like it failed and invites a duplicate retry.\n\n")
@@ -435,6 +441,10 @@ func writeRepositories(b *strings.Builder, ctx TaskContextForEnv) {
 			line += fmt.Sprintf(" (starts from `%s`)", ref)
 		}
 		b.WriteString(line + "\n")
+	}
+	if ctx.ManagedWorkflow {
+		b.WriteString("\n按当前阶段要求选择和核对工作分支、成果版本及提交方式；保留已有修改和用户配置的 Git 身份。仓库操作参数按需查询 `multica repo checkout --help`。\n\n")
+		return
 	}
 	if pinned {
 		// A project pins a repo because its work lives on that line, so a pull
@@ -762,6 +772,10 @@ func writeWorkflowAutopilot(b *strings.Builder) {
 // it here does move brief bytes when the same agent runs leader one turn and
 // worker the next. Owner-accepted tradeoff; decision recorded in MUL-5811.
 func writeWorkflowIssue(b *strings.Builder, ctx TaskContextForEnv) {
+	if ctx.ManagedWorkflow {
+		b.WriteString("使用 `multica workflow context` 读取当前阶段要求、有效成果和用户原文，按需读取正文；完成结论前核对本轮用户补充。\n\n")
+		return
+	}
 	b.WriteString("**Every issue turn runs the same workflow.** The per-turn user message carries what triggered this run — an assignment handoff, or a triggering comment with its id and your `--parent` value — plus this issue's real id and ready-to-run context-read commands; assemble other calls from `## Available Commands`.\n\n")
 
 	b.WriteString("1. Read the issue (`multica issue get`) to understand the context.\n")
@@ -968,6 +982,11 @@ func writeInlineBlocksPolicy(b *strings.Builder) {
 // invariant plus one per-surface file-delivery policy line per kind.
 func writeOutput(b *strings.Builder, kind taskKind, ctx TaskContextForEnv) {
 	b.WriteString("## Output\n\n")
+	if ctx.ManagedWorkflow && kind == kindIssue {
+		b.WriteString("最终回答只能是本阶段要求的结果 JSON 本身：第一个字符必须是 `{`，最后一个字符必须是 `}`，中间不放任何其他内容。不要在 JSON 前后写说明、结论或客套话，也不要用 ```json 代码块包裹。格式见 workflow-stage。\n\n")
+		b.WriteString("结果里的 `notification.summary` 和 `notification.next` 只写用户能感知的成果与下一步；使用读者熟悉的阶段名称，不写阶段 key、命令、提交 hash、HEAD、分支、日志文件名、动作名、动作回执、revision、sha256、测试统计或 Issue 编号。返回 blocked 或需要人工确认时，`notification.highlights` 写当前卡在哪里，`notification.actions` 写清需要人确认、补充或处理什么，`notification.next` 写人工处理后的去向。\n\n")
+		return
+	}
 	switch kind {
 	case kindAutopilotRunOnly:
 		b.WriteString("This is a run-only autopilot task, so there may be no issue comment to post. Your final assistant output is captured automatically as the autopilot run result. Keep it concise and state the outcome.\n\n")
@@ -1051,8 +1070,14 @@ func buildMetaSkillContentSlim(provider string, ctx TaskContextForEnv) string {
 	// emitting them into this file broke prompt-cache prefix stability on
 	// every resume; they now travel in the per-turn user message
 	// (daemon.BuildPrompt) instead. See MUL-5377.
-	writeHeader(&b)
-	writeBackgroundTaskSafetySlim(&b)
+	if ctx.ManagedWorkflow {
+		b.WriteString("You are a Multica agent working on one workflow stage.\n\n")
+		b.WriteString("## Execution Safety\n\n")
+		b.WriteString("结束本轮前收集本轮测试和工具执行结果。需要持续运行的本地服务应验证就绪，并记录访问地址、日志和停止方式。只终止自己启动且已核实的子进程，避免终止 Multica 运行服务。\n\n")
+	} else {
+		writeHeader(&b)
+		writeBackgroundTaskSafetySlim(&b)
+	}
 	writeAgentIdentity(&b, ctx)
 	writeRequestingUser(&b, ctx)
 	writeWorkspaceContext(&b, ctx)
@@ -1063,10 +1088,11 @@ func buildMetaSkillContentSlim(provider string, ctx TaskContextForEnv) string {
 	default:
 		writeAvailableCommands(&b, ctx)
 	}
-	writeIssueBodyFormatting(&b)
-
-	if kind == kindIssue {
-		writeCommentFormatting(&b)
+	if !ctx.ManagedWorkflow {
+		writeIssueBodyFormatting(&b)
+		if kind == kindIssue {
+			writeCommentFormatting(&b)
+		}
 	}
 
 	if kind != kindQuickCreate {
@@ -1075,7 +1101,10 @@ func buildMetaSkillContentSlim(provider string, ctx TaskContextForEnv) string {
 
 	writeProjectContext(&b, ctx)
 
-	if kind == kindIssue {
+	if ctx.ManagedWorkflow {
+		b.WriteString("## Instruction Precedence\n\n")
+		b.WriteString("本轮工作范围、交付要求和结果格式以当前工作流阶段及其角色、技能要求为准。通用平台说明仅供操作参考；与当前阶段冲突的状态修改、角色交接、评论或通知要求不适用。\n\n")
+	} else if kind == kindIssue {
 		writeInstructionPrecedence(&b)
 	}
 
@@ -1091,7 +1120,7 @@ func buildMetaSkillContentSlim(provider string, ctx TaskContextForEnv) string {
 		writeWorkflowIssue(&b, ctx)
 	}
 
-	if kind.hasIssueContext() && ctx.IssueID != "" {
+	if kind.hasIssueContext() && ctx.IssueID != "" && !ctx.ManagedWorkflow {
 		writeSubIssueCreation(&b, ctx)
 	}
 
@@ -1101,11 +1130,15 @@ func buildMetaSkillContentSlim(provider string, ctx TaskContextForEnv) string {
 	writeSkills(&b, ctx)
 
 	if kind == kindIssue {
-		writeMentions(&b)
+		if !ctx.ManagedWorkflow {
+			writeMentions(&b)
+		}
 		writeAttachments(&b)
 	}
 
-	writeAlwaysUseCLI(&b)
+	if !ctx.ManagedWorkflow {
+		writeAlwaysUseCLI(&b)
+	}
 	writeOutput(&b, kind, ctx)
 
 	return b.String()

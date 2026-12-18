@@ -1,0 +1,20 @@
+{
+  "paths": [
+    {
+      "name": "ready for approval",
+      "steps": [
+        {"stage": "draft", "outcome": "completed"},
+        {"stage": "review", "outcome": "completed"}
+      ]
+    },
+    {
+      "name": "revision before approval",
+      "steps": [
+        {"stage": "draft", "outcome": "completed"},
+        {"stage": "review", "outcome": "rework"},
+        {"stage": "draft", "outcome": "completed"},
+        {"stage": "review", "outcome": "completed"}
+      ]
+    }
+  ]
+}

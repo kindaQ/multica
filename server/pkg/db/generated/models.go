@@ -1720,6 +1720,113 @@ type WebhookDelivery struct {
 	ReplayIdempotencyKey   pgtype.Text        `json:"replay_idempotency_key"`
 }
 
+type WorkflowAction struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	InstanceID       pgtype.UUID        `json:"instance_id"`
+	StepID           pgtype.UUID        `json:"step_id"`
+	TaskID           pgtype.UUID        `json:"task_id"`
+	ActionName       string             `json:"action_name"`
+	Spec             json.RawMessage    `json:"spec"`
+	Status           string             `json:"status"`
+	Attempts         int32              `json:"attempts"`
+	Receipt          json.RawMessage    `json:"receipt"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	ResumeGeneration int32              `json:"resume_generation"`
+	DeadlineAt       pgtype.Timestamptz `json:"deadline_at"`
+}
+
+type WorkflowEvent struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	InstanceID      pgtype.UUID        `json:"instance_id"`
+	StepID          pgtype.UUID        `json:"step_id"`
+	EventType       string             `json:"event_type"`
+	SourceTaskID    pgtype.UUID        `json:"source_task_id"`
+	SourceCommentID pgtype.UUID        `json:"source_comment_id"`
+	Payload         json.RawMessage    `json:"payload"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type WorkflowInstance struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	ReleaseID     pgtype.UUID        `json:"release_id"`
+	RootIssueID   pgtype.UUID        `json:"root_issue_id"`
+	IssueID       pgtype.UUID        `json:"issue_id"`
+	SquadID       pgtype.UUID        `json:"squad_id"`
+	RequestKey    string             `json:"request_key"`
+	RequestBody   json.RawMessage    `json:"request_body"`
+	Options       json.RawMessage    `json:"options"`
+	Status        string             `json:"status"`
+	CurrentStepID pgtype.UUID        `json:"current_step_id"`
+	Revision      int64              `json:"revision"`
+	CreatedBy     pgtype.UUID        `json:"created_by"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	WaitingSince  pgtype.Timestamptz `json:"waiting_since"`
+}
+
+type WorkflowNotification struct {
+	ID                  pgtype.UUID        `json:"id"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	InstanceID          pgtype.UUID        `json:"instance_id"`
+	StepID              pgtype.UUID        `json:"step_id"`
+	IssueID             pgtype.UUID        `json:"issue_id"`
+	AgentID             pgtype.UUID        `json:"agent_id"`
+	TaskID              pgtype.UUID        `json:"task_id"`
+	CommentID           pgtype.UUID        `json:"comment_id"`
+	Content             string             `json:"content"`
+	Status              string             `json:"status"`
+	Attempts            int32              `json:"attempts"`
+	LastError           string             `json:"last_error"`
+	AvailableAt         pgtype.Timestamptz `json:"available_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	Post                []byte             `json:"post"`
+	ImageInstallationID pgtype.UUID        `json:"image_installation_id"`
+}
+
+type WorkflowRelease struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Name        string             `json:"name"`
+	Version     string             `json:"version"`
+	ContentHash string             `json:"content_hash"`
+	Snapshot    json.RawMessage    `json:"snapshot"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type WorkflowStep struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	InstanceID        pgtype.UUID        `json:"instance_id"`
+	StageKey          string             `json:"stage_key"`
+	IssueID           pgtype.UUID        `json:"issue_id"`
+	TaskID            pgtype.UUID        `json:"task_id"`
+	AgentID           pgtype.UUID        `json:"agent_id"`
+	Status            string             `json:"status"`
+	Result            json.RawMessage    `json:"result"`
+	ResultVersion     string             `json:"result_version"`
+	SourceCommentID   pgtype.UUID        `json:"source_comment_id"`
+	ApprovalCommentID pgtype.UUID        `json:"approval_comment_id"`
+	RecoveryCount     int32              `json:"recovery_count"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	SubmittedResult   json.RawMessage    `json:"submitted_result"`
+	LeaseOwner        string             `json:"lease_owner"`
+	LeaseUntil        pgtype.Timestamptz `json:"lease_until"`
+	HeartbeatAt       pgtype.Timestamptz `json:"heartbeat_at"`
+	DeadlineAt        pgtype.Timestamptz `json:"deadline_at"`
+}
+
+type WorkflowWorkspace struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ReleaseID   pgtype.UUID        `json:"release_id"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Workspace struct {
 	ID           pgtype.UUID        `json:"id"`
 	Name         string             `json:"name"`

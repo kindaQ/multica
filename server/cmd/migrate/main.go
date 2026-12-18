@@ -140,6 +140,23 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"621_workflow_notification_due_index":                       "idx_workflow_notification_due",
+	"622_workflow_step_instance_index":                          "idx_workflow_step_instance",
+	"623_workflow_event_instance_index":                         "idx_workflow_event_instance",
+	"625_workflow_event_task_index":                             "workflow_event_task_idx",
+	"608_workflow_release_id_index":                             "idx_workflow_release_id",
+	"609_workflow_release_version_index":                        "idx_workflow_release_version",
+	"610_workflow_workspace_id_index":                           "idx_workflow_workspace_id",
+	"611_workflow_instance_id_index":                            "idx_workflow_instance_id",
+	"612_workflow_instance_request_index":                       "idx_workflow_instance_request",
+	"613_workflow_instance_issue_index":                         "idx_workflow_instance_issue",
+	"614_workflow_step_id_index":                                "idx_workflow_step_id",
+	"615_workflow_step_task_index":                              "idx_workflow_step_task",
+	"616_workflow_event_id_index":                               "idx_workflow_event_id",
+	"617_workflow_notification_id_index":                        "idx_workflow_notification_id",
+	"618_workflow_notification_comment_index":                   "idx_workflow_notification_comment",
+	"619_workflow_action_id_index":                              "idx_workflow_action_id",
+	"620_workflow_action_name_index":                            "idx_workflow_action_name",
 	"563_search_index_change_changed_at_index":                  "idx_search_index_change_changed_at",
 	"562_search_index_change_workspace_index":                   "idx_search_index_change_workspace_xid",
 	"552_agent_task_history_page_index":                         "idx_agent_task_queue_history_page",

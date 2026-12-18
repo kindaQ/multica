@@ -7837,6 +7837,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		AgentID:                          task.AgentID,
 		AgentName:                        agentName,
 		AgentInstructions:                instructions,
+		ManagedWorkflow:                  task.ManagedWorkflow,
 		AgentSkills:                      convertSkillsForEnv(skills),
 		DisabledRuntimeSkills:            convertDisabledRuntimeSkillsForEnv(task.Agent, task.RuntimeID, provider),
 		Repos:                            convertReposForEnv(task.Repos),
@@ -8552,6 +8553,21 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		return TaskResult{}, err
 	}
 	agentEnv := taskMulticaEnvironment(task, provider, agentName, agentToken, env.MulticaConfigRoot, d.cfg.WorkspacesRoot, d.cfg.ServerBaseURL, d.cfg.HealthPort, slot, taskTempDir)
+	if task.ManagedWorkflow {
+		agentEnv["MULTICA_WORKFLOW_STATE_DIR"] = filepath.Join(env.RootDir, "workflow-publications")
+		agentEnv["MULTICA_WORKFLOW_RESULT_FILE"] = filepath.Join(env.RootDir, "workflow-result-"+task.ID+".json")
+	}
+	if task.ManagedWorkflow && task.WorkflowPreparation != nil {
+		if err := prepareWorkflowInputs(ctx, task.WorkflowPreparation, env.WorkDir, env.RootDir, agentEnv); err != nil {
+			return TaskResult{Status: "failed", Comment: "Workflow input preparation failed: " + err.Error(), WorkDir: env.WorkDir, EnvRoot: env.RootDir}, nil
+		}
+	}
+	if task.ManagedWorkflow && task.WorkflowActionsOnly {
+		if err := d.runWorkflowActions(ctx, task, env.WorkDir, env.RootDir, agentEnv); err != nil {
+			return TaskResult{Status: "failed", Comment: "Workflow action recovery requires reconciliation: " + err.Error(), WorkDir: env.WorkDir, EnvRoot: env.RootDir}, nil
+		}
+		return TaskResult{Status: "completed", WorkDir: env.WorkDir, EnvRoot: env.RootDir}, nil
+	}
 	if checkoutMode := repoCheckoutModeFor(provider, runtime.GOOS); checkoutMode != "" {
 		agentEnv[repoCheckoutModeEnv] = checkoutMode
 	}
@@ -8981,6 +8997,19 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// returns (SessionID is already blanked above); reportTaskResult forwards it
 	// as session_rollout_missing on the terminal callback (MUL-5305).
 	defer func() { taskResult.SessionRolloutMissing = sessionRolloutMissing }()
+
+	// Run pinned mechanical actions before Finalize removes a disposable worktree.
+	// This is outside the model loop and never turns a task's prose into evidence.
+	if task.ManagedWorkflow && result.Status == "completed" {
+		if task.WorkflowStepID != "" {
+			if err := d.submitWorkflowOutput(ctx, task, agentEnv["MULTICA_WORKFLOW_RESULT_FILE"], result.Output); err != nil {
+				taskLog.Warn("workflow result requires recovery", "error", err)
+			}
+		}
+		if err := d.runWorkflowActions(ctx, task, env.WorkDir, env.RootDir, agentEnv); err != nil {
+			taskLog.Warn("workflow actions require reconciliation", "error", err)
+		}
+	}
 
 	switch result.Status {
 	case "completed":

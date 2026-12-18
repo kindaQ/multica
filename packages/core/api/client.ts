@@ -234,6 +234,22 @@ import type {
 } from "../types";
 import type { OnboardingCompletionPath } from "../onboarding/types";
 import type {
+  WorkflowRelease,
+  WorkflowReleaseSummary,
+  WorkflowStageResources,
+  WorkflowReleaseFile,
+} from "../workflows/types";
+import {
+  WorkflowStageResourcesSchema,
+  WorkflowReleaseFileSchema,
+  EMPTY_WORKFLOW_STAGE_RESOURCES,
+  EMPTY_WORKFLOW_RELEASE_FILE,
+  WorkflowReleaseSchema,
+  WorkflowReleaseListSchema,
+  EMPTY_WORKFLOW_RELEASE,
+  EMPTY_WORKFLOW_RELEASE_LIST,
+} from "../workflows/schemas";
+import type {
   CreateFeedbackResponse,
   FeedbackContext,
   FeedbackKind,
@@ -5236,4 +5252,47 @@ export class ApiClient {
       { endpoint: "POST /api/telegram/binding/redeem" },
     );
   }
+
+  // ---------------------------------------------------------------------
+  // Workflow releases
+  // ---------------------------------------------------------------------
+
+  /** Published workflow releases, newest first. Workspace-scoped. */
+  async listWorkflowReleases(): Promise<WorkflowReleaseSummary[]> {
+    const raw = await this.fetch<unknown>(`/api/workflows/releases`);
+    return parseWithFallback(raw, WorkflowReleaseListSchema, EMPTY_WORKFLOW_RELEASE_LIST, {
+      endpoint: "GET /api/workflows/releases",
+    });
+  }
+
+  /**
+   * One published release including its compiled definition. The bundle files
+   * themselves stay on the server; only the executable shape crosses the wire.
+   */
+  async getWorkflowRelease(releaseId: string): Promise<WorkflowRelease> {
+    const raw = await this.fetch<unknown>(
+      `/api/workflows/releases/${encodeURIComponent(releaseId)}`,
+    );
+    return parseWithFallback(raw, WorkflowReleaseSchema, EMPTY_WORKFLOW_RELEASE, {
+      endpoint: "GET /api/workflows/releases/:releaseId",
+    });
+  }
+  async getWorkflowStageResources(releaseId: string, stageKey: string): Promise<WorkflowStageResources> {
+    const raw = await this.fetch<unknown>(
+      `/api/workflows/releases/${encodeURIComponent(releaseId)}/stages/${encodeURIComponent(stageKey)}`,
+    );
+    return parseWithFallback(raw, WorkflowStageResourcesSchema, EMPTY_WORKFLOW_STAGE_RESOURCES, {
+      endpoint: "GET /api/workflows/releases/:releaseId/stages/:stageKey",
+    });
+  }
+
+  async getWorkflowReleaseFile(releaseId: string, path: string): Promise<WorkflowReleaseFile> {
+    const raw = await this.fetch<unknown>(
+      `/api/workflows/releases/${encodeURIComponent(releaseId)}/files?${new URLSearchParams({path})}`,
+    );
+    return parseWithFallback(raw, WorkflowReleaseFileSchema, EMPTY_WORKFLOW_RELEASE_FILE, {
+      endpoint: "GET /api/workflows/releases/:releaseId/files",
+    });
+  }
+
 }

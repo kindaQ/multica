@@ -1783,6 +1783,16 @@ func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	// Determine author identity: agent (via X-Agent-ID header) or member.
 	authorType, authorID := h.resolveActor(r, userID, uuidToString(issue.WorkspaceID))
 
+	// A workflow reply-only turn registers its decision as a task result, not
+	// as an issue comment. Agents sometimes post the human_response envelope
+	// as a comment anyway; that lands an unreadable JSON blob on the timeline
+	// while the real decision is already recorded from the task result. Reject
+	// it so the reply surface stays human-readable.
+	if authorType == "agent" && isWorkflowHumanResponseComment(req.Content) {
+		writeError(w, http.StatusBadRequest, "return human_response as the task result, not as an issue comment")
+		return
+	}
+
 	// sourceTaskID captures the agent's currently-executing task when it posts
 	// via the CLI (X-Task-ID header). Stamping it on the comment row keeps the
 	// originator inheritance chain (resolveOriginatorFromTriggerComment →
@@ -2001,6 +2011,13 @@ func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 var clientAuthorableCommentTypes = map[string]struct{}{
 	"comment":         {},
 	"progress_update": {},
+}
+
+// isWorkflowHumanResponseComment reports whether a comment body is the
+// machine-only human_response envelope. Such content belongs in a workflow
+// task result; posting it as a comment only pollutes the human timeline.
+func isWorkflowHumanResponseComment(content string) bool {
+	return service.IsWorkflowHumanResponseComment(content)
 }
 
 func isClientAuthorableCommentType(t string) bool {

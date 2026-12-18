@@ -161,6 +161,16 @@ func runPeriodicSweep(ctx context.Context, interval time.Duration, sweep func())
 // When liveness is unavailable or errors, we fall back to trusting the DB
 // stale window — that is the original behavior.
 func runRuntimeSweeper(ctx context.Context, queries *db.Queries, liveness handler.LivenessStore, taskSvc *service.TaskService, bus *events.Bus, reconnectGrace time.Duration) {
+	if taskSvc.Workflow != nil {
+		go runPeriodicSweep(ctx, sweepInterval, func() {
+			if err := taskSvc.Workflow.ReconcileTerminalSteps(ctx); err != nil {
+				slog.Warn("workflow reconciliation failed", "error", err)
+			}
+			if err := taskSvc.Workflow.ReconcileStalledSteps(ctx); err != nil {
+				slog.Warn("workflow deadline reconciliation failed", "error", err)
+			}
+		})
+	}
 	runPeriodicSweep(ctx, sweepInterval, func() {
 		// These stages retain their existing cadence and ordering. Runtime GC and
 		// delegated-failure recovery run in independent lower-frequency loops.

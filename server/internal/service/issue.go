@@ -234,6 +234,12 @@ type IssueCreateResult struct {
 // required, RFC3339 date format, assignee pair sanity.
 func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts IssueCreateOpts) (IssueCreateResult, error) {
 	issueCountPolicy := ResolveIssueCountPolicy(ctx, s.Entitlements, p.WorkspaceID)
+	if s.TaskService != nil && s.TaskService.Workflow != nil {
+		originator := workflowActorForIssue(ctx, s.Queries, db.Issue{WorkspaceID: p.WorkspaceID, CreatorType: p.CreatorType, CreatorID: p.CreatorID, OriginType: p.OriginType, OriginID: p.OriginID})
+		if err := s.TaskService.Workflow.ValidateAssignee(ctx, p.WorkspaceID, p.AssigneeType.String, p.AssigneeID, originator); err != nil {
+			return IssueCreateResult{}, err
+		}
+	}
 	tx, err := s.TxStarter.Begin(ctx)
 	if err != nil {
 		return IssueCreateResult{}, fmt.Errorf("begin tx: %w", err)
@@ -488,7 +494,34 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 		}
 	}
 
-	if !opts.AssignedAgentRunFireAt.IsZero() && s.shouldEnqueueAgentTaskWithQueries(ctx, qtx, issue) {
+	workflowHandled := false
+	if s.TaskService != nil && s.TaskService.Workflow != nil &&
+		(issue.AssigneeType.String == "agent" || issue.AssigneeType.String == "squad") &&
+		issuestatus.Effective(ctx, qtx, issue.WorkspaceID, issue.Status) != "backlog" {
+		// Start uses a savepoint in this transaction. Suppress its wakeups until
+		// the outer issue/labels/attachments transaction has committed.
+		workflow := *s.TaskService.Workflow
+		workflow.Queries, workflow.TxStarter, workflow.Tasks, workflow.Bus = qtx, tx, nil, nil
+		var agentID, squadID pgtype.UUID
+		if issue.AssigneeType.String == "agent" {
+			agentID = issue.AssigneeID
+		} else {
+			squadID = issue.AssigneeID
+		}
+		originator := workflowActorForIssue(ctx, qtx, issue)
+		assignedTask, workflowHandled, err = workflow.DispatchAssignment(ctx, issue, agentID, squadID, pgtype.UUID{}, originator)
+		if err != nil {
+			return IssueCreateResult{}, fmt.Errorf("start workflow delivery: %w", err)
+		}
+		if workflowHandled && !opts.AssignedAgentRunFireAt.IsZero() {
+			assignedTask, err = qtx.DeferWorkflowEntryTask(ctx, db.DeferWorkflowEntryTaskParams{ID: assignedTask.ID, IssueID: assignedTask.IssueID, FireAt: pgtype.Timestamptz{Time: opts.AssignedAgentRunFireAt, Valid: true}})
+			if err != nil {
+				return IssueCreateResult{}, err
+			}
+		}
+	}
+
+	if !workflowHandled && !opts.AssignedAgentRunFireAt.IsZero() && s.shouldEnqueueAgentTaskWithQueries(ctx, qtx, issue) {
 		// The issue must never become visible without its media-gated assigned
 		// task. Inserting both rows through qtx makes the unique-index winner
 		// deterministic: any observer that can discover the committed issue also
@@ -511,7 +544,13 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 	}
 
 	var assignedTaskID pgtype.UUID
-	if !opts.AssignedAgentRunFireAt.IsZero() {
+	if workflowHandled {
+		assignedTaskID = assignedTask.ID
+		s.TaskService.Workflow.publishWorkflowIssue(ctx, issue.WorkspaceID, assignedTask.IssueID, protocol.EventIssueCreated)
+		if opts.AssignedAgentRunFireAt.IsZero() {
+			s.TaskService.Workflow.afterCommit(ctx, issue.WorkspaceID, assignedTask.IssueID, assignedTask)
+		}
+	} else if !opts.AssignedAgentRunFireAt.IsZero() {
 		assignedTaskID = assignedTask.ID
 		if assignedTaskID.Valid {
 			// The deferred task became durable with the issue at commit. Refresh the
@@ -536,7 +575,7 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 
 	s.publishIssueCreated(issue, attachments, labels, p.CreatorType, actorID, opts)
 	s.captureCreatedAnalytics(issue, p.CreatorType, actorID, opts)
-	if opts.AssignedAgentRunFireAt.IsZero() {
+	if !workflowHandled && opts.AssignedAgentRunFireAt.IsZero() {
 		assignedTaskID = s.maybeEnqueueOnAssign(ctx, issue, p.CreatorType, actorID, opts.AssignedAgentRunFireAt)
 	}
 

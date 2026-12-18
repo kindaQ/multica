@@ -892,3 +892,23 @@ func splitFrontmatter(content string) (map[string]string, string, bool) {
 	}
 	return fm, body, true
 }
+
+func TestWorkflowSkillScope(t *testing.T) {
+	svc := &TaskService{}
+	for _, legacy := range []bool{false, true} {
+		for _, skill := range svc.BuiltinSkills("", legacy) {
+			if skill.Name == workflowSkillName {
+				t.Fatal("unmanaged task received workflow instructions")
+			}
+		}
+		count := 0
+		for _, skill := range svc.WorkflowBuiltinSkills("", legacy) {
+			if skill.Name == workflowSkillName {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatalf("managed task received %d workflow skills", count)
+		}
+	}
+}

@@ -164,6 +164,11 @@
     "./skills/frontmatter": "./skills/frontmatter.ts",
     "./skills/pack-archive": "./skills/pack-archive.ts",
     "./skills/stores": "./skills/stores/index.ts",
+    "./workflows": "./workflows/index.ts",
+    "./workflows/types": "./workflows/types.ts",
+    "./workflows/schemas": "./workflows/schemas.ts",
+    "./workflows/queries": "./workflows/queries.ts",
+    "./workflows/graph": "./workflows/graph.ts",
     "./autopilots/stores": "./autopilots/stores/index.ts"
   },
   "dependencies": {

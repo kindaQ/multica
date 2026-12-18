@@ -13,6 +13,9 @@ import (
 // chat — an issue's comments, a Slack channel's history, and a web chat's /
 // Feishu's / WeCom's / DingTalk's chat_message transcript all are (MUL-5722).
 func sessionContinuityNoticeFor(task Task) string {
+	if task.ManagedWorkflow {
+		return "先前运行的临时上下文无法恢复。根据当前阶段要求、用户原文和已有成果继续处理。\n\n"
+	}
 	if task.ChatSessionID == "" {
 		return execenv.SessionContinuityNoticeIssue
 	}
@@ -210,6 +213,9 @@ func BuildPrompt(task Task, provider string, options ...PromptOption) string {
 }
 
 func buildPromptBody(task Task, provider string) string {
+	if task.ManagedWorkflow {
+		return buildManagedWorkflowPrompt(task)
+	}
 	if task.WakeupID != "" {
 		var b strings.Builder
 		fmt.Fprintf(&b, "You are running as a local coding agent for a Multica workspace.\n\nYour assigned issue ID is: %s\n\n[WAKEUP]\n%s\n\n", task.IssueID, task.HandoffNote)
@@ -253,6 +259,50 @@ func buildPromptBody(task Task, provider string) string {
 	// treat the read as mandatory)", which read as if comment-triggered turns
 	// did not (MUL-6984).
 	fmt.Fprintf(&b, "For comment history, workflow step 2 applies. Scan the threads first with `multica issue comment list %s --roots-only --summary --compact --output json`, then expand only what matters with `--thread <thread-id> --tail 30`. For `--since` incremental polling, pagination, and folding, see `multica issue comment list --help`.\n", task.IssueID)
+	return b.String()
+}
+
+// Managed stages use their stage inputs and one final result, without the
+// ordinary issue-comment delivery instructions.
+func buildManagedWorkflowPrompt(task Task) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "当前任务：%s。\n\n", task.IssueID)
+	if task.HandoffNote != "" {
+		b.WriteString(task.HandoffNote)
+		b.WriteString("\n\n")
+	}
+	if task.WorkflowReplyOnly {
+		b.WriteString("本轮处理用户对当前阶段的回复。\n\n")
+	}
+	writeComment := func(id, authorType, content string) {
+		label := "用户"
+		if authorType == "agent" {
+			label = "智能体"
+		} else if authorType == "system" {
+			label = "系统"
+		}
+		fmt.Fprintf(&b, "%s评论：%s\n", label, id)
+		if content != "" {
+			fmt.Fprintf(&b, "> %s\n", strings.ReplaceAll(strings.TrimSpace(content), "\n", "\n> "))
+		} else {
+			fmt.Fprintf(&b, "读取正文：`multica issue comment list %s --thread %s --tail 30 --compact --output json`。\n", task.IssueID, id)
+		}
+		b.WriteString("\n")
+	}
+	seen := make(map[string]bool)
+	for _, comment := range task.CoalescedComments {
+		writeComment(comment.ID, comment.AuthorType, comment.Content)
+		seen[comment.ID] = true
+	}
+	for _, id := range task.CoalescedCommentIDs {
+		if !seen[id] && id != task.TriggerCommentID {
+			writeComment(id, "", "")
+			seen[id] = true
+		}
+	}
+	if task.TriggerCommentID != "" && !seen[task.TriggerCommentID] {
+		writeComment(task.TriggerCommentID, task.TriggerAuthorType, task.TriggerCommentContent)
+	}
 	return b.String()
 }
 

@@ -212,6 +212,7 @@ type Handler struct {
 	DaemonRuntimeGone      RuntimeGoneNotifier
 	Bus                    *events.Bus
 	TaskService            *service.TaskService
+	WorkflowService        *service.WorkflowService
 	PluginService          *service.PluginService
 	IssueService           *service.IssueService
 	AutopilotService       *service.AutopilotService
@@ -494,6 +495,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		DaemonRuntimeGone:            daemonRuntimeGone,
 		Bus:                          bus,
 		TaskService:                  taskSvc,
+		WorkflowService:              service.NewWorkflowService(queries, txStarter, taskSvc, bus),
 		PluginService:                service.NewPluginService(queries, txStarter),
 		IssueService:                 service.NewIssueService(queries, txStarter, bus, analyticsClient, taskSvc),
 		AutopilotService:             service.NewAutopilotService(queries, txStarter, bus, taskSvc),
@@ -524,6 +526,11 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 	// daemon:register refresh fires even without the production batched wiring.
 	if passthrough, ok := h.HeartbeatScheduler.(*PassthroughHeartbeatScheduler); ok {
 		passthrough.RecoveryNotifier = h
+	}
+	taskSvc.Workflow = h.WorkflowService
+	h.WorkflowService.CanInvoke = func(ctx context.Context, agent db.Agent, user pgtype.UUID) bool {
+		id := uuidToString(user)
+		return h.canInvokeAgent(ctx, agent, "member", id, id, uuidToString(agent.WorkspaceID))
 	}
 
 	// GitHub API snapshot pipeline for PR cards (MUL-5265). Built

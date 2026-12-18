@@ -123,6 +123,7 @@ type NavKey =
   | "usage"
   | "runtimes"
   | "skills"
+  | "workflows"
   | "settings";
 
 // Static schema (key only) — labels resolved at render via useT("layout"),
@@ -139,6 +140,7 @@ type NavLabelKey =
   | "usage"
   | "runtimes"
   | "skills"
+  | "workflows"
   | "settings";
 
 // Nav icons are NOT declared here: they are derived from each item's
@@ -161,6 +163,7 @@ const aiTeamNav: { key: NavKey; labelKey: NavLabelKey }[] = [
   { key: "squads", labelKey: "squads" },
   { key: "skills", labelKey: "skills" },
   { key: "runtimes", labelKey: "runtimes" },
+  { key: "workflows", labelKey: "workflows" },
 ];
 
 const utilityNav: { key: NavKey; labelKey: NavLabelKey }[] = [

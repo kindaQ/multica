@@ -14,3 +14,19 @@ sql:
           - column: "issue_wakeup.condition"
             go_type: "encoding/json.RawMessage"
             nullable: true
+          - column: "workflow_release.snapshot"
+            go_type: {import: "encoding/json", type: "RawMessage"}
+          - column: "workflow_instance.request_body"
+            go_type: {import: "encoding/json", type: "RawMessage"}
+          - column: "workflow_instance.options"
+            go_type: {import: "encoding/json", type: "RawMessage"}
+          - column: "workflow_step.result"
+            go_type: {import: "encoding/json", type: "RawMessage"}
+          - column: "workflow_step.submitted_result"
+            go_type: {import: "encoding/json", type: "RawMessage"}
+          - column: "workflow_event.payload"
+            go_type: {import: "encoding/json", type: "RawMessage"}
+          - column: "workflow_action.spec"
+            go_type: {import: "encoding/json", type: "RawMessage"}
+          - column: "workflow_action.receipt"
+            go_type: {import: "encoding/json", type: "RawMessage"}

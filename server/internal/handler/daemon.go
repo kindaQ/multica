@@ -2571,6 +2571,54 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		skills = append(skills, builtinSkills...)
 		resp.Agent.Skills = skills
 	}
+	workflowOwnsDispatch := false
+	if h.WorkflowService != nil {
+		workflowContext, workflowErr := h.WorkflowService.ContextForTask(r.Context(), parseUUID(runtimeWorkspaceID), task.ID, true)
+		switch {
+		case workflowErr == nil:
+			workflowOwnsDispatch = true
+			if workflowContext.Instance.Status == "cancelled" || workflowContext.Instance.Status == "completed" || workflowContext.Instance.CurrentStepID != workflowContext.Step.ID {
+				return resp, deliveredCommentIDs, nil, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(
+					r.Context(), task, "This workflow step is no longer active.", taskfailure.ReasonInvalidTaskIdentity,
+					"error_inactive_workflow_step", http.StatusConflict, "workflow step is inactive")
+			}
+			resp.Agent.Instructions = "加载 workflow-stage 和本阶段需要的专业技能。只完成当前工作，不自行派发后续阶段、修改任务负责人或状态、发送阶段评论和通知。"
+			resp.ManagedWorkflow = true
+			resp.WorkflowStepID = uuidToString(workflowContext.Step.ID)
+			resp.WorkflowReplyOnly = workflowContext.Step.TaskID != task.ID
+			if resp.WorkflowReplyOnly {
+				resp.Agent.Instructions += "本轮仅处理人工意见：不要创建任何 issue 评论、通知或阶段成果（用户评论已经记录了意见，重复发送只会在时间线上留下不可读的 JSON）。只返回 human_response JSON，保留真实消息来源与审阅版本。"
+			} else {
+				resp.Agent.Instructions += "最终仅返回当前阶段结果 JSON。"
+			}
+			resp.WorkflowActionsOnly = workflowContext.Step.TaskID == task.ID && workflowContext.Instance.Status == "awaiting_actions"
+			if workflowContext.Step.TaskID == task.ID {
+				resp.WorkflowPreparation = workflowContext.Preparation
+			}
+			resp.Agent.Instructions += "\n\n" + workflowContext.Instructions
+			if err := h.WorkflowService.MarkEntryStarted(r.Context(), workflowContext, task.ID); err != nil {
+				slog.Warn("workflow entry notification recording failed", "task_id", uuidToString(task.ID), "error", err)
+			}
+			resp.Agent.Skills = service.WorkflowSkills(workflowContext)
+			resp.Agent.Skills = append(resp.Agent.Skills, h.TaskService.WorkflowBuiltinSkills(agent.SystemKey.String, legacySkillRedirects)...)
+			resp.Agent.SkillRefs = nil
+			agentSkillCount = len(workflowContext.Contract.Skills)
+		case !errors.Is(workflowErr, pgx.ErrNoRows):
+			return resp, deliveredCommentIDs, nil, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(
+				r.Context(), task, "The pinned workflow context is unavailable.", taskfailure.ReasonSkillBundleUnavailable,
+				"error_workflow_context", http.StatusServiceUnavailable, workflowErr.Error())
+		default:
+			if enabled, err := h.applyWorkspaceWorkflowEntry(r.Context(), parseUUID(runtimeWorkspaceID), *task, resp.Agent); err != nil {
+				return resp, deliveredCommentIDs, nil, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(
+					r.Context(), task, err.Error(), taskfailure.ReasonInvalidTaskIdentity,
+					"error_workspace_workflow_entry", http.StatusConflict, err.Error())
+			} else if enabled {
+				workflowOwnsDispatch = true
+				agentSkillCount = 0
+				builtinSkillCount = len(resp.Agent.Skills)
+			}
+		}
+	}
 	if !claimResponseAgentIdentityMatches(resp) {
 		responseAgentID := ""
 		if resp.Agent != nil {
@@ -2691,7 +2739,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		// (No FK on squad_id — see migration 127.) We append (not replace)
 		// so per-agent instructions stay authoritative; the squad briefing
 		// stacks on top as task-specific squad context.
-		if task.IsLeaderTask {
+		if task.IsLeaderTask && !workflowOwnsDispatch {
 			injected := false
 			if resp.Agent != nil && task.SquadID.Valid {
 				if squad, err := h.Queries.GetSquadInWorkspace(r.Context(), db.GetSquadInWorkspaceParams{
@@ -3495,11 +3543,13 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 						// status to own on this turn. Once the leader opens the
 						// issue with the squad as assignee, the issue-bound
 						// claim path above grants ownership.
-						briefing := buildSquadLeaderBriefing(r.Context(), h.Queries, squad, false)
-						if strings.TrimSpace(resp.Agent.Instructions) == "" {
-							resp.Agent.Instructions = briefing
-						} else {
-							resp.Agent.Instructions = resp.Agent.Instructions + "\n\n" + briefing
+						if !workflowOwnsDispatch {
+							briefing := buildSquadLeaderBriefing(r.Context(), h.Queries, squad, false)
+							if strings.TrimSpace(resp.Agent.Instructions) == "" {
+								resp.Agent.Instructions = briefing
+							} else {
+								resp.Agent.Instructions = resp.Agent.Instructions + "\n\n" + briefing
+							}
 						}
 						// Surface the squad identity to the daemon so the
 						// quick-create prompt defaults the new issue's
@@ -4361,6 +4411,11 @@ func (h *Handler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 	// input is not silently dropped. Agent replays are restricted to explicit
 	// mentions and recorded worker inputs; see reconcileCommentsOnCompletion.
 	h.reconcileCommentsOnCompletion(r.Context(), task)
+	if h.WorkflowService != nil {
+		if err := h.WorkflowService.ReconcileTask(r.Context(), parseUUID(workspaceID), task.ID); err != nil {
+			slog.Warn("workflow completion reconciliation deferred to sweeper", "task_id", taskID, "error", err)
+		}
+	}
 	// The terminal transaction and completion reconciliation are committed.
 	// Wake the owning runtime now so queued work that was blocked by this
 	// task's agent capacity or serialization key is re-claimed immediately.

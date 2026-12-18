@@ -37,6 +37,7 @@ import (
 )
 
 type TaskService struct {
+	Workflow  *WorkflowService
 	Queries   *db.Queries
 	TxStarter TxStarter
 	Hub       *realtime.Hub
@@ -1256,6 +1257,11 @@ func (s *TaskService) enqueueIssueTask(ctx context.Context, issue db.Issue, trig
 }
 
 func (s *TaskService) enqueueIssueTaskWithCommentPlan(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID, coalescedCommentIDs []pgtype.UUID, forceFreshSession bool, handoffNote string, actorUserID pgtype.UUID, rerunOfTaskID pgtype.UUID, fireAt pgtype.Timestamptz, origin RunOrigin) (db.AgentTaskQueue, error) {
+	if s.Workflow != nil {
+		if task, handled, err := s.Workflow.DispatchAssignment(ctx, issue, issue.AssigneeID, pgtype.UUID{}, triggerCommentID, actorUserID); handled || err != nil {
+			return task, err
+		}
+	}
 	if !issue.AssigneeID.Valid {
 		slog.Error("task enqueue failed", "issue_id", util.UUIDToString(issue.ID), "error", "issue has no assignee")
 		return db.AgentTaskQueue{}, fmt.Errorf("issue has no assignee")
@@ -1433,6 +1439,11 @@ func (s *TaskService) enqueueMentionTask(ctx context.Context, issue db.Issue, ag
 }
 
 func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, issue db.Issue, agentID pgtype.UUID, triggerCommentID pgtype.UUID, coalescedCommentIDs []pgtype.UUID, isLeader bool, squadID pgtype.UUID, forceFreshSession bool, handoffNote string, actorUserID pgtype.UUID, rerunOfTaskID pgtype.UUID, origin RunOrigin) (db.AgentTaskQueue, error) {
+	if s.Workflow != nil {
+		if task, handled, err := s.Workflow.DispatchAssignment(ctx, issue, agentID, squadID, triggerCommentID, actorUserID); handled || err != nil {
+			return task, err
+		}
+	}
 	if err := guardIssueNotInTriage(ctx, s.Queries, issue.ID, origin); err != nil {
 		return db.AgentTaskQueue{}, err
 	}
@@ -4545,6 +4556,11 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 			AuthorID: task.AgentID,
 			Since:    task.StartedAt,
 		})
+		if managed, workflowErr := s.Queries.IsManagedWorkflowTask(ctx, task.ID); workflowErr == nil && managed.Valid && managed.Bool {
+			// Managed stages publish their structured result once. Missing
+			// submission is a workflow anomaly, not permission to post prose.
+			suppressNoActionComment = true
+		}
 		// A scheduled wakeup check that found nothing new ends with a check-in
 		// instead of a comment (see IssueWakeupService.CheckIn).
 		if !suppressNoActionComment && !agentCommented && !HasWakeupCheckin(task) {
@@ -7294,7 +7310,8 @@ func taskEvent(eventType, workspaceID string, task db.AgentTaskQueue, extra ...m
 }
 
 func (s *TaskService) publishTaskEvent(eventType, workspaceID string, task db.AgentTaskQueue, extra ...map[string]any) {
-	if workspaceID == "" {
+	// Workflow transactions publish the queued event after commit.
+	if s.Bus == nil || workspaceID == "" {
 		return
 	}
 	s.Bus.Publish(taskEvent(eventType, workspaceID, task, extra...))
@@ -7514,6 +7531,13 @@ func commentEventFields(c db.Comment) map[string]any {
 
 func (s *TaskService) createAgentComment(ctx context.Context, issueID, agentID pgtype.UUID, content, commentType string, parentID, sourceTaskID pgtype.UUID) {
 	if content == "" {
+		return
+	}
+	// A workflow reply-only turn returns the machine-only human_response
+	// envelope as its task result. Posting it on the issue timeline is not a
+	// readable reply; the decision is already recorded from the task result.
+	if IsWorkflowHumanResponseComment(content) {
+		slog.Info("suppressed human_response task output as issue comment", "issue_id", util.UUIDToString(issueID), "task_id", util.UUIDToString(sourceTaskID))
 		return
 	}
 	// Look up issue to get workspace ID for mention expansion and broadcasting.
@@ -8107,4 +8131,22 @@ func agentToMap(a db.Agent) map[string]any {
 		"archived_at":          util.TimestampToPtr(a.ArchivedAt),
 		"archived_by":          util.UUIDToPtr(a.ArchivedBy),
 	}
+}
+
+// IsWorkflowHumanResponseComment reports whether a comment body is the
+// machine-only human_response envelope. Workflow reply-only turns return this
+// envelope as the task result; publishing it on the issue timeline only adds
+// unreadable JSON. Both the HTTP comment endpoint and the task-completion
+// fallback use this check so neither path can leak the envelope.
+func IsWorkflowHumanResponseComment(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if !strings.HasPrefix(trimmed, "{") || !strings.Contains(trimmed, `"human_response"`) {
+		return false
+	}
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal([]byte(trimmed), &envelope) != nil || len(envelope) != 1 {
+		return false
+	}
+	_, ok := envelope["human_response"]
+	return ok
 }
