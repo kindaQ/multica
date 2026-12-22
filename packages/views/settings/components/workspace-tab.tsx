@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Copy } from "@multica/ui/icons";
 import { Input } from "@multica/ui/components/ui/input";
+import { Switch } from "@multica/ui/components/ui/switch";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -65,6 +66,29 @@ interface WorkspaceDetailsDraft {
   name: string;
   description: string;
   context: string;
+}
+
+// FeishuIssueTopicSettings mirrors the workspace settings blob the Lark
+// outbound layer reads as "feishu_issue_thread". Defaults to off: without an
+// explicit opt-in the bot keeps replying the way it always has.
+interface FeishuIssueTopicSettings {
+  enabled: boolean;
+}
+
+const DEFAULT_FEISHU_ISSUE_TOPIC: FeishuIssueTopicSettings = {
+  enabled: false,
+};
+
+function feishuIssueTopicSettings(
+  workspace: Workspace | null | undefined,
+): FeishuIssueTopicSettings {
+  const raw = workspace?.settings?.feishu_issue_thread;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_FEISHU_ISSUE_TOPIC };
+  }
+  return {
+    enabled: (raw as Record<string, unknown>).enabled === true,
+  };
 }
 
 function workspaceDetailsEqual(
@@ -158,6 +182,10 @@ export function WorkspaceTab() {
     onConfirm: () => Promise<void>;
   } | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [feishuIssueTopic, setFeishuIssueTopic] = useState<FeishuIssueTopicSettings>(
+    () => feishuIssueTopicSettings(workspace),
+  );
+  const [feishuIssueTopicSaving, setFeishuIssueTopicSaving] = useState(false);
 
   const currentMember = members.find((m) => m.user_id === user?.id) ?? null;
   const canManageWorkspace = currentMember?.role === "owner" || currentMember?.role === "admin";
@@ -172,7 +200,8 @@ export function WorkspaceTab() {
 
   useEffect(() => {
     setPrefixDraft(null);
-  }, [workspace?.id]);
+    setFeishuIssueTopic(feishuIssueTopicSettings(workspace));
+  }, [workspace?.id, workspace]);
 
   // Letters + digits only, uppercase, capped at 10 chars. The backend
   // uppercases and trims on its side too — this is purely a UX guardrail
@@ -229,6 +258,36 @@ export function WorkspaceTab() {
     enabled: !!workspace && canManageWorkspace && !!name.trim(),
     isEqual: workspaceDetailsEqual,
   });
+
+  const persistFeishuIssueTopic = async (enabled: boolean) => {
+    if (!workspace || !canManageWorkspace || feishuIssueTopicSaving) return;
+    const previous = feishuIssueTopic;
+    setFeishuIssueTopic({ enabled });
+    setFeishuIssueTopicSaving(true);
+    try {
+      const updated = await api.updateWorkspace(workspace.id, {
+        settings: {
+          ...workspace.settings,
+          feishu_issue_thread: { enabled },
+        },
+      });
+      qc.setQueryData(workspaceKeys.list(), (old: Workspace[] | undefined) =>
+        old?.map((ws) => (ws.id === updated.id ? updated : ws)),
+      );
+      toast.success(t(($) => $.workspace.feishu_issue_topic_toast_saved), {
+        id: "feishu-issue-topic-save",
+      });
+    } catch (error) {
+      setFeishuIssueTopic(previous);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(($) => $.workspace.feishu_issue_topic_toast_failed),
+      );
+    } finally {
+      setFeishuIssueTopicSaving(false);
+    }
+  };
 
   const performPrefixSave = async (nextPrefix: string) => {
     if (!workspace) return;
@@ -487,6 +546,29 @@ export function WorkspaceTab() {
               ) : null}
             </span>
           </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title={t(($) => $.workspace.feishu_topic_section)}>
+        <SettingsCard>
+          <SettingsRow
+            label={t(($) => $.workspace.feishu_issue_topic_label)}
+            description={t(($) => $.workspace.feishu_issue_topic_description)}
+          >
+            <Switch
+              checked={feishuIssueTopic.enabled}
+              disabled={!canManageWorkspace || feishuIssueTopicSaving}
+              aria-label={t(($) => $.workspace.feishu_issue_topic_label)}
+              onCheckedChange={(enabled) => {
+                void persistFeishuIssueTopic(enabled);
+              }}
+            />
+          </SettingsRow>
+          {!canManageWorkspace && (
+            <div className="px-4 py-3 text-caption text-muted-foreground">
+              {t(($) => $.workspace.manage_hint)}
+            </div>
+          )}
         </SettingsCard>
       </SettingsSection>
 
