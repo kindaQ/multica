@@ -31,10 +31,10 @@ type privateProjectAudience interface {
 	// Audience reports whether e belongs to a private project and, if so, the
 	// user ids that may receive it. err means the decision could not be made;
 	// the caller drops the event rather than widen it.
-	Audience(ctx context.Context, e events.Event) (userIDs []string, private bool, err error)
+	Audience(ctx context.Context, e *outboundEvent) (userIDs []string, private bool, err error)
 	// IssueRefReaders and Members narrow what an event says about issues other
 	// than its own; see issue_ref_realtime.go.
-	IssueRefReaders(ctx context.Context, e events.Event) (map[string]map[string]bool, error)
+	IssueRefReaders(ctx context.Context, e *outboundEvent) (map[string]map[string]bool, error)
 	Members(ctx context.Context, workspaceID string) ([]string, error)
 }
 
@@ -62,12 +62,6 @@ type dbPrivateProjectAudience struct {
 	workspaces map[string]workspaceAudience
 	// tasks maps a run (id: task id) to its projects.
 	tasks map[projectCacheKey]taskProjects
-	// runIssues maps an issue (id: issue id) named by a run's events to its
-	// project. Every transcript message of an issue run names its issue, so
-	// without this a run in a workspace with a private project read the issue
-	// once per message (MUL-11279). Only run events read it; other issue and
-	// comment events still read the issue fresh.
-	runIssues map[projectCacheKey]taskProjects
 }
 
 type projectCacheKey struct {
@@ -94,8 +88,7 @@ const (
 
 func newPrivateProjectAudience(q audienceQuerier) *dbPrivateProjectAudience {
 	return &dbPrivateProjectAudience{q: q, ttl: audienceTTL, now: time.Now,
-		workspaces: map[string]workspaceAudience{}, tasks: map[projectCacheKey]taskProjects{},
-		runIssues: map[projectCacheKey]taskProjects{}}
+		workspaces: map[string]workspaceAudience{}, tasks: map[projectCacheKey]taskProjects{}}
 }
 
 // audienceInvalidatingEvents change who may see a private project.
@@ -120,11 +113,11 @@ var workspaceVisibleTaskEvents = map[string]bool{
 	protocol.EventTaskCancelled:             true,
 }
 
-func (a *dbPrivateProjectAudience) Audience(ctx context.Context, e events.Event) ([]string, bool, error) {
+func (a *dbPrivateProjectAudience) Audience(ctx context.Context, e *outboundEvent) ([]string, bool, error) {
 	if e.WorkspaceID == "" {
 		return nil, false, nil
 	}
-	a.invalidateTaskProjects(e)
+	a.invalidateTaskProjects(e.Event)
 	if workspaceVisibleTaskEvents[e.Type] {
 		return nil, false, nil
 	}
@@ -210,12 +203,21 @@ func (a *dbPrivateProjectAudience) workspace(ctx context.Context, workspaceID st
 	return loaded, nil
 }
 
-// eventProjectIDs resolves the projects an event is about, or none. It reads
-// the payload's own references first and only falls back to the database for
+// eventProjectIDs resolves the projects an event is about, or none. It uses
+// the request project or outbound references and falls back to the database for
 // a bare issue, comment, autopilot or task id, or the issues a pull request is
 // linked to.
-func (a *dbPrivateProjectAudience) eventProjectIDs(ctx context.Context, e events.Event) ([]string, error) {
-	refs := extractEventRefs(e.Type, e.Payload)
+func (a *dbPrivateProjectAudience) eventProjectIDs(ctx context.Context, e *outboundEvent) ([]string, error) {
+	// Only these publishers state the issue's project from the same
+	// request. A known empty project is authoritative too (MUL-11337).
+	if e.IssueProjectKnown && (e.Type == protocol.EventTaskMessage || e.Type == protocol.EventTaskOwnerCompleted) {
+		return []string{e.IssueProjectID}, nil
+	}
+	payload, err := e.payload()
+	if err != nil {
+		return nil, err
+	}
+	refs := extractEventRefs(e.Type, payload)
 	if refs.projectKnown {
 		return []string{refs.projectID}, nil
 	}
@@ -234,11 +236,8 @@ func (a *dbPrivateProjectAudience) eventProjectIDs(ctx context.Context, e events
 		return []string{util.UUIDToString(projectID)}, nil
 	}
 	if refs.issueID != "" {
-		load := func(ctx context.Context) ([]string, error) { return lookup(refs.issueID, a.q.GetIssueProjectID) }
-		if e.TaskID != "" {
-			return a.cachedProjects(ctx, a.runIssues, projectCacheKey{workspaceID: e.WorkspaceID, id: refs.issueID}, load)
-		}
-		return load(ctx)
+		// A move on another replica does not invalidate this one's cache.
+		return lookup(refs.issueID, a.q.GetIssueProjectID)
 	}
 	if refs.commentID != "" {
 		return lookup(refs.commentID, a.q.GetCommentIssueProjectID)
@@ -261,13 +260,13 @@ func (a *dbPrivateProjectAudience) eventProjectIDs(ctx context.Context, e events
 		})
 	}
 	if e.TaskID != "" && e.ChatSessionID == "" {
-		return a.taskProjectIDs(ctx, e)
+		return a.taskProjectIDs(ctx, e.Event)
 	}
 	return nil, nil
 }
 
 func (a *dbPrivateProjectAudience) taskProjectIDs(ctx context.Context, e events.Event) ([]string, error) {
-	return a.cachedProjects(ctx, a.tasks, projectCacheKey{workspaceID: e.WorkspaceID, id: e.TaskID}, func(ctx context.Context) ([]string, error) {
+	return a.cachedProjects(ctx, projectCacheKey{workspaceID: e.WorkspaceID, id: e.TaskID}, func(ctx context.Context) ([]string, error) {
 		taskUUID, err := util.ParseUUID(e.TaskID)
 		if err != nil {
 			return nil, nil
@@ -295,9 +294,9 @@ func (a *dbPrivateProjectAudience) taskProjectIDs(ctx context.Context, e events.
 // on a miss. Cache only project references; membership is always taken from
 // workspace(). The short TTL also bounds staleness on replicas that did not
 // handle a move. A failed load is not cached.
-func (a *dbPrivateProjectAudience) cachedProjects(ctx context.Context, cache map[projectCacheKey]taskProjects, key projectCacheKey, load func(context.Context) ([]string, error)) ([]string, error) {
+func (a *dbPrivateProjectAudience) cachedProjects(ctx context.Context, key projectCacheKey, load func(context.Context) ([]string, error)) ([]string, error) {
 	a.mu.Lock()
-	cached, ok := cache[key]
+	cached, ok := a.tasks[key]
 	a.mu.Unlock()
 	if ok && a.now().Sub(cached.loadedAt) < a.ttl {
 		return cached.projectIDs, nil
@@ -308,10 +307,10 @@ func (a *dbPrivateProjectAudience) cachedProjects(ctx context.Context, cache map
 	}
 	a.mu.Lock()
 	// Bound memory even when completed runs never emit another event here.
-	if len(cache) >= maxTaskProjectCache {
-		clear(cache)
+	if len(a.tasks) >= maxTaskProjectCache {
+		clear(a.tasks)
 	}
-	cache[key] = taskProjects{loadedAt: a.now(), projectIDs: ids}
+	a.tasks[key] = taskProjects{loadedAt: a.now(), projectIDs: ids}
 	a.mu.Unlock()
 	return ids, nil
 }
@@ -319,11 +318,9 @@ func (a *dbPrivateProjectAudience) cachedProjects(ctx context.Context, cache map
 func (a *dbPrivateProjectAudience) invalidateTaskProjects(e events.Event) {
 	if strings.HasPrefix(e.Type, "issue:") || strings.HasPrefix(e.Type, "autopilot:") || audienceInvalidatingEvent(e.Type) {
 		a.mu.Lock()
-		for _, cache := range []map[projectCacheKey]taskProjects{a.tasks, a.runIssues} {
-			for key := range cache {
-				if key.workspaceID == e.WorkspaceID {
-					delete(cache, key)
-				}
+		for key := range a.tasks {
+			if key.workspaceID == e.WorkspaceID {
+				delete(a.tasks, key)
 			}
 		}
 		a.mu.Unlock()
@@ -349,19 +346,10 @@ type eventRefs struct {
 	linkedIssueIDs []string
 }
 
-// extractEventRefs reads project / issue / comment references from an event
-// payload. Payloads are maps of handler response structs, so this goes
-// through their JSON form, the shape clients receive.
-func extractEventRefs(eventType string, payload any) eventRefs {
+// extractEventRefs reads the primary audience from the outbound payload.
+func extractEventRefs(eventType string, payload *outboundPayload) eventRefs {
 	var refs eventRefs
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return refs
-	}
-	var top map[string]json.RawMessage
-	if json.Unmarshal(raw, &top) != nil {
-		return refs
-	}
+	top := payload.top
 	str := func(m map[string]json.RawMessage, key string) (string, bool) {
 		v, ok := m[key]
 		if !ok {
@@ -376,16 +364,9 @@ func extractEventRefs(eventType string, payload any) eventRefs {
 		}
 		return *s, true
 	}
-	object := func(key string) map[string]json.RawMessage {
-		var m map[string]json.RawMessage
-		if v, ok := top[key]; ok {
-			_ = json.Unmarshal(v, &m)
-		}
-		return m
-	}
 	isProjectEvent := strings.HasPrefix(eventType, "project:") || strings.HasPrefix(eventType, "project_resource:")
 	if isProjectEvent {
-		if p := object("project"); p != nil {
+		if p := jsonObject(top["project"]); p != nil {
 			if id, ok := str(p, "id"); ok && id != "" {
 				return eventRefs{projectKnown: true, projectID: id}
 			}
@@ -398,7 +379,7 @@ func extractEventRefs(eventType string, payload any) eventRefs {
 	}
 	// An autopilot bound to a private project carries its prompt and runs.
 	if strings.HasPrefix(eventType, "autopilot:") {
-		if ap := object("autopilot"); ap != nil {
+		if ap := jsonObject(top["autopilot"]); ap != nil {
 			if pid, ok := str(ap, "project_id"); ok {
 				return eventRefs{projectKnown: true, projectID: pid}
 			}
@@ -407,7 +388,7 @@ func extractEventRefs(eventType string, payload any) eventRefs {
 			return eventRefs{autopilotID: id}
 		}
 	}
-	if issue := object("issue"); issue != nil {
+	if issue := payload.issue; issue != nil {
 		if pid, ok := str(issue, "project_id"); ok {
 			return eventRefs{projectKnown: true, projectID: pid}
 		}
@@ -421,7 +402,7 @@ func extractEventRefs(eventType string, payload any) eventRefs {
 		}
 	}
 	if refs.issueID == "" {
-		if c := object("comment"); c != nil {
+		if c := jsonObject(top["comment"]); c != nil {
 			if id, ok := str(c, "issue_id"); ok && id != "" {
 				refs.issueID = id
 			} else if id, ok := str(c, "id"); ok {

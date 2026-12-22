@@ -1585,7 +1585,8 @@ DELETE FROM channel_installation WHERE id IN (SELECT id FROM doomed)
 // agents are hard-deleted, remove every channel installation they own — plus all
 // of each installation's dependent rows — so no orphaned installation keeps
 // occupying its bot's (channel_type, app_id) routing slot after its agent is gone
-// (#4810). MUST run in the same tx as, and BEFORE, DeleteSystemAgentsByRuntime.
+// (#4810). MUST run in the same tx as, and BEFORE, the system agents are deleted
+// (deleteRuntimeSystemAgents).
 // Mirrors the agent hard-delete predicate (runtime_id, kind = 'system') exactly.
 //
 // Scoped to kind = 'system' since MUL-5559: a user agent now survives its
@@ -3225,7 +3226,7 @@ func (q *Queries) GetProactiveDeliveryByKey(ctx context.Context, arg GetProactiv
 }
 
 const getSentProactiveIssueCommentForTaskAndKey = `-- name: GetSentProactiveIssueCommentForTaskAndKey :one
-SELECT c.id, c.issue_id, c.author_type, c.author_id, c.content, c.type, c.created_at, c.updated_at, c.parent_id, c.workspace_id, c.resolved_at, c.resolved_by_type, c.resolved_by_id, c.source_task_id, c.quick_action_id, c.via_plugin_id, c.revision, c.recovery_settled_at, c.deleted_at, c.suppressed_agent_ids, c.pinned_at, c.pinned_by_type, c.pinned_by_id, c.actor_source, c.actor_source_label, c.feishu_discussion
+SELECT c.id, c.issue_id, c.author_type, c.author_id, c.content, c.type, c.created_at, c.updated_at, c.parent_id, c.workspace_id, c.resolved_at, c.resolved_by_type, c.resolved_by_id, c.source_task_id, c.quick_action_id, c.via_plugin_id, c.revision, c.recovery_settled_at, c.deleted_at, c.suppressed_agent_ids, c.pinned_at, c.pinned_by_type, c.pinned_by_id, c.actor_source, c.actor_source_label, c.question, c.question_answer, c.question_answered_at, c.question_answer_comment_id, c.feishu_discussion
 FROM comment c
 JOIN channel_delivery_message m ON m.source_comment_id = c.id
 JOIN channel_delivery d ON d.id = m.delivery_id
@@ -3288,6 +3289,10 @@ func (q *Queries) GetSentProactiveIssueCommentForTaskAndKey(ctx context.Context,
 		&i.PinnedByID,
 		&i.ActorSource,
 		&i.ActorSourceLabel,
+		&i.Question,
+		&i.QuestionAnswer,
+		&i.QuestionAnsweredAt,
+		&i.QuestionAnswerCommentID,
 		&i.FeishuDiscussion,
 	)
 	return i, err
