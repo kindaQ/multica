@@ -20,7 +20,7 @@ import { inboxTabFromParam } from "../../inbox/components/inbox-view";
 import { IssueContextMenuProvider } from "../../issues/actions";
 import { useIssueViewActions } from "../../issue-views/use-view-actions";
 import { useT } from "../../i18n";
-import { PanelBody, PanelHeader, isPathWithin } from "../panel-nav";
+import { PanelBody, PanelHeader, PanelLink, PanelList, PanelSection, isPathWithin } from "../panel-nav";
 import { INBOX_LIST, InboxSection, useInboxSectionRows } from "./inbox-section";
 import { PinnedSection, usePanelPins } from "./pinned-section";
 import { useKeptActiveItem } from "./sidebar-tree";
@@ -271,6 +271,20 @@ export function WorkPanel() {
               litSource={litSource}
               locatedSource={locatedSource}
             />
+          )}
+
+          {wsId && (
+            <PanelSection label={t(($) => $.nav.memories)}>
+              <PanelList>
+                <PanelLink
+                  href={p.memories()}
+                  icon={<span className="size-4" aria-hidden />}
+                  label={t(($) => $.nav.memories)}
+                  active={pathname === p.memories()}
+                  className="text-caption"
+                />
+              </PanelList>
+            </PanelSection>
           )}
         </PanelBody>
       </IssueContextMenuProvider>
