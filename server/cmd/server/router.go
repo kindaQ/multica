@@ -741,6 +741,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				// backfills) take it directly; the constructor-based services
 				// wrap *db.Queries internally, so they keep taking queries.
 				cs := lark.NewChannelStore(queries)
+				h.LarkDelivery = lark.NewDeliveryService(queries, cs, installSvc, larkClient, pool, store)
 				patcher := lark.NewPatcher(cs, installSvc, larkClient, lark.PatcherConfig{AppURL: appURLFromEnv()})
 				if store != nil && patcher.SetAttachments(store) {
 					h.DeclareChannelFileDelivery(string(channel.TypeFeishu))
@@ -2140,6 +2141,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Group(func(r chi.Router) {
 					r.Use(middleware.RequireWorkspaceMemberFromURL(queries, "id"))
 					r.Get("/", h.GetWorkspace)
+					// Agent-task notification delivery. Kept out of RequireHumanActor
+					// so task-scoped mat_ tokens can post; the handler enforces
+					// actorType == "agent" and the workspace binding is checked above.
+					r.Post("/lark/deliveries", h.CreateLarkDelivery)
 					r.With(h.RequireTrigger).Put("/pin", h.SetWorkspacePinned)
 					r.Get("/members", h.ListMembersWithUser)
 					// Paid-feature states for read-only and upgrade UI; the
