@@ -173,6 +173,8 @@ func installationFromRow(row db.ChannelInstallation) (Installation, error) {
 		ID:                     row.ID,
 		WorkspaceID:            row.WorkspaceID,
 		AgentID:                row.AgentID,
+		TargetType:             row.TargetType,
+		TargetID:               row.TargetID,
 		AppID:                  cfg.AppID,
 		AppSecretEncrypted:     secret,
 		TenantKey:              textOrNull(cfg.TenantKey),
