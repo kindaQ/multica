@@ -1006,10 +1006,12 @@ WITH next_route AS (
 ), binding AS (
 INSERT INTO channel_chat_session_binding (
     chat_session_id, installation_id, channel_type, channel_chat_id, chat_type,
-    config, route_revision, history_start_message_id, history_boundary_pending
+    config, route_revision, history_start_message_id, history_boundary_pending,
+    agent_id
 ) SELECT
     $4, $2, $5, $3, $6,
-    $7, next_route.route_revision, $8, $9
+    $7, next_route.route_revision, $8, $9,
+    $10
 FROM next_route
 RETURNING id, chat_session_id, installation_id, channel_type, channel_chat_id, chat_type, last_message_id, last_thread_id, config, created_at, pending_fresh, context_revision, route_revision, retired_at, history_start_message_id, history_end_message_id, history_boundary_pending, agent_id
 ), generation AS (
@@ -1032,6 +1034,7 @@ type CreateChannelChatSessionBindingGenerationParams struct {
 	Config                 []byte      `json:"config"`
 	HistoryStartMessageID  pgtype.Text `json:"history_start_message_id"`
 	HistoryBoundaryPending bool        `json:"history_boundary_pending"`
+	AgentID                pgtype.UUID `json:"agent_id"`
 }
 
 type CreateChannelChatSessionBindingGenerationRow struct {
@@ -1066,6 +1069,7 @@ func (q *Queries) CreateChannelChatSessionBindingGeneration(ctx context.Context,
 		arg.Config,
 		arg.HistoryStartMessageID,
 		arg.HistoryBoundaryPending,
+		arg.AgentID,
 	)
 	var i CreateChannelChatSessionBindingGenerationRow
 	err := row.Scan(

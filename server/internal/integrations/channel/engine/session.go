@@ -511,6 +511,7 @@ func (s *ChatSession) StartSession(ctx context.Context, in StartSessionInput) (S
 		ChatType: string(in.ChatType), Config: config, RouteRevision: nextRevision,
 		HistoryStartMessageID:  startMessageID,
 		HistoryBoundaryPending: in.HistoryBoundaryPending && in.MessageID == "",
+		AgentID:                in.AgentID,
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
