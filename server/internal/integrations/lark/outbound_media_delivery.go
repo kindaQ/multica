@@ -121,7 +121,21 @@ func (p *Patcher) currentMediaCredentials(ctx context.Context, original Installa
 			return InstallationCredentials{}, errors.New("attachment destination changed")
 		}
 		task, err := p.queries.GetAgentTask(ctx, owner.taskID)
-		if err != nil || (task.AgentID.Valid && task.AgentID != inst.AgentID) {
+		if err != nil {
+			return InstallationCredentials{}, errors.New("attachment agent changed")
+		}
+		if inst.TargetType == string(InstallationTargetSquad) {
+			// Squad installations carry a NULL agent_id; their chat tasks run as
+			// the squad leader or a routed squad member (checked on inbound and
+			// /route). Verify the task agent still belongs to this workspace.
+			if !task.AgentID.Valid {
+				return InstallationCredentials{}, errors.New("attachment agent changed")
+			}
+			agent, agentErr := p.queries.GetAgent(ctx, task.AgentID)
+			if agentErr != nil || agent.WorkspaceID != inst.WorkspaceID {
+				return InstallationCredentials{}, errors.New("attachment agent changed")
+			}
+		} else if task.AgentID.Valid && task.AgentID != inst.AgentID {
 			return InstallationCredentials{}, errors.New("attachment agent changed")
 		}
 		// Re-prove the database owner before each external write, including
