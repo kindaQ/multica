@@ -82,10 +82,28 @@ func (r *feishuInstallationResolver) ResolveInstallation(ctx context.Context, ms
 		}
 		return engine.ResolvedInstallation{}, err
 	}
+	// A squad-scoped installation has a NULL agent_id; the engine's invoke gate,
+	// session creation, and task enqueue all need a concrete agent. Resolve the
+	// squad leader as the default agent and carry target_type/target_id so the
+	// Feishu route resolver can authorize explicit /route targets within the squad.
+	agentID := inst.AgentID
+	if inst.TargetType == string(InstallationTargetSquad) && inst.TargetID.Valid {
+		squad, err := r.store.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{
+			ID:          inst.TargetID,
+			WorkspaceID: inst.WorkspaceID,
+		})
+		if err != nil {
+			return engine.ResolvedInstallation{}, fmt.Errorf("resolve squad leader: %w", err)
+		}
+		agentID = squad.LeaderID
+		inst.AgentID = agentID
+	}
 	return engine.ResolvedInstallation{
 		ID:              inst.ID,
 		WorkspaceID:     inst.WorkspaceID,
-		AgentID:         inst.AgentID,
+		AgentID:         agentID,
+		TargetType:      inst.TargetType,
+		TargetID:        inst.TargetID,
 		InstallerUserID: inst.InstallerUserID,
 		Active:          InstallationStatus(inst.Status) == InstallationActive,
 		Platform:        inst,
