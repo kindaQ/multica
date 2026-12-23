@@ -3378,8 +3378,13 @@ func (q *Queries) IsChannelMessageTypingActive(ctx context.Context, arg IsChanne
 const listActiveChannelInstallations = `-- name: ListActiveChannelInstallations :many
 SELECT ci.id, ci.workspace_id, ci.agent_id, ci.channel_type, ci.config, ci.status, ci.ws_lease_token, ci.ws_lease_expires_at, ci.installer_user_id, ci.installed_at, ci.created_at, ci.updated_at, ci.target_type, ci.target_id FROM channel_installation ci
 JOIN workspace w ON w.id = ci.workspace_id
-JOIN agent a ON a.id = ci.agent_id
+LEFT JOIN agent a ON a.id = ci.agent_id AND ci.target_type = 'agent'
+LEFT JOIN squad s ON s.id = ci.target_id AND ci.target_type = 'squad'
 WHERE ci.status = 'active'
+  AND (
+    (ci.target_type = 'agent' AND a.id IS NOT NULL)
+    OR (ci.target_type = 'squad' AND s.id IS NOT NULL)
+  )
   AND ci.channel_type = $1
 ORDER BY ci.created_at ASC
 `
@@ -3388,14 +3393,16 @@ ORDER BY ci.created_at ASC
 // the given channel_type, so a hub claims leases and opens connections only
 // for its own platform and never supervises another channel's installation.
 //
-// The JOINs require the owning workspace and agent rows to still exist.
+// The JOINs require the owning workspace and target row to still exist.
 // channel_installation has no FK (MUL-3515 §4), so unlike the old
 // lark_installation (which cascaded away on workspace/agent deletion) an
-// installation can be orphaned when its workspace is deleted or its agent is
-// hard-deleted (e.g. runtime teardown). Without this guard the hub would keep
-// opening a WebSocket for a bot whose workspace/agent is gone. The JOIN matches
-// the old ON DELETE CASCADE semantics: it filters on row existence, not agent
-// archival, so an archived-but-present agent's installation is still listed.
+// installation can be orphaned when its workspace is deleted or its owning
+// agent/squad is hard-deleted (e.g. runtime teardown). Without this guard the
+// hub would keep opening a WebSocket for a bot whose owner is gone. The check
+// matches the old ON DELETE CASCADE semantics: it filters on row existence,
+// not archival, so an archived-but-present owner's installation is still listed.
+// Squad-scoped installations carry a NULL agent_id, so the owner check must
+// branch on target_type instead of joining agent unconditionally.
 func (q *Queries) ListActiveChannelInstallations(ctx context.Context, channelType string) ([]ChannelInstallation, error) {
 	rows, err := q.db.Query(ctx, listActiveChannelInstallations, channelType)
 	if err != nil {
@@ -3509,8 +3516,13 @@ func (q *Queries) ListActiveChannelInstallationsAccessibleToAgent(ctx context.Co
 const listAllActiveChannelInstallations = `-- name: ListAllActiveChannelInstallations :many
 SELECT ci.id, ci.workspace_id, ci.agent_id, ci.channel_type, ci.config, ci.status, ci.ws_lease_token, ci.ws_lease_expires_at, ci.installer_user_id, ci.installed_at, ci.created_at, ci.updated_at, ci.target_type, ci.target_id FROM channel_installation ci
 JOIN workspace w ON w.id = ci.workspace_id
-JOIN agent a ON a.id = ci.agent_id
+LEFT JOIN agent a ON a.id = ci.agent_id AND ci.target_type = 'agent'
+LEFT JOIN squad s ON s.id = ci.target_id AND ci.target_type = 'squad'
 WHERE ci.status = 'active'
+  AND (
+    (ci.target_type = 'agent' AND a.id IS NOT NULL)
+    OR (ci.target_type = 'squad' AND s.id IS NOT NULL)
+  )
 ORDER BY ci.created_at ASC
 `
 
@@ -3520,9 +3532,7 @@ ORDER BY ci.created_at ASC
 // hardcoded counterpart of ListActiveChannelInstallations — the Supervisor
 // routes each row to its registered channel.Factory by channel_type, so it
 // never needs to know which platforms exist. Same orphan guard as the per-type
-// query: the workspace + agent JOINs drop installations whose owning rows are
-// gone (channel_installation has no FK, MUL-3515 §4), matching the old ON
-// DELETE CASCADE semantics (row existence, not agent archival).
+// query, branching on target_type so squad installations are supervised too.
 func (q *Queries) ListAllActiveChannelInstallations(ctx context.Context) ([]ChannelInstallation, error) {
 	rows, err := q.db.Query(ctx, listAllActiveChannelInstallations)
 	if err != nil {

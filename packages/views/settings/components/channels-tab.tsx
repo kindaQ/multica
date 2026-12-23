@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { agentListOptions } from "@multica/core/workspace/queries";
+import { agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { ActorAvatar } from "../../common/actor-avatar";
@@ -35,6 +35,8 @@ export function ChannelsTab() {
     useMessagingChannels();
   const agentsQuery = useQuery(agentListOptions(wsId));
   const agents = agentsQuery.data ?? [];
+  const squadsQuery = useQuery(squadListOptions(wsId));
+  const squads = squadsQuery.data ?? [];
   const [connecting, setConnecting] = useState<ChannelIntegration | null>(null);
   const [disconnecting, setDisconnecting] = useState<ChannelConnection | null>(
     null,
@@ -46,6 +48,12 @@ export function ChannelsTab() {
         settingsHref(navigation.pathname, navigation.searchParams, "channels"),
       );
   }, [legacyDetail, navigation]);
+
+  const isSquadConnection = (entry: ChannelConnection) =>
+    entry.channel === "lark" &&
+    (entry.installation.target_type ?? "agent") === "squad";
+  const squadTargetID = (entry: ChannelConnection) =>
+    entry.channel === "lark" ? (entry.installation.target_id ?? "") : "";
 
   return (
     <SettingsTab title={t(($) => $.page.tabs.channels)} scope="workspace">
@@ -60,19 +68,33 @@ export function ChannelsTab() {
           const query = queries[id];
           const orphaned =
             isAdmin && agentsQuery.isSuccess
-              ? connections.filter(
-                  (entry) =>
-                    entry.channel === id &&
-                    !agents.some(
-                      (agent) => agent.id === entry.installation.agent_id,
-                    ),
-                )
+              ? connections.filter((entry) => {
+                  if (entry.channel !== id) return false;
+                  if (isSquadConnection(entry)) {
+                    return (
+                      squadsQuery.isSuccess &&
+                      !squads.some((squad) => squad.id === squadTargetID(entry))
+                    );
+                  }
+                  return !agents.some(
+                    (agent) => agent.id === entry.installation.agent_id,
+                  );
+                })
               : [];
           const connectedAgents = agents.filter((agent) =>
             connections.some(
               (entry) =>
                 entry.channel === id &&
+                !isSquadConnection(entry) &&
                 entry.installation.agent_id === agent.id,
+            ),
+          );
+          const connectedSquads = squads.filter((squad) =>
+            connections.some(
+              (entry) =>
+                entry.channel === id &&
+                isSquadConnection(entry) &&
+                squadTargetID(entry) === squad.id,
             ),
           );
           return (
@@ -97,22 +119,39 @@ export function ChannelsTab() {
                   <span className="text-caption text-muted-foreground">
                     {t(($) => $.integrations.status_loading)}
                   </span>
-                ) : connectedAgents.length || orphaned.length ? (
-                  connectedAgents.map((agent) => (
-                    <AppLink
-                      key={agent.id}
-                      href={`${paths.agentDetail(agent.id)}?view=channels`}
-                      className="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-caption hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      <ActorAvatar
-                        actorType="agent"
-                        actorId={agent.id}
-                        size="xs"
-                        profileLink={false}
-                      />
-                      <span className="max-w-32 truncate">{agent.name}</span>
-                    </AppLink>
-                  ))
+                ) : connectedAgents.length || connectedSquads.length || orphaned.length ? (
+                  <>
+                    {connectedAgents.map((agent) => (
+                      <AppLink
+                        key={agent.id}
+                        href={`${paths.agentDetail(agent.id)}?view=channels`}
+                        className="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-caption hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        <ActorAvatar
+                          actorType="agent"
+                          actorId={agent.id}
+                          size="xs"
+                          profileLink={false}
+                        />
+                        <span className="max-w-32 truncate">{agent.name}</span>
+                      </AppLink>
+                    ))}
+                    {connectedSquads.map((squad) => (
+                      <AppLink
+                        key={squad.id}
+                        href={paths.squadDetail(squad.id)}
+                        className="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-caption hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        <ActorAvatar
+                          actorType="squad"
+                          actorId={squad.id}
+                          size="xs"
+                          profileLink={false}
+                        />
+                        <span className="max-w-32 truncate">{squad.name}</span>
+                      </AppLink>
+                    ))}
+                  </>
                 ) : (
                   <span className="text-caption text-muted-foreground">
                     {t(($) => $.channels.disconnected)}

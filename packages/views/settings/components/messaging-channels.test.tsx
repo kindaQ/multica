@@ -31,6 +31,7 @@ vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ id: "ws-1", name: "Acme" }),
   useWorkspacePaths: () => ({
     agentDetail: (id: string) => `/acme/agents/${id}`,
+    squadDetail: (id: string) => `/acme/squads/${id}`,
   }),
 }));
 vi.mock("../../navigation/context", async (original) => ({
@@ -73,6 +74,7 @@ vi.mock("@multica/core/api", async (original) => ({
       "deleteWeixinInstallation",
       "listAgentDingTalkGroups",
       "listAgents",
+      "listSquads",
       "beginLarkInstall",
       "getLarkInstallStatus",
       "beginWecomInstall",
@@ -133,6 +135,7 @@ beforeEach(() => {
     vi.mocked(api[name]).mockResolvedValue(listing() as never);
   }
   vi.mocked(api.listAgents).mockResolvedValue([agent, otherAgent]);
+  vi.mocked(api.listSquads).mockResolvedValue([]);
   vi.mocked(api.listAgentDingTalkGroups).mockResolvedValue({
     groups: [],
     group_discovery_supported: false,
@@ -483,6 +486,7 @@ describe("shared connection dialog", () => {
         "ws-1",
         "agent-1",
         "feishu",
+        undefined,
       ),
     );
   });
@@ -669,6 +673,27 @@ describe("workspace overview", () => {
     await waitFor(() =>
       expect(api.deleteTelegramInstallation).toHaveBeenCalledWith("ws-1", "i1"),
     );
+  });
+
+  it("shows the squad for a squad-scoped Lark installation", async () => {
+    vi.mocked(api.listLarkInstallations).mockResolvedValue(
+      listing([
+        {
+          ...active,
+          agent_id: "",
+          target_type: "squad",
+          target_id: "squad-1",
+        },
+      ]) as never,
+    );
+    vi.mocked(api.listSquads).mockResolvedValue([
+      { id: "squad-1", name: "研发工作流小队", leader_id: agent.id },
+    ] as never);
+    show(<ChannelsTab />);
+    expect(
+      await screen.findByRole("link", { name: "研发工作流小队" }),
+    ).toHaveAttribute("href", "/acme/squads/squad-1");
+    expect(screen.queryByText("Agent unavailable")).not.toBeInTheDocument();
   });
 
   it("links each connected agent to their channels, and redirects old detail links", async () => {
