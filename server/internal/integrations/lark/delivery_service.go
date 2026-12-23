@@ -314,6 +314,8 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 			ChatSessionID: chatSessionID, IssueID: p.IssueID, AgentID: p.AgentID, SourceUserID: inst.InstallerUserID,
 			DestinationChannelUserID: destinationUser,
 			DestinationChatID:        textOrNull(string(target.chatID)),
+			DestinationThreadID:      textOrNull(target.root),
+			DestinationMessageID:     textOrNull(target.root),
 			ChatType:                 textOrNull(target.chatType),
 		})
 		if createErr != nil {

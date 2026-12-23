@@ -3032,11 +3032,13 @@ WITH inserted AS (
     INSERT INTO channel_delivery (
         workspace_id, installation_id, channel_type, kind, request_key,
         route_type, reply_policy, chat_session_id, issue_id, agent_id, source_user_id,
-        destination_channel_user_id, destination_chat_id, chat_type
+        destination_channel_user_id, destination_chat_id, destination_thread_id,
+        destination_message_id, chat_type
     ) VALUES (
         $1, $2, $3, 'proactive_push', $4,
         $5, $6, $7, $8, $9, $10,
-        $11, $12, $13
+        $11, $12,
+        $13, $14, $15
     )
     ON CONFLICT DO NOTHING
     RETURNING id, workspace_id, installation_id, channel_type, kind, request_key, route_type, reply_policy, task_id, chat_session_id, issue_id, agent_id, source_user_id, destination_channel_user_id, destination_chat_id, destination_thread_id, destination_message_id, status, lease_token, lease_expires_at, attempt_count, next_attempt_at, terminal_reason, last_error, created_at, updated_at, chat_type
@@ -3063,6 +3065,8 @@ type GetOrCreateProactiveDeliveryParams struct {
 	SourceUserID             pgtype.UUID `json:"source_user_id"`
 	DestinationChannelUserID pgtype.Text `json:"destination_channel_user_id"`
 	DestinationChatID        pgtype.Text `json:"destination_chat_id"`
+	DestinationThreadID      pgtype.Text `json:"destination_thread_id"`
+	DestinationMessageID     pgtype.Text `json:"destination_message_id"`
 	ChatType                 pgtype.Text `json:"chat_type"`
 }
 
@@ -3110,6 +3114,8 @@ func (q *Queries) GetOrCreateProactiveDelivery(ctx context.Context, arg GetOrCre
 		arg.SourceUserID,
 		arg.DestinationChannelUserID,
 		arg.DestinationChatID,
+		arg.DestinationThreadID,
+		arg.DestinationMessageID,
 		arg.ChatType,
 	)
 	var i GetOrCreateProactiveDeliveryRow

@@ -1644,11 +1644,13 @@ WITH inserted AS (
     INSERT INTO channel_delivery (
         workspace_id, installation_id, channel_type, kind, request_key,
         route_type, reply_policy, chat_session_id, issue_id, agent_id, source_user_id,
-        destination_channel_user_id, destination_chat_id, chat_type
+        destination_channel_user_id, destination_chat_id, destination_thread_id,
+        destination_message_id, chat_type
     ) VALUES (
         @workspace_id, @installation_id, @channel_type, 'proactive_push', @request_key,
         @route_type, @reply_policy, @chat_session_id, @issue_id, @agent_id, @source_user_id,
-        @destination_channel_user_id, sqlc.narg('destination_chat_id'), sqlc.narg('chat_type')
+        @destination_channel_user_id, sqlc.narg('destination_chat_id'),
+        sqlc.narg('destination_thread_id'), sqlc.narg('destination_message_id'), sqlc.narg('chat_type')
     )
     ON CONFLICT DO NOTHING
     RETURNING *
