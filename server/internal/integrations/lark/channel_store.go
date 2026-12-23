@@ -132,9 +132,19 @@ func (s *ChannelStore) UpsertLarkInstallation(ctx context.Context, arg UpsertIns
 	if err != nil {
 		return Installation{}, err
 	}
-	row, err := s.Queries.UpsertChannelInstallation(ctx, db.UpsertChannelInstallationParams{
+	targetType := arg.TargetType
+	if targetType == "" {
+		targetType = string(InstallationTargetAgent)
+	}
+	targetID := arg.TargetID
+	if !targetID.Valid {
+		targetID = arg.AgentID
+	}
+	row, err := s.Queries.UpsertChannelInstallationTarget(ctx, db.UpsertChannelInstallationTargetParams{
 		WorkspaceID:     arg.WorkspaceID,
 		AgentID:         arg.AgentID,
+		TargetType:      targetType,
+		TargetID:        targetID,
 		ChannelType:     channelTypeFeishu,
 		Config:          cfg,
 		InstallerUserID: arg.InstallerUserID,
@@ -164,6 +174,23 @@ func (s *ChannelStore) ReclaimDeadInstallationByAppID(ctx context.Context, works
 	})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		// pgx.ErrNoRows just means nothing was dead — a no-op, not a failure.
+		return err
+	}
+	return nil
+}
+
+// ReclaimDeadInstallationByTarget is the squad-aware rebind cleanup gate. It
+// spares the caller's own (workspace, target_type, target_id) revoked row and
+// recognizes squad targets, whose agent_id is NULL.
+func (s *ChannelStore) ReclaimDeadInstallationByTarget(ctx context.Context, workspaceID pgtype.UUID, targetType string, targetID pgtype.UUID, appID string) error {
+	_, err := s.Queries.ReclaimDeadLarkInstallationByAppID(ctx, db.ReclaimDeadLarkInstallationByAppIDParams{
+		ChannelType: channelTypeFeishu,
+		AppID:       appID,
+		WorkspaceID: workspaceID,
+		TargetType:  targetType,
+		TargetID:    targetID,
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	return nil

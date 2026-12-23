@@ -4432,6 +4432,159 @@ func (q *Queries) ReclaimDeadChannelInstallationByAppID(ctx context.Context, arg
 	return id, err
 }
 
+const reclaimDeadLarkInstallationByAppID = `-- name: ReclaimDeadLarkInstallationByAppID :one
+WITH dead AS (
+    DELETE FROM channel_installation ci
+    WHERE ci.channel_type = $1
+      AND ci.config ->> 'app_id' = $2::text
+      AND (
+            (ci.status = 'revoked'
+                AND NOT (ci.workspace_id = $3
+                         AND ci.target_type = $4
+                         AND ci.target_id = $5))
+         OR NOT EXISTS (SELECT 1 FROM workspace w WHERE w.id = ci.workspace_id)
+         OR (ci.target_type = 'agent' AND NOT EXISTS (SELECT 1 FROM agent a WHERE a.id = ci.target_id))
+         OR (ci.target_type = 'squad' AND NOT EXISTS (SELECT 1 FROM squad s WHERE s.id = ci.target_id))
+      )
+    RETURNING ci.id
+),
+cleared_feishu_pairings AS (
+ DELETE FROM feishu_pairing WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_dingtalk_group_presence AS (
+    DELETE FROM dingtalk_group_presence WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_dingtalk_bot_identity AS (
+    DELETE FROM dingtalk_bot_identity WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_dingtalk_group_routes AS (
+    DELETE FROM dingtalk_group_route WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_reply_deliveries AS (
+    DELETE FROM channel_reply_delivery WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_task_deliveries AS (
+    DELETE FROM channel_task_delivery WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_outbound_messages AS (
+    DELETE FROM channel_outbound_message WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_chat_sessions AS (
+    DELETE FROM channel_chat_session_binding
+    WHERE installation_id IN (SELECT id FROM dead)
+    RETURNING chat_session_id
+),
+cleared_chat_contexts AS (
+    -- A revoked installation can still own preserved Chat history and an
+    -- in-flight task snapshot. Remove only generations whose Chat was already
+    -- cascade-deleted by an earlier orphan teardown.
+    DELETE FROM channel_chat_context_generation AS generation
+    WHERE generation.chat_session_id IN (SELECT chat_session_id FROM cleared_chat_sessions)
+      AND NOT EXISTS (
+          SELECT 1 FROM chat_session AS session
+          WHERE session.id = generation.chat_session_id
+      )
+),
+cleared_outbound_cards AS (
+    -- channel_outbound_card_message is keyed by chat_session_id (no installation_id,
+    -- no FK), so it is reached through the just-removed chat-session bindings. On an
+    -- orphan reclaim the chat_session row itself is already cascade-gone, but its
+    -- binding survived and still carries the id — the only reliable link back.
+    DELETE FROM channel_outbound_card_message
+    WHERE chat_session_id IN (SELECT chat_session_id FROM cleared_chat_sessions)
+),
+cleared_binding_tokens AS (
+    DELETE FROM channel_binding_token
+    WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_user_bindings AS (
+    DELETE FROM channel_user_binding
+    WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_inbound_dedup AS (
+    DELETE FROM channel_inbound_message_dedup
+    WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_route_context AS (
+    DELETE FROM channel_route_context
+    WHERE installation_id IN (SELECT id FROM dead)
+),
+cleared_delivery_messages AS (
+    DELETE FROM channel_delivery_message
+    WHERE delivery_id IN (SELECT id FROM channel_delivery WHERE installation_id IN (SELECT id FROM dead))
+),
+cleared_deliveries AS (
+    DELETE FROM channel_delivery
+    WHERE installation_id IN (SELECT id FROM dead)
+),
+detached_audit AS (
+    -- Reclaim keeps the DETACH semantics: the workspace still exists, so a
+    -- NULL-installation audit row stays meaningful for operator triage. The hard-
+    -- delete paths (DeleteWorkspace / runtime teardown) purge audit outright.
+    UPDATE channel_inbound_audit SET installation_id = NULL
+    WHERE installation_id IN (SELECT id FROM dead)
+)
+SELECT id FROM dead
+`
+
+type ReclaimDeadLarkInstallationByAppIDParams struct {
+	ChannelType string      `json:"channel_type"`
+	AppID       string      `json:"app_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	TargetType  string      `json:"target_type"`
+	TargetID    pgtype.UUID `json:"target_id"`
+}
+
+// =====================
+// channel_media_pending_object (media intent ledger)
+// =====================
+// Rebind cleanup gate. Frees the (channel_type, config->>'app_id') routing slot
+// so a valid new agent can (re)bind a bot whose previous owner is DEAD, and, in
+// the same statement, clears every application-owned dependent row of the removed
+// installation (channel_* has no FK/cascade, MUL-3515 §4). Returns the removed id
+// (pgx.ErrNoRows when nothing was dead — a no-op the caller treats as success).
+//
+// "Dead" is exactly one of:
+//  1. a REVOKED placeholder held by ANY target OTHER than the caller's own
+//     (workspace, target_type, target_id) tuple. Disconnect only flips status to 'revoked' — no
+//     product path ever hard-deletes the row — so a revoked row would otherwise
+//     pin the bot's app_id slot forever with no self-serve recovery, even across
+//     workspaces (workspace A disconnects; workspace B, which proves control by
+//     holding the same app credentials, rebinds). Revoke is the owner's explicit
+//     "I'm done with this bot", so any revoked row is reclaimable — only the
+//     caller's OWN target row is spared (reactivated in place; see below).
+//  2. an ORPHAN whose owning workspace OR agent row no longer exists — the
+//     workspace was deleted, or the agent was hard-deleted on runtime teardown.
+//     With no FK the installation outlives its owner and keeps occupying the
+//     app_id slot: the "ghost binding" that made a bot un-rebindable (#4810).
+//
+// Deliberately NOT dead (the caller refuses these with an accurate conflict):
+//   - the SAME logical target's own revoked row: the upsert
+//     reactivates it in place, preserving its installation_id and every binding;
+//   - a live ACTIVE owner whose agent still exists — INCLUDING an ARCHIVED agent:
+//     archive is reversible, so its bot stays owned rather than being silently
+//     stolen. Only a hard delete frees the slot.
+//
+// The guard lives in the DELETE predicate (not a prior SELECT) so under READ
+// COMMITTED the row is re-checked at execution (EvalPlanQual): a concurrent
+// same-agent reconnect that flips the revoked row back to 'active' first makes
+// the predicate re-check fail, this deletes nothing, and no dependents are
+// touched — closing the read-then-delete TOCTOU. Dependent cleanup keys off the
+// actually-deleted id (the `dead` CTE), so it runs ONLY for a row this statement
+// removed. The (channel_type, app_id) unique index guarantees at most one match.
+func (q *Queries) ReclaimDeadLarkInstallationByAppID(ctx context.Context, arg ReclaimDeadLarkInstallationByAppIDParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, reclaimDeadLarkInstallationByAppID,
+		arg.ChannelType,
+		arg.AppID,
+		arg.WorkspaceID,
+		arg.TargetType,
+		arg.TargetID,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const recordChannelInboundDedupProcessed = `-- name: RecordChannelInboundDedupProcessed :exec
 INSERT INTO channel_inbound_message_dedup (installation_id, message_id, processed_at)
 SELECT $1, unnest($2::text[]), now()

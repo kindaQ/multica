@@ -6829,6 +6829,7 @@ export class ApiClient {
     workspaceId: string,
     agentId: string,
     region: "feishu" | "lark",
+    target?: { type: "agent" | "squad"; id: string },
   ): Promise<BeginLarkInstallResponse> {
     // The user picks the cloud explicitly in the UI ("Bind to Feishu"
     // vs "Bind to Lark"), and the backend POSTs the device-flow `begin`
@@ -6838,7 +6839,13 @@ export class ApiClient {
     // server-side (RegionOrDefault) — we surface region as a required
     // arg here so every call site is forced to make a deliberate
     // choice rather than silently defaulting to mainland.
-    const search = new URLSearchParams({ agent_id: agentId, region });
+    const search = new URLSearchParams({ region });
+    if (target) {
+      search.set("target_type", target.type);
+      search.set("target_id", target.id);
+    } else {
+      search.set("agent_id", agentId);
+    }
     return this.fetch(`/api/workspaces/${workspaceId}/lark/install/begin?${search.toString()}`, {
       method: "POST",
     });

@@ -26,6 +26,10 @@ type LarkInstallationResponse struct {
 	ID                     string     `json:"id"`
 	WorkspaceID            string     `json:"workspace_id"`
 	AgentID                string     `json:"agent_id"`
+	TargetType             string     `json:"target_type"`
+	TargetID               string     `json:"target_id"`
+	TargetName             string     `json:"target_name,omitempty"`
+	CurrentLeaderID        string     `json:"current_leader_id,omitempty"`
 	AppID                  string     `json:"app_id"`
 	TenantKey              *string    `json:"tenant_key,omitempty"`
 	BotOpenID              string     `json:"bot_open_id"`
@@ -47,6 +51,10 @@ func larkInstallationToResponse(row lark.Installation) LarkInstallationResponse 
 		ID:                     uuidToString(row.ID),
 		WorkspaceID:            uuidToString(row.WorkspaceID),
 		AgentID:                uuidToString(row.AgentID),
+		TargetType:             row.TargetType,
+		TargetID:               uuidToString(row.TargetID),
+		TargetName:             row.TargetName,
+		CurrentLeaderID:        uuidToString(row.CurrentLeaderID),
 		AppID:                  row.AppID,
 		BotOpenID:              row.BotOpenID,
 		InstallerUserID:        uuidToString(row.InstallerUserID),
@@ -160,16 +168,32 @@ func (h *Handler) RevokeLarkInstallation(w http.ResponseWriter, r *http.Request)
 	// the disconnect entry point (see ListByWorkspace vs the orphan-
 	// filtered active list). No FK/cascade: the missing agent is handled
 	// in the application layer.
-	agent, agentErr := h.Queries.GetAgentInWorkspace(r.Context(), db.GetAgentInWorkspaceParams{
-		ID:          inst.AgentID,
-		WorkspaceID: wsUUID,
-	})
-	if agentErr != nil {
-		if _, ok := h.requireWorkspaceRole(w, r, uuidToString(wsUUID), "lark installation not found", "owner", "admin"); !ok {
+	if inst.TargetType == string(lark.InstallationTargetSquad) {
+		squad, squadErr := h.Queries.GetSquadInWorkspace(r.Context(), db.GetSquadInWorkspaceParams{
+			ID:          inst.TargetID,
+			WorkspaceID: wsUUID,
+		})
+		if squadErr != nil {
+			writeError(w, http.StatusNotFound, "squad not found in this workspace")
 			return
 		}
-	} else if !h.canManageAgent(w, r, agent) {
-		return
+		member, memberErr := h.getWorkspaceMember(r.Context(), userID, uuidToString(wsUUID))
+		if memberErr != nil || !canManageSquad(member, squad) {
+			writeError(w, http.StatusForbidden, "not allowed to manage this squad")
+			return
+		}
+	} else {
+		agent, agentErr := h.Queries.GetAgentInWorkspace(r.Context(), db.GetAgentInWorkspaceParams{
+			ID:          inst.AgentID,
+			WorkspaceID: wsUUID,
+		})
+		if agentErr != nil {
+			if _, ok := h.requireWorkspaceRole(w, r, uuidToString(wsUUID), "lark installation not found", "owner", "admin"); !ok {
+				return
+			}
+		} else if !h.canManageAgent(w, r, agent) {
+			return
+		}
 	}
 	if err := h.LarkInstallations.Revoke(r.Context(), instUUID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to revoke installation")
@@ -293,12 +317,19 @@ func (h *Handler) BeginLarkInstall(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	agentIDStr := strings.TrimSpace(r.URL.Query().Get("agent_id"))
-	if agentIDStr == "" {
-		writeError(w, http.StatusBadRequest, "agent_id is required")
+	targetType := lark.InstallationTargetType(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("target_type"))))
+	if targetType == "" {
+		targetType = lark.InstallationTargetAgent
+	}
+	targetIDStr := strings.TrimSpace(r.URL.Query().Get("target_id"))
+	if targetIDStr == "" && targetType == lark.InstallationTargetAgent {
+		targetIDStr = strings.TrimSpace(r.URL.Query().Get("agent_id"))
+	}
+	if targetIDStr == "" {
+		writeError(w, http.StatusBadRequest, "target_id is required")
 		return
 	}
-	agentUUID, ok := parseUUIDOrBadRequest(w, agentIDStr, "agent_id")
+	targetUUID, ok := parseUUIDOrBadRequest(w, targetIDStr, "target_id")
 	if !ok {
 		return
 	}
@@ -323,21 +354,39 @@ func (h *Handler) BeginLarkInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Ownership pre-check at the HTTP boundary so a malformed
-	// agent_id surfaces 404 here (not an opaque service error from
+	// target_id surfaces 404 here (not an opaque service error from
 	// inside the service's own re-check).
-	agent, err := h.Queries.GetAgentInWorkspace(r.Context(), db.GetAgentInWorkspaceParams{
-		ID:          agentUUID,
-		WorkspaceID: wsUUID,
-	})
-	if err != nil {
-		writeError(w, http.StatusNotFound, "agent not found in this workspace")
-		return
-	}
-	// Authorize the initiator against the target agent: its owner or a
-	// workspace owner/admin may bind. canManageAgent writes the 403/404
-	// itself, so a member who is neither is stopped here rather than at
-	// the (now member-level) router.
-	if !h.canManageAgent(w, r, agent) {
+	var agentUUID pgtype.UUID
+	switch targetType {
+	case lark.InstallationTargetAgent:
+		agent, err := h.Queries.GetAgentInWorkspace(r.Context(), db.GetAgentInWorkspaceParams{
+			ID:          targetUUID,
+			WorkspaceID: wsUUID,
+		})
+		if err != nil {
+			writeError(w, http.StatusNotFound, "agent not found in this workspace")
+			return
+		}
+		if !h.canManageAgent(w, r, agent) {
+			return
+		}
+		agentUUID = targetUUID
+	case lark.InstallationTargetSquad:
+		squad, err := h.Queries.GetSquadInWorkspace(r.Context(), db.GetSquadInWorkspaceParams{
+			ID:          targetUUID,
+			WorkspaceID: wsUUID,
+		})
+		if err != nil || squad.ArchivedAt.Valid {
+			writeError(w, http.StatusNotFound, "squad not found in this workspace")
+			return
+		}
+		member, err := h.getWorkspaceMember(r.Context(), userID, uuidToString(wsUUID))
+		if err != nil || !canManageSquad(member, squad) {
+			writeError(w, http.StatusForbidden, "not allowed to manage this squad")
+			return
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "target_type must be 'agent' or 'squad'")
 		return
 	}
 	initiatorUUID, ok := parseUUIDOrBadRequest(w, userID, "user id")
@@ -348,6 +397,8 @@ func (h *Handler) BeginLarkInstall(w http.ResponseWriter, r *http.Request) {
 	res, err := h.LarkRegistration.BeginInstall(r.Context(), lark.BeginInstallParams{
 		WorkspaceID: wsUUID,
 		AgentID:     agentUUID,
+		TargetType:  targetType,
+		TargetID:    targetUUID,
 		InitiatorID: initiatorUUID,
 		Region:      lark.Region(regionParam),
 	})

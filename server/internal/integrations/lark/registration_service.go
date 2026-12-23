@@ -166,6 +166,7 @@ const (
 // *db.Queries + Postgres fixture.
 type authQueriesAdapter interface {
 	GetAgentInWorkspace(ctx context.Context, params db.GetAgentInWorkspaceParams) (db.Agent, error)
+	GetSquadInWorkspace(ctx context.Context, params db.GetSquadInWorkspaceParams) (db.Squad, error)
 }
 
 // NewRegistrationService wires the device-flow client, the APIClient
@@ -256,6 +257,13 @@ func (s *RegistrationService) publishInstalled(workspaceID, installationID pgtyp
 // bearer credential — anyone holding it can complete the authorization —
 // and only the process running the goroutine has any use for it.
 type InstallationTargetType string
+
+func normalizeInstallationTargetType(targetType InstallationTargetType) InstallationTargetType {
+	if targetType == "" {
+		return InstallationTargetAgent
+	}
+	return targetType
+}
 
 type registrationSession struct {
 	id          string
@@ -387,6 +395,8 @@ type RegistrationSessionState struct {
 type BeginInstallParams struct {
 	WorkspaceID pgtype.UUID
 	AgentID     pgtype.UUID
+	TargetType  InstallationTargetType
+	TargetID    pgtype.UUID
 	InitiatorID pgtype.UUID
 	// Region picks which cloud's accounts host the device-flow begins
 	// against — Feishu (mainland, accounts.feishu.cn) or Lark
@@ -420,24 +430,50 @@ type BeginInstallResult struct {
 // the device_code is server-side only (Lark would honor a poll from
 // anywhere if the device_code leaked, so we never echo it).
 func (s *RegistrationService) BeginInstall(ctx context.Context, p BeginInstallParams) (BeginInstallResult, error) {
-	if !p.WorkspaceID.Valid || !p.AgentID.Valid || !p.InitiatorID.Valid {
-		return BeginInstallResult{}, errors.New("lark registration: workspace, agent, and initiator are required")
+	targetType := normalizeInstallationTargetType(p.TargetType)
+	targetID := p.TargetID
+	if !targetID.Valid {
+		targetID = p.AgentID
 	}
-	// Agent↔workspace pre-check — without this, a caller could open an
-	// install session against another workspace's agent by guessing the
-	// UUID, and the device_code minted against Lark would still produce
-	// credentials. The handler already loads this agent to run
-	// canManageAgent; re-checking here keeps the service self-defending.
+	if !p.WorkspaceID.Valid || !targetID.Valid || !p.InitiatorID.Valid {
+		return BeginInstallResult{}, errors.New("lark registration: workspace, target, and initiator are required")
+	}
+	// Target↔workspace pre-check — without this, a caller could open an
+	// install session against another workspace's agent or squad by
+	// guessing the UUID, and the device_code minted against Lark would
+	// still produce credentials. The handler already checks management
+	// rights; re-checking here keeps the service self-defending.
 	//
-	// We keep the agent: its name pre-fills the bot name on Lark's
-	// PersonalAgent creation form (see botNamePreset) so the installed
-	// bot reads "<agent> - Multica" instead of "{用户姓名}的智能助手".
-	agent, err := s.authQueries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{
-		ID:          p.AgentID,
-		WorkspaceID: p.WorkspaceID,
-	})
-	if err != nil {
-		return BeginInstallResult{}, fmt.Errorf("lark registration: agent not in workspace: %w", err)
+	// The target's name pre-fills the bot name on Lark's PersonalAgent
+	// creation form (see botNamePreset) so the installed bot reads
+	// "<name> - Multica" instead of "{用户姓名}的智能助手".
+	var botName string
+	var agentID pgtype.UUID
+	switch targetType {
+	case InstallationTargetAgent:
+		agent, err := s.authQueries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{
+			ID:          targetID,
+			WorkspaceID: p.WorkspaceID,
+		})
+		if err != nil {
+			return BeginInstallResult{}, fmt.Errorf("lark registration: agent not in workspace: %w", err)
+		}
+		agentID = agent.ID
+		botName = agent.Name
+	case InstallationTargetSquad:
+		squad, err := s.authQueries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{
+			ID:          targetID,
+			WorkspaceID: p.WorkspaceID,
+		})
+		if err != nil {
+			return BeginInstallResult{}, fmt.Errorf("lark registration: squad not in workspace: %w", err)
+		}
+		if squad.ArchivedAt.Valid {
+			return BeginInstallResult{}, errors.New("lark registration: squad is archived")
+		}
+		botName = squad.Name
+	default:
+		return BeginInstallResult{}, errors.New("lark registration: target_type must be agent or squad")
 	}
 
 	// Normalize the requested region: empty / unknown → Feishu, the same
@@ -447,7 +483,7 @@ func (s *RegistrationService) BeginInstall(ctx context.Context, p BeginInstallPa
 	// field) keeps getting the historical mainland-first behaviour.
 	region := RegionOrDefault(string(p.Region))
 
-	begin, err := s.client.Begin(ctx, botNamePreset(agent.Name), region)
+	begin, err := s.client.Begin(ctx, botNamePreset(botName), region)
 	if err != nil {
 		return BeginInstallResult{}, fmt.Errorf("lark registration: begin: %w", err)
 	}
@@ -482,7 +518,9 @@ func (s *RegistrationService) BeginInstall(ctx context.Context, p BeginInstallPa
 	sess := &registrationSession{
 		id:          sessionID,
 		workspaceID: p.WorkspaceID,
-		agentID:     p.AgentID,
+		agentID:     agentID,
+		targetType:  targetType,
+		targetID:    targetID,
 		initiatorID: p.InitiatorID,
 		deviceCode:  begin.DeviceCode,
 		domain:      begin.Domain,
@@ -724,16 +762,11 @@ func (s *RegistrationService) finishSuccess(ctx context.Context, sess *registrat
 	// cleanly. A live owner is left in place (the SAME agent's own revoked row is
 	// reactivated in place by the upsert; an active/archived agent stays owned),
 	// so the upsert surfaces the conflict below instead of stealing the bot.
-	if err := qtx.ReclaimDeadInstallationByAppID(ctx, sess.workspaceID, sess.agentID, res.ClientID); err != nil {
-		s.cfg.Logger.Warn("lark registration: reclaim dead installation",
-			"session_id", sess.id, "err", err)
-		s.markError(sess, RegistrationReasonInternalError, err.Error())
-		return
-	}
-
-	inst, err := qtx.UpsertLarkInstallation(ctx, UpsertInstallationParams{
+	params, err := registrationInstallationTarget(ctx, qtx, UpsertInstallationParams{
 		WorkspaceID:        sess.workspaceID,
 		AgentID:            sess.agentID,
+		TargetType:         string(sess.targetType),
+		TargetID:           sess.targetID,
 		AppID:              res.ClientID,
 		AppSecretEncrypted: sealed,
 		BotOpenID:          string(info.OpenID),
@@ -741,6 +774,19 @@ func (s *RegistrationService) finishSuccess(ctx context.Context, sess *registrat
 		InstallerUserID:    sess.initiatorID,
 		Region:             string(region),
 	})
+	if err != nil {
+		s.markError(sess, RegistrationReasonInstallationConflict, err.Error())
+		return
+	}
+
+	if err := qtx.ReclaimDeadInstallationByTarget(ctx, sess.workspaceID, params.TargetType, params.TargetID, res.ClientID); err != nil {
+		s.cfg.Logger.Warn("lark registration: reclaim dead installation",
+			"session_id", sess.id, "err", err)
+		s.markError(sess, RegistrationReasonInternalError, err.Error())
+		return
+	}
+
+	inst, err := qtx.UpsertLarkInstallation(ctx, params)
 	if err != nil {
 		s.cfg.Logger.Warn("lark registration: upsert installation",
 			"session_id", sess.id, "err", err)

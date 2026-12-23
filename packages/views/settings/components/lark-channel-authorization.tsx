@@ -16,11 +16,13 @@ export function LarkChannelAuthorization({
   wsId,
   agentId,
   region,
+  target,
   onClose,
 }: {
   wsId: string;
   agentId: string;
   region: "feishu" | "lark";
+  target?: { type: "agent" | "squad"; id: string };
   onClose: () => void;
 }) {
   const { t } = useT("settings");
@@ -55,7 +57,7 @@ export function LarkChannelAuthorization({
     setErrorMessage(null);
     setSession(null);
     try {
-      const res = await api.beginLarkInstall(wsId, agentId, region);
+      const res = await api.beginLarkInstall(wsId, agentId, region, target);
       if (closedRef.current) return;
       setSession({
         sessionId: res.session_id,
