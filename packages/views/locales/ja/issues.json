@@ -1908,6 +1908,8 @@
       "project_lead_named": "{{name}}（プロジェクトリード）"
     },
     "settings": {
+      "package_version": "ワークフローパッケージ版",
+      "package_synced_at": "{{time}} に同期",
       "title": "ワークフロー",
       "new": "新規ワークフロー",
       "projects_other": "{{count}} 件のプロジェクト",

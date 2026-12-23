@@ -1991,6 +1991,8 @@
       "project_lead_named": "{{name}} (project lead)"
     },
     "settings": {
+      "package_version": "Workflow package version",
+      "package_synced_at": "Synced {{time}}",
       "title": "Workflows",
       "new": "New workflow",
       "projects_one": "{{count}} project",

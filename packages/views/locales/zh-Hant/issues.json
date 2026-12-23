@@ -1803,6 +1803,8 @@
       "project_lead_named": "{{name}}（專案負責人）"
     },
     "settings": {
+      "package_version": "工作流包版本",
+      "package_synced_at": "同步於 {{time}}",
       "title": "工作流",
       "new": "新建工作流",
       "projects_other": "{{count}} 個專案",

@@ -1876,6 +1876,8 @@
       "project_lead_named": "{{name}} (líder del proyecto)"
     },
     "settings": {
+      "package_version": "Versión del paquete de flujos",
+      "package_synced_at": "Sincronizado {{time}}",
       "title": "Flujos de trabajo",
       "new": "Nuevo flujo de trabajo",
       "projects_one": "{{count}} proyecto",

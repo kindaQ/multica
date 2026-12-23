@@ -1908,6 +1908,8 @@
       "project_lead_named": "{{name}} (프로젝트 리드)"
     },
     "settings": {
+      "package_version": "워크플로 패키지 버전",
+      "package_synced_at": "{{time}} 동기화",
       "title": "워크플로",
       "new": "새 워크플로",
       "projects_other": "프로젝트 {{count}}개",

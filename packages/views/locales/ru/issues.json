@@ -2042,6 +2042,8 @@
       "project_lead_named": "{{name}} (руководитель проекта)"
     },
     "settings": {
+      "package_version": "Версия пакета workflows",
+      "package_synced_at": "Синхронизировано {{time}}",
       "title": "Рабочие процессы",
       "new": "Новый рабочий процесс",
       "projects_one": "{{count}} проект",

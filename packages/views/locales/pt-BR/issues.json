@@ -1883,6 +1883,8 @@
       "project_lead_named": "{{name}} (líder do projeto)"
     },
     "settings": {
+      "package_version": "Versão do pacote de fluxo",
+      "package_synced_at": "Sincronizado em {{time}}",
       "title": "Fluxos de trabalho",
       "new": "Novo fluxo de trabalho",
       "projects_one": "{{count}} projeto",

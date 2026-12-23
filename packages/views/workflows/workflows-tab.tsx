@@ -42,6 +42,7 @@ import { ActorAvatar } from "../common/actor-avatar";
 import { matchesPinyin } from "../editor/extensions/pinyin-match";
 import { StatusIcon } from "../issues/components/status-icon";
 import { useStatusLabel } from "../issues/utils/status-label";
+import { useCurrentWorkspace } from "@multica/core/paths";
 import { AppLink, useNavigation } from "../navigation";
 import { ProjectIcon } from "../projects/components/project-icon";
 import { IssueStatusesTab } from "../settings/components/issue-statuses-tab";
@@ -65,6 +66,7 @@ export function WorkflowsTab() {
   const { t } = useT("issues");
   const navigation = useNavigation();
   const wsId = useWorkspaceId();
+  const workspace = useCurrentWorkspace();
   const { workflows, isLoaded } = useIssueWorkflows(wsId);
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
   const { data: members = [] } = useQuery(memberListOptions(wsId));
@@ -131,6 +133,15 @@ export function WorkflowsTab() {
 
   const defaultProjects = projects.filter((p) => !p.workflow_id);
   const defaultRow = workflows.find((w) => w.is_default);
+  const rawPackage = workspace?.settings?.workflow_package;
+  const workflowPackage =
+    rawPackage && typeof rawPackage === "object" && !Array.isArray(rawPackage)
+      ? {
+          version: (rawPackage as Record<string, unknown>).version,
+          ref: (rawPackage as Record<string, unknown>).ref,
+          syncedAt: (rawPackage as Record<string, unknown>).synced_at,
+        }
+      : null;
 
   return (
     <SettingsTab
@@ -172,6 +183,26 @@ export function WorkflowsTab() {
         )
       }
     >
+      {workflowPackage && typeof workflowPackage.version === "string" && workflowPackage.version ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-surface-border bg-card px-4 py-3 text-caption">
+          <span className="font-medium text-foreground">
+            {t(($) => $.workflows.settings.package_version)}
+          </span>
+          <code className="rounded bg-surface px-1.5 py-0.5 font-mono font-medium text-foreground">
+            {workflowPackage.version}
+          </code>
+          {typeof workflowPackage.ref === "string" && workflowPackage.ref ? (
+            <span className="text-muted-foreground">{workflowPackage.ref}</span>
+          ) : null}
+          {typeof workflowPackage.syncedAt === "string" && workflowPackage.syncedAt ? (
+            <span className="text-muted-foreground">
+              {t(($) => $.workflows.settings.package_synced_at, {
+                time: workflowPackage.syncedAt.replace("T", " ").slice(0, 16),
+              })}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <div className="divide-y divide-surface-border overflow-hidden rounded-lg border border-surface-border bg-card">
         {defaultRow ? (
           <WorkflowRow workflow={defaultRow} projects={defaultProjects} href={editorHref(defaultRow.id)} />
