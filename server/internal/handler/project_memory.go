@@ -244,6 +244,12 @@ func (h *Handler) SaveProjectMemory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !human {
+		if err := in.ValidateAutomatic(); err != nil {
+			writeError(w, 400, err.Error())
+			return
+		}
+	}
 	if err = lockMemoryScope(r.Context(), q, p); err != nil {
 		writeError(w, 404, "project not found")
 		return

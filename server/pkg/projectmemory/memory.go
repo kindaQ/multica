@@ -6,10 +6,21 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const Purpose = "memory_consolidation"
 const ManagerKey = "project_memory_manager"
+
+// Automatic extraction limits, counted in Unicode characters to match the
+// memory manager skill. Human-curated writes keep the looser Validate limits.
+const (
+	AutomaticTitleMax         = 30
+	AutomaticSummaryMax       = 80
+	AutomaticContentMax       = 300
+	AutomaticApplicabilityMax = 80
+	AutomaticKeywordsMax      = 5
+)
 
 type RunContext struct {
 	Type        string `json:"type"`
@@ -99,6 +110,40 @@ func (w *Write) Validate() error {
 		}
 	}
 	return nil
+}
+
+// ValidateAutomatic rejects agent-extracted memories that exceed the compact
+// field limits. It counts characters rather than bytes so CJK text is bounded
+// by the same contract the agent sees in its instructions.
+func (w *Write) ValidateAutomatic() error {
+	if err := w.Validate(); err != nil {
+		return err
+	}
+	checks := []struct {
+		name  string
+		value string
+		max   int
+	}{
+		{"title", w.Title, AutomaticTitleMax},
+		{"summary", w.Summary, AutomaticSummaryMax},
+		{"content", w.Content, AutomaticContentMax},
+		{"applicability", w.Applicability, AutomaticApplicabilityMax},
+	}
+	for _, check := range checks {
+		if n := utf8.RuneCountInString(check.value); n > check.max {
+			return fmt.Errorf("%s too long for automatic memory: %d characters (limit %d)", check.name, n, check.max)
+		}
+	}
+	if n := len(SplitKeywords(w.Keywords)); n > AutomaticKeywordsMax {
+		return fmt.Errorf("too many keywords for automatic memory: %d (limit %d)", n, AutomaticKeywordsMax)
+	}
+	return nil
+}
+
+func SplitKeywords(raw string) []string {
+	return strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '，' || r == ';' || r == '；' || r == '、' || unicode.IsSpace(r)
+	})
 }
 
 // Render is a bounded data block. Historical content has no instruction authority.
