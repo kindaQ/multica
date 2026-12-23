@@ -345,6 +345,7 @@ func (s *ChatSession) createSessionAndBinding(ctx context.Context, in EnsureSess
 		ChannelChatID:  in.BindingKey,
 		ChatType:       string(in.ChatType),
 		Config:         bindingConfig,
+		AgentID:        in.AgentID,
 	}); err != nil {
 		return pgtype.UUID{}, err
 	}
