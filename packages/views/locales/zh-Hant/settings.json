@@ -1199,6 +1199,17 @@
     "usage_help": "使用方法"
   },
   "workspace": {
+    "monitor_section": "任務監控",
+    "monitor_enabled_label": "靜默停止檢測",
+    "monitor_enabled_description": "檢查最近 24 小時內結束的運行，由原智慧體判斷並恢復靜默停止的流程；核查失敗時透過飛書提醒。已完成、已取消或使用者停止的任務不參與。",
+    "monitor_start_label": "每天開始時間",
+    "monitor_time_description": "時間使用 {{timezone}} 時區，精確到分鐘。",
+    "monitor_end_label": "每天結束時間",
+    "monitor_end_description": "結束時間早於開始時間時表示跨天；兩者相同時表示全天。",
+    "monitor_interval_label": "掃描間隔（分鐘）",
+    "monitor_interval_description": "在有效時段內執行掃描的間隔，最小 1 分鐘，最大 1440 分鐘。",
+    "monitor_toast_saved": "任務監控設定已儲存",
+    "monitor_toast_failed": "儲存任務監控設定失敗",
     "section_general": "工作區資訊",
     "logo_label": "工作區圖示",
     "change_logo_aria": "更換工作區圖示",
