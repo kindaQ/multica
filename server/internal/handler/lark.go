@@ -539,6 +539,22 @@ func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 	var sourceTaskID, parentCommentID, commentID pgtype.UUID
 	task, found := h.taskFromRequestHeader(r)
+	if found {
+		// A Feishu user comment creates a bound chat task whose assistant reply
+		// is delivered back through the chat reply channel. Rejecting proactive
+		// pushes here keeps one outbound message per user comment and avoids
+		// duplicating the answer. Later workflow runs have no task delivery
+		// binding and keep using proactive notifications normally.
+		binding, err := h.Queries.GetChannelTaskDelivery(r.Context(), task.ID)
+		if err == nil && binding.ChannelType == "feishu" {
+			writeError(w, http.StatusBadRequest, "feishu user comment task must reply through the chat response, not a proactive notification")
+			return
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusInternalServerError, "failed to check channel task delivery")
+			return
+		}
+	}
 	if !issueID.Valid && found {
 		// The push named no issue. The task it ran under still knows: an issue
 		// task carries the issue, and a chat task that opened an issue is
