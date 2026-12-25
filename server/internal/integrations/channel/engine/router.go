@@ -450,6 +450,33 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 				ControlAnchorKey: resolved.ControlAnchorKey,
 			}, finalizeMark, nil
 		}
+		if resolved.IssueID.Valid {
+			if set.Issue == nil {
+				return Result{}, finalizeRelease, errors.New("channel router: issue route selected without issue ingester")
+			}
+			ingested, ingestErr := set.Issue.IngestIssueMessage(ctx, IssueIngressParams{
+				Installation:    inst,
+				Sender:          identity,
+				Message:         msg,
+				IssueID:         resolved.IssueID,
+				ParentCommentID: resolved.ParentCommentID,
+				RouteContextID:  resolved.RouteContextID,
+				ClaimToken:      claimToken,
+			})
+			if ingestErr != nil {
+				return Result{}, finalizeRelease, fmt.Errorf("ingest issue message: %w", ingestErr)
+			}
+			finalize := finalizeMark
+			if ingested.DedupMarked {
+				finalize = finalizeNone
+			}
+			return Result{
+				Outcome:        OutcomeIngested,
+				InstallationID: inst.ID,
+				Sender:         msg.Source.SenderID,
+				IssueID:        resolved.IssueID,
+			}, finalize, nil
+		}
 	}
 
 	// Help is answered before resolving a Chat so it cannot alter its route,

@@ -478,6 +478,7 @@ type ResolverSet struct {
 	Replier      OutboundReplier
 	Typing       TypingNotifier
 	Route        RouteResolver
+	Issue        IssueIngester
 	OriginType   string
 }
 
