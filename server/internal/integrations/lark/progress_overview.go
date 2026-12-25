@@ -114,10 +114,6 @@ func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID p
 		return "", fmt.Errorf("list issues for progress card: %w", err)
 	}
 	cutoff := time.Now().Add(-progressOverviewWindow)
-	type recentIssue struct {
-		row    db.ListIssuesRow
-		active time.Time
-	}
 	recent := make([]recentIssue, 0, progressOverviewLimit)
 	for _, issue := range issues {
 		active := issueActivityTime(issue)
@@ -135,33 +131,33 @@ func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID p
 	if len(recent) > progressOverviewLimit {
 		recent = recent[:progressOverviewLimit]
 	}
-	summary := fmt.Sprintf("最近一周有更新的事项（%d 个）", len(recent))
+	summary := fmt.Sprintf("待确认 %d 项｜本周共更新 %d 项", countPendingRecent(recent), len(recent))
 	elements := []any{}
 	if len(recent) == 0 {
 		elements = append(elements, markdownElement("最近一周没有更新的事项。"))
 	} else {
-		rows := make([]map[string]any, 0, len(recent))
+		attention := make([]recentIssue, 0, len(recent))
+		active := make([]recentIssue, 0, len(recent))
+		rest := make([]recentIssue, 0, len(recent))
 		for _, item := range recent {
-			rows = append(rows, map[string]any{
-				"issue":  issueLabel(prefix, item.row.Number),
-				"title":  shortTitle(item.row.Title, 20),
-				"status": []map[string]any{{"text": humanStatus(item.row.Status), "color": statusColor(item.row.Status)}},
-				"owner":  humanAssignee(r.assigneeName(ctx, item.row.AssigneeType, item.row.AssigneeID)),
-				"active": item.active.Local().Format("01-02 15:04"),
-			})
+			switch {
+			case isPendingStatus(item.row.Status) || item.row.Status == "blocked":
+				attention = append(attention, item)
+			case item.row.Status == "done" || item.row.Status == "todo":
+				rest = append(rest, item)
+			default:
+				active = append(active, item)
+			}
 		}
-		elements = append(elements, map[string]any{
-			"tag":       "table",
-			"page_size": progressOverviewLimit,
-			"columns": []map[string]any{
-				{"name": "issue", "display_name": "编号", "data_type": "text"},
-				{"name": "title", "display_name": "事项", "data_type": "text"},
-				{"name": "status", "display_name": "当前阶段", "data_type": "options"},
-				{"name": "owner", "display_name": "负责人", "data_type": "text"},
-				{"name": "active", "display_name": "最近更新", "data_type": "text"},
-			},
-			"rows": rows,
-		})
+		elements = append(elements, progressTable("**等你拍板**", attention, prefix, ctx, r)...)
+		elements = append(elements, progressTable("**正在推进**", active, prefix, ctx, r)...)
+		if len(rest) > 0 {
+			parts := make([]string, 0, len(rest))
+			for _, item := range rest {
+				parts = append(parts, issueLabel(prefix, item.row.Number)+" "+humanStatus(item.row.Status))
+			}
+			elements = append(elements, markdownElement("**其余更新**\n"+strings.Join(parts, "｜")))
+		}
 	}
 	return marshalProgressCard("工作区进展", summary, summary, elements)
 }
@@ -274,11 +270,64 @@ func humanActivity(action string) string {
 		return "开始执行"
 	case "task_completed":
 		return "执行完成"
-	case "updated":
+	case "updated", "description_updated":
 		return "内容更新"
 	default:
 		return "有更新"
 	}
+}
+
+type recentIssue struct {
+	row    db.ListIssuesRow
+	active time.Time
+}
+
+func progressTable(heading string, items []recentIssue, prefix string, ctx context.Context, r *RouteResolver) []any {
+	if len(items) == 0 {
+		return nil
+	}
+	rows := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		rows = append(rows, map[string]any{
+			"issue":  issueLabel(prefix, item.row.Number),
+			"title":  shortTitle(item.row.Title, 28),
+			"status": []map[string]any{{"text": humanStatus(item.row.Status), "color": statusColor(item.row.Status)}},
+			"owner":  humanAssignee(r.assigneeName(ctx, item.row.AssigneeType, item.row.AssigneeID)),
+		})
+	}
+	return []any{
+		markdownElement(heading),
+		map[string]any{
+			"tag":       "table",
+			"page_size": progressOverviewLimit,
+			"columns": []map[string]any{
+				{"name": "issue", "display_name": "编号", "data_type": "text"},
+				{"name": "title", "display_name": "事项", "data_type": "text"},
+				{"name": "status", "display_name": "当前阶段", "data_type": "options"},
+				{"name": "owner", "display_name": "负责人", "data_type": "text"},
+			},
+			"rows": rows,
+		},
+	}
+}
+
+func isPendingStatus(status string) bool {
+	switch status {
+	case "req_review", "solution_review", "case_approval", "change_record_review", "test_result_review", "archive_writeback":
+		return true
+	default:
+		return false
+	}
+}
+
+func countPendingRecent(items []recentIssue) int {
+	count := 0
+	for _, item := range items {
+		if isPendingStatus(item.row.Status) || item.row.Status == "blocked" {
+			count++
+		}
+	}
+	return count
 }
 
 func issueLabel(prefix string, number int32) string {
