@@ -11,7 +11,6 @@ import {
   Monitor,
   Moon,
   Palette,
-  ShieldCheck,
   Settings2,
   Sun,
   User,
@@ -20,7 +19,7 @@ import { useAppearanceStore } from "@multica/core/appearance";
 import { useAuthStore } from "@multica/core/auth";
 import { useConfigStore } from "@multica/core/config";
 import { useModalStore } from "@multica/core/modals";
-import { paths, useWorkspacePaths } from "@multica/core/paths";
+import { useWorkspacePaths } from "@multica/core/paths";
 import type { SupportedLocale } from "@multica/core/i18n";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
@@ -236,12 +235,6 @@ export function AccountMenu() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          {user?.is_instance_admin === true && (
-            <DropdownMenuItem render={<AppLink href={paths.admin.overview()} />}>
-              <ShieldCheck />
-              {t(($) => $.sidebar.admin_dashboard)}
-            </DropdownMenuItem>
-          )}
           <DropdownMenuItem variant="destructive" onClick={logout}>
             <LogOut />
             {t(($) => $.sidebar.log_out)}

@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   summary: [] as { workspace_id: string; count: number }[],
   setPinned: vi.fn(),
   workspaceCreationDisabled: false,
+  isInstanceAdmin: false,
   openWorkspaceInNewWindow: undefined as undefined | Mock<(slug: string) => void>,
   workspacesInOtherWindows: undefined as undefined | (() => string[]),
 }));
@@ -23,6 +24,11 @@ vi.mock("@multica/core/workspace/mutations", () => ({
 vi.mock("@multica/core/config", () => ({
   useConfigStore: (selector: (s: { workspaceCreationDisabled: boolean }) => unknown) =>
     selector({ workspaceCreationDisabled: state.workspaceCreationDisabled }),
+}));
+
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (selector: (s: { user?: { is_instance_admin?: boolean } }) => unknown) =>
+    selector({ user: { is_instance_admin: state.isInstanceAdmin } }),
 }));
 
 vi.mock("../navigation", () => ({
@@ -89,6 +95,7 @@ beforeEach(() => {
   state.summary = [];
   state.setPinned.mockClear();
   state.workspaceCreationDisabled = false;
+  state.isInstanceAdmin = false;
   state.openWorkspaceInNewWindow = undefined;
   state.workspacesInOtherWindows = undefined;
 });
@@ -257,5 +264,18 @@ describe("RailWorkspaces", () => {
       const menu = await openMenu();
       expect(within(menu).queryByRole("button", { name: "Open in new window" })).toBeNull();
     });
+  });
+
+  it("shows the admin dashboard entry in the workspace switcher for instance admins", async () => {
+    state.isInstanceAdmin = true;
+    renderWithI18n(<RailWorkspaces />);
+    const menu = await openMenu();
+    expect(within(menu).getByRole("menuitem", { name: "Admin dashboard" })).toHaveAttribute("href", "/admin/overview");
+  });
+
+  it("hides the admin dashboard entry for non-admins", async () => {
+    renderWithI18n(<RailWorkspaces />);
+    const menu = await openMenu();
+    expect(within(menu).queryByRole("menuitem", { name: "Admin dashboard" })).toBeNull();
   });
 });

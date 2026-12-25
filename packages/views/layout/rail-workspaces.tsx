@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, Check, Link2, Mail, Pin, PinOff, Plus, Settings, UserPlus } from "@multica/ui/icons";
+import { AppWindow, Check, Link2, Mail, Pin, PinOff, Plus, Settings, ShieldCheck, UserPlus } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { copyText } from "@multica/ui/lib/clipboard";
 import type { api } from "@multica/core/api";
@@ -135,6 +135,7 @@ export function RailWorkspaces() {
   const workspace = useCurrentWorkspace();
   const wsId = workspace?.id;
   const workspaceCreationDisabled = useConfigStore((s) => s.workspaceCreationDisabled);
+  const isInstanceAdmin = useAuthStore((s) => s.user?.is_instance_admin === true);
   const { data: workspaces = EMPTY_WORKSPACES } = useQuery(workspaceListOptions());
   const { data: invitations = EMPTY_INVITATIONS } = useQuery(myInvitationListOptions());
   // One cross-workspace cache entry; gated on an active workspace since the
@@ -256,6 +257,17 @@ export function RailWorkspaces() {
                 <DropdownMenuItem render={<AppLink href={paths.newWorkspace()} />}>
                   <Plus />
                   {t(($) => $.sidebar.create_workspace)}
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </>
+          )}
+          {isInstanceAdmin && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuItem render={<AppLink href={paths.admin.overview()} />}>
+                  <ShieldCheck />
+                  {t(($) => $.sidebar.admin_dashboard)}
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </>
