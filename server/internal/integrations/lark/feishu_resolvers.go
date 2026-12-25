@@ -353,6 +353,8 @@ func dispatchResultFromEngine(res engine.Result) DispatchResult {
 		IssueDuplicate:     res.IssueDuplicate,
 		IssueUsageHadMedia: res.IssueUsageHadMedia,
 		Message:            res.Message,
+		ControlCard:        res.ControlCard,
+		ControlAnchorKey:   res.ControlAnchorKey,
 	}
 }
 

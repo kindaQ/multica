@@ -441,11 +441,13 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 		}
 		if resolved.Handled {
 			return Result{
-				Outcome:        OutcomeControl,
-				InstallationID: inst.ID,
-				Sender:         msg.Source.SenderID,
-				IssueID:        resolved.IssueID,
-				Message:        resolved.Message,
+				Outcome:          OutcomeControl,
+				InstallationID:   inst.ID,
+				Sender:           msg.Source.SenderID,
+				IssueID:          resolved.IssueID,
+				Message:          resolved.Message,
+				ControlCard:      resolved.ControlCard,
+				ControlAnchorKey: resolved.ControlAnchorKey,
 			}, finalizeMark, nil
 		}
 	}

@@ -202,6 +202,19 @@ func (r *LarkOutcomeReplier) Reply(ctx context.Context, inst Installation, msg I
 			)
 		}
 	case OutcomeControl:
+		if res.ControlCard != "" && res.ControlAnchorKey != "" {
+			if q, ok := r.queries.(ControlCardQueries); ok {
+				if err := r.sendControlCard(ctx, inst, msg, res.ControlCard, res.ControlAnchorKey, q); err != nil {
+					r.log.Warn("lark outcome replier: control card failed",
+						"installation_id", uuidString(inst.ID),
+						"chat_id", string(msg.ChatID),
+						"anchor_key", res.ControlAnchorKey,
+						"err", err.Error(),
+					)
+				}
+				break
+			}
+		}
 		if res.Message != "" {
 			if err := r.sendControlText(ctx, inst, msg, res.Message); err != nil {
 				r.log.Warn("lark outcome replier: control reply failed",
@@ -382,6 +395,82 @@ func issueDuplicateText(res DispatchResult, appURL string) string {
 		return line + "\n" + link
 	}
 	return line
+}
+
+// ControlCardQueries is the optional persistence surface used to remember a
+// control card's message id so later requests patch it in place.
+type ControlCardQueries interface {
+	GetProactiveDeliveryByKey(ctx context.Context, arg db.GetProactiveDeliveryByKeyParams) (db.ChannelDelivery, error)
+	GetOrCreateProactiveDelivery(ctx context.Context, arg db.GetOrCreateProactiveDeliveryParams) (db.GetOrCreateProactiveDeliveryRow, error)
+	ListChannelDeliveryMessages(ctx context.Context, deliveryID pgtype.UUID) ([]db.ChannelDeliveryMessage, error)
+	CreateChannelDeliveryMessage(ctx context.Context, arg db.CreateChannelDeliveryMessageParams) (db.ChannelDeliveryMessage, error)
+	MarkChannelDeliveryMessageSent(ctx context.Context, arg db.MarkChannelDeliveryMessageSentParams) (int64, error)
+}
+
+func (r *LarkOutcomeReplier) sendControlCard(ctx context.Context, inst Installation, msg InboundMessage, cardJSON, anchorKey string, q ControlCardQueries) error {
+	creds, err := r.installationCredentials(inst)
+	if err != nil {
+		return err
+	}
+	requestKey := "card_anchor:" + anchorKey
+	delivery, lookupErr := q.GetProactiveDeliveryByKey(ctx, db.GetProactiveDeliveryByKeyParams{
+		InstallationID: inst.ID, RequestKey: textOrNull(requestKey),
+	})
+	if lookupErr == nil {
+		messages, err := q.ListChannelDeliveryMessages(ctx, delivery.ID)
+		if err != nil {
+			return err
+		}
+		for _, existing := range messages {
+			if existing.Status == "sent" && existing.ChannelMessageID.Valid && existing.ChannelMessageID.String != "" {
+				return r.client.PatchInteractiveCard(ctx, PatchCardParams{
+					InstallationID:    creds,
+					LarkCardMessageID: existing.ChannelMessageID.String,
+					CardJSON:          cardJSON,
+				})
+			}
+		}
+	}
+	cardID, err := r.client.SendInteractiveCard(ctx, SendCardParams{
+		InstallationID: creds,
+		ChatID:         msg.ChatID,
+		OpenID:         OpenID(msg.SenderOpenID),
+		CardJSON:       cardJSON,
+		ReplyTarget:    inboundReplyTarget(msg),
+	})
+	if err != nil {
+		return err
+	}
+	if pinner, ok := r.client.(CardPinner); ok {
+		if pinErr := pinner.PinMessage(ctx, PinMessageParams{InstallationID: creds, MessageID: cardID}); pinErr != nil {
+			r.log.Warn("lark control card: pin failed", "message_id", cardID, "error", pinErr)
+		}
+	}
+	created, err := q.GetOrCreateProactiveDelivery(ctx, db.GetOrCreateProactiveDeliveryParams{
+		WorkspaceID:              inst.WorkspaceID,
+		InstallationID:           inst.ID,
+		ChannelType:              channelTypeFeishu,
+		RequestKey:               textOrNull(requestKey),
+		RouteType:                "chat",
+		ReplyPolicy:              "disabled",
+		AgentID:                  inst.TargetID,
+		SourceUserID:             inst.InstallerUserID,
+		DestinationChatID:        textOrNull(string(msg.ChatID)),
+		DestinationChannelUserID: textOrNull(string(msg.SenderOpenID)),
+	})
+	if err != nil {
+		return err
+	}
+	message, err := q.CreateChannelDeliveryMessage(ctx, db.CreateChannelDeliveryMessageParams{
+		DeliveryID: created.ID, IdempotencyKey: requestKey,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = q.MarkChannelDeliveryMessageSent(ctx, db.MarkChannelDeliveryMessageSentParams{
+		ID: message.ID, ChannelMessageID: textOrNull(cardID),
+	})
+	return err
 }
 
 // sendControlText posts a control-channel answer back to the originating chat

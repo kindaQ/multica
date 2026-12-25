@@ -2,6 +2,7 @@ package lark
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -14,10 +15,11 @@ import (
 )
 
 const (
-	progressOverviewWindow = 7 * 24 * time.Hour
-	progressOverviewLimit  = 10
-	progressOverviewScan   = 500
-	progressActivityLimit  = 6
+	progressOverviewWindow  = 7 * 24 * time.Hour
+	progressOverviewLimit   = 10
+	progressOverviewScan    = 500
+	progressActivityLimit   = 6
+	WorkspaceOverviewAnchor = "workspace-overview"
 )
 
 func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engine.RouteResolution, msg channel.InboundMessage) (engine.RouteResolution, error) {
@@ -28,36 +30,38 @@ func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engin
 	}
 	if issueID.Valid {
 		result.IssueID = issueID
-		text, overviewErr := r.issueProgressOverview(ctx, issueID)
+		card, overviewErr := r.issueProgressCard(ctx, issueID)
 		if overviewErr != nil {
 			return result, overviewErr
 		}
-		result.Message = text
+		result.ControlCard = card
+		result.ControlAnchorKey = "issue:" + uuidString(issueID)
 		return result, nil
 	}
-	text, err := r.workspaceProgressOverview(ctx, result.Installation.WorkspaceID)
+	card, err := r.workspaceProgressCard(ctx, result.Installation.WorkspaceID)
 	if err != nil {
 		return result, err
 	}
-	result.Message = text
+	result.ControlCard = card
+	result.ControlAnchorKey = WorkspaceOverviewAnchor
 	return result, nil
 }
 
-func (r *RouteResolver) issueProgressOverview(ctx context.Context, issueID pgtype.UUID) (string, error) {
+func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UUID) (string, error) {
 	issue, err := r.q.GetIssue(ctx, issueID)
 	if err != nil {
-		return "", fmt.Errorf("load issue for progress overview: %w", err)
+		return "", fmt.Errorf("load issue for progress card: %w", err)
 	}
 	tasks, err := r.q.ListActiveTasksByIssue(ctx, issueID)
 	if err != nil {
-		return "", fmt.Errorf("list active tasks for progress overview: %w", err)
+		return "", fmt.Errorf("list active tasks for progress card: %w", err)
 	}
 	activities, err := r.q.ListActivitiesForIssue(ctx, db.ListActivitiesForIssueParams{
 		IssueID: issueID,
 		Limit:   progressActivityLimit,
 	})
 	if err != nil {
-		return "", fmt.Errorf("list activities for progress overview: %w", err)
+		return "", fmt.Errorf("list activities for progress card: %w", err)
 	}
 
 	running := 0
@@ -70,15 +74,14 @@ func (r *RouteResolver) issueProgressOverview(ctx context.Context, issueID pgtyp
 			statuses = append(statuses, task.Status)
 		}
 	}
-
-	lines := []string{
-		fmt.Sprintf("#%d %s", issue.Number, issue.Title),
-		fmt.Sprintf("状态：%s｜负责人：%s｜运行中任务：%d 个", issue.Status, r.assigneeName(ctx, issue.AssigneeType, issue.AssigneeID), running),
-	}
+	title := fmt.Sprintf("#%d %s", issue.Number, issue.Title)
+	summary := fmt.Sprintf("状态：%s｜负责人：%s｜运行中任务：%d 个",
+		issue.Status, r.assigneeName(ctx, issue.AssigneeType, issue.AssigneeID), running)
+	lines := []string{"**" + summary + "**"}
 	if len(statuses) > 0 {
 		lines = append(lines, "任务状态："+strings.Join(statuses, "，"))
 	}
-	lines = append(lines, "最近动态：")
+	lines = append(lines, "**最近动态**")
 	if len(activities) == 0 {
 		lines = append(lines, "暂无记录。")
 	} else {
@@ -91,16 +94,18 @@ func (r *RouteResolver) issueProgressOverview(ctx context.Context, issueID pgtyp
 			lines = append(lines, fmt.Sprintf("%d. %s %s", len(activities)-i, stamp, activity.Action))
 		}
 	}
-	return strings.Join(lines, "\n"), nil
+	return marshalProgressCard("Issue 进展", title, summary, []any{
+		markdownElement("**当前状态**\n" + strings.Join(lines, "\n")),
+	})
 }
 
-func (r *RouteResolver) workspaceProgressOverview(ctx context.Context, workspaceID pgtype.UUID) (string, error) {
+func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID pgtype.UUID) (string, error) {
 	issues, err := r.q.ListIssues(ctx, db.ListIssuesParams{
 		WorkspaceID: workspaceID,
 		Limit:       progressOverviewScan,
 	})
 	if err != nil {
-		return "", fmt.Errorf("list issues for progress overview: %w", err)
+		return "", fmt.Errorf("list issues for progress card: %w", err)
 	}
 	cutoff := time.Now().Add(-progressOverviewWindow)
 	type recentIssue struct {
@@ -124,17 +129,63 @@ func (r *RouteResolver) workspaceProgressOverview(ctx context.Context, workspace
 	if len(recent) > progressOverviewLimit {
 		recent = recent[:progressOverviewLimit]
 	}
+	summary := fmt.Sprintf("最近一周有进展的 Issue（%d 个）", len(recent))
+	elements := []any{}
 	if len(recent) == 0 {
-		return "最近一周没有有进展的 Issue。", nil
+		elements = append(elements, markdownElement("最近一周没有有进展的 Issue。"))
+	} else {
+		rows := make([]map[string]any, 0, len(recent))
+		for _, item := range recent {
+			rows = append(rows, map[string]any{
+				"issue":  fmt.Sprintf("#%d", item.row.Number),
+				"title":  item.row.Title,
+				"status": item.row.Status,
+				"owner":  r.assigneeName(ctx, item.row.AssigneeType, item.row.AssigneeID),
+				"active": item.active.Local().Format("01-02 15:04"),
+			})
+		}
+		elements = append(elements, map[string]any{
+			"tag":       "table",
+			"page_size": progressOverviewLimit,
+			"columns": []map[string]any{
+				{"name": "issue", "display_name": "Issue", "data_type": "text"},
+				{"name": "title", "display_name": "标题", "data_type": "text"},
+				{"name": "status", "display_name": "状态", "data_type": "text"},
+				{"name": "owner", "display_name": "负责人", "data_type": "text"},
+				{"name": "active", "display_name": "最近进展", "data_type": "text"},
+			},
+			"rows": rows,
+		})
 	}
-	lines := []string{fmt.Sprintf("最近一周有进展的 Issue（%d 个）：", len(recent))}
-	for i, item := range recent {
-		lines = append(lines, fmt.Sprintf("%d. #%d %s｜状态：%s｜负责人：%s｜%s",
-			i+1, item.row.Number, item.row.Title, item.row.Status,
-			r.assigneeName(ctx, item.row.AssigneeType, item.row.AssigneeID),
-			item.active.Local().Format("01-02 15:04")))
+	return marshalProgressCard("工作区总览", summary, summary, elements)
+}
+
+func marshalProgressCard(header, title, summary string, elements []any) (string, error) {
+	card := map[string]any{
+		"schema": "2.0",
+		"config": map[string]any{
+			"update_multi": true,
+			"width_mode":   "fill",
+			"summary":      map[string]any{"content": summary},
+		},
+		"header": map[string]any{
+			"title":    map[string]any{"tag": "plain_text", "content": header},
+			"subtitle": map[string]any{"tag": "plain_text", "content": title},
+			"template": "blue",
+		},
+		"body": map[string]any{
+			"direction":        "vertical",
+			"vertical_spacing": "12px",
+			"padding":          "12px 12px 20px 12px",
+			"elements":         elements,
+		},
 	}
-	return strings.Join(lines, "\n"), nil
+	encoded, err := json.Marshal(card)
+	return string(encoded), err
+}
+
+func markdownElement(content string) map[string]any {
+	return map[string]any{"tag": "markdown", "content": content}
 }
 
 func issueActivityTime(issue db.ListIssuesRow) time.Time {

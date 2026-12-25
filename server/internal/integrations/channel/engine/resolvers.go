@@ -83,7 +83,9 @@ type Result struct {
 	// sender to include that media again with the corrected command.
 	IssueUsageHadMedia bool
 	// Message carries a control-channel reply back to the sender.
-	Message string
+	Message          string
+	ControlCard      string
+	ControlAnchorKey string
 	// runScheduled reports whether this ingest scheduled a normal chat run.
 	// It is Router-internal state: repliers must continue to use Outcome.
 	runScheduled bool
@@ -524,16 +526,18 @@ type TypingSettlement struct {
 // a control command or validation response that must be acknowledged without
 // creating a chat message or agent task.
 type RouteResolution struct {
-	Installation    ResolvedInstallation
-	IssueID         pgtype.UUID
-	ParentCommentID pgtype.UUID
-	ChatSessionID   pgtype.UUID
-	RouteContextID  pgtype.UUID
-	InputText       string
-	ForceFresh      bool
-	Handled         bool
-	Ignored         bool
-	Message         string
+	Installation     ResolvedInstallation
+	IssueID          pgtype.UUID
+	ParentCommentID  pgtype.UUID
+	ChatSessionID    pgtype.UUID
+	RouteContextID   pgtype.UUID
+	InputText        string
+	ForceFresh       bool
+	Handled          bool
+	Ignored          bool
+	Message          string
+	ControlCard      string
+	ControlAnchorKey string
 }
 
 type RouteResolver interface {

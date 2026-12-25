@@ -135,7 +135,9 @@ type DispatchResult struct {
 	// current message's media again with the corrected command.
 	IssueUsageHadMedia bool
 	// Message carries a control-channel reply back to the sender.
-	Message string
+	Message          string
+	ControlCard      string
+	ControlAnchorKey string
 }
 
 type quotedMessageMedia struct {
