@@ -62,49 +62,164 @@ func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UU
 	}
 	activities, err := r.q.ListActivitiesForIssue(ctx, db.ListActivitiesForIssueParams{
 		IssueID: issueID,
-		Limit:   progressActivityLimit,
+		Limit:   24,
 	})
 	if err != nil {
 		return "", fmt.Errorf("list activities for progress card: %w", err)
 	}
+	comments, err := r.q.ListCommentsForIssue(ctx, db.ListCommentsForIssueParams{
+		IssueID:     issueID,
+		WorkspaceID: issue.WorkspaceID,
+		Limit:       20,
+	})
+	if err != nil {
+		return "", fmt.Errorf("list comments for progress card: %w", err)
+	}
 
 	running := 0
-	statuses := make([]string, 0, len(tasks))
 	for _, task := range tasks {
 		if task.Status == "running" || task.Status == "dispatched" {
 			running++
 		}
-		if task.Status != "" {
-			statuses = append(statuses, task.Status)
-		}
 	}
-	title := fmt.Sprintf("%s %s", issueLabel(prefix, issue.Number), shortTitle(issue.Title, 28))
-	summary := fmt.Sprintf("当前阶段：%s｜负责人：%s｜进行中的工作：%d 项",
-		humanStatus(issue.Status), humanAssignee(r.assigneeName(ctx, issue.AssigneeType, issue.AssigneeID)), running)
-	lines := []string{"**" + summary + "**"}
-	if len(statuses) > 0 {
-		readable := make([]string, 0, len(statuses))
-		for _, status := range statuses {
-			readable = append(readable, humanStatus(status))
-		}
-		lines = append(lines, "工作进展："+strings.Join(readable, "，"))
+	label := issueLabel(prefix, issue.Number)
+	owner := humanAssignee(r.assigneeName(ctx, issue.AssigneeType, issue.AssigneeID))
+	status := humanStatus(issue.Status)
+	summary := fmt.Sprintf("当前阶段：%s｜负责人：%s｜进行中的工作：%d 项", status, owner, running)
+	title := fmt.Sprintf("%s %s", label, shortTitle(issue.Title, 36))
+
+	elements := []any{
+		markdownElement("**" + title + "**"),
+		map[string]any{
+			"tag":       "table",
+			"page_size": progressOverviewLimit,
+			"columns": []map[string]any{
+				{"name": "issue", "display_name": "编号", "data_type": "text", "width": "90px"},
+				{"name": "status", "display_name": "当前阶段", "data_type": "options", "width": "170px"},
+				{"name": "owner", "display_name": "负责人", "data_type": "text", "width": "80px"},
+				{"name": "active", "display_name": "进行中的工作", "data_type": "text", "width": "auto"},
+			},
+			"rows": []map[string]any{{
+				"issue":  label,
+				"status": []map[string]any{{"text": status, "color": statusColor(issue.Status)}},
+				"owner":  owner,
+				"active": fmt.Sprintf("%d 项", running),
+			}},
+		},
+		markdownElement("**下一步**\n" + nextStepForStatus(issue.Status)),
 	}
-	lines = append(lines, "**最近更新**")
-	if len(activities) == 0 {
-		lines = append(lines, "暂无记录。")
-	} else {
-		for i := len(activities) - 1; i >= 0; i-- {
-			activity := activities[i]
-			stamp := ""
-			if activity.CreatedAt.Valid {
-				stamp = activity.CreatedAt.Time.Local().Format("01-02 15:04")
+	if conclusions := formatRecentConclusions(comments); conclusions != "" {
+		elements = append(elements, markdownElement("**最新结论**\n"+conclusions))
+	}
+	if trail := formatStatusTrail(activities); trail != "" {
+		elements = append(elements, markdownElement("**阶段轨迹**\n"+trail))
+	}
+	return marshalProgressCard("事项进展", summary, summary, elements)
+}
+
+func nextStepForStatus(status string) string {
+	switch status {
+	case "req_review":
+		return "等你确认需求范围与口径，确认后进入方案设计。"
+	case "solution_review":
+		return "等你确认技术方案，确认后进入用例设计。"
+	case "case_approval":
+		return "等你批准用例审核稿，批准后进入开发实现。"
+	case "change_record_review":
+		return "等你确认变更记录，确认后进入测试前评审。"
+	case "test_result_review":
+		return "等你确认测试结果：通过后进入归档与知识库回写，驳回则退回开发实现。"
+	case "archive_writeback":
+		return "正在归档与回写知识库，完成后闭环。"
+	case "blocked":
+		return "当前有阻塞，等待解除阻塞或调整范围。"
+	case "done":
+		return "事项已完成，无需进一步操作。"
+	case "todo":
+		return "尚未开始，等待负责人接入。"
+	default:
+		return "按既定流程推进；有新指令会即时调整。"
+	}
+}
+
+// formatRecentConclusions surfaces the latest human-readable agent conclusions
+// instead of raw activity verbs like "有更新" / "阶段变更".
+func formatRecentConclusions(comments []db.Comment) string {
+	lines := make([]string, 0, 3)
+	for i := len(comments) - 1; i >= 0 && len(lines) < 3; i-- {
+		comment := comments[i]
+		content := strings.TrimSpace(comment.Content)
+		if content == "" || strings.HasPrefix(content, "/note") || strings.HasPrefix(content, "/steer") {
+			continue
+		}
+		parts := strings.Split(content, "\n")
+		headline := strings.TrimSpace(parts[0])
+		detail := ""
+		for _, part := range parts[1:] {
+			trimmed := strings.TrimSpace(part)
+			if trimmed == "" || strings.HasPrefix(trimmed, "──") {
+				continue
 			}
-			lines = append(lines, fmt.Sprintf("%d. %s %s", len(activities)-i, stamp, humanActivity(activity.Action)))
+			detail = cleanSummaryLine(trimmed)
+			break
 		}
+		stamp := ""
+		if comment.CreatedAt.Valid {
+			stamp = comment.CreatedAt.Time.Local().Format("01-02 15:04")
+		}
+		entry := stamp + " **" + shortTitle(headline, 34) + "**"
+		if detail != "" {
+			entry += "｜" + detail
+		}
+		lines = append(lines, entry)
 	}
-	return marshalProgressCard("事项进展", title, summary, []any{
-		markdownElement("**当前状态**\n" + strings.Join(lines, "\n")),
-	})
+	return strings.Join(lines, "\n")
+}
+
+func formatStatusTrail(activities []db.ActivityLog) string {
+	lines := make([]string, 0, 4)
+	for i := len(activities) - 1; i >= 0 && len(lines) < 4; i-- {
+		activity := activities[i]
+		if activity.Action != "status_changed" {
+			continue
+		}
+		var details struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		}
+		if err := json.Unmarshal(activity.Details, &details); err != nil || details.To == "" {
+			continue
+		}
+		stamp := ""
+		if activity.CreatedAt.Valid {
+			stamp = activity.CreatedAt.Time.Local().Format("01-02 15:04")
+		}
+		from := humanStatus(details.From)
+		if from == "" {
+			from = details.From
+		}
+		lines = append(lines, fmt.Sprintf("%s %s → %s", stamp, from, humanStatus(details.To)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func cleanSummaryLine(line string) string {
+	line = strings.TrimLeft(line, "-*> ")
+	for {
+		start := strings.Index(line, "[")
+		end := strings.Index(line, "](")
+		if start < 0 || end <= start {
+			break
+		}
+		close := strings.Index(line[end:], ")")
+		if close < 0 {
+			break
+		}
+		line = line[:start] + line[start+1:end] + line[end+close+1:]
+	}
+	line = strings.ReplaceAll(line, "**", "")
+	line = strings.Join(strings.Fields(line), " ")
+	return shortTitle(line, 60)
 }
 
 func (r *RouteResolver) workspaceProgressCard(ctx context.Context, inst engine.ResolvedInstallation, prefix string) (string, error) {
