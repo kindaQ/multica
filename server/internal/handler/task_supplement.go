@@ -56,6 +56,11 @@ func (h *Handler) hydrateTaskSupplementMetadata(ctx context.Context, r *http.Req
 		byTask[uuidToString(row.TaskID)] = row
 	}
 
+	steerMode := false
+	if workspace, err := h.Queries.GetWorkspace(ctx, workspaceID); err == nil {
+		steerMode = service.RunningAgentReplyFromSettings(workspace.Settings) == service.RunningAgentReplySteer
+	}
+
 	userID := requestUserID(r)
 	// can_supplement answers for the caller: an agent is judged as its
 	// steering comment would be, never as the member it runs for.
@@ -72,7 +77,7 @@ func (h *Handler) hydrateTaskSupplementMetadata(ctx context.Context, r *http.Req
 		}
 		resp[i].SupplementCapability = row.Capability
 		resp[i].SupplementCommentIDs = uuidsToStrings(row.CommentIds)
-		if task.Status != "running" || row.Capability != protocol.DaemonCapabilityTaskSupplementV1 || userID == "" {
+		if task.Status != "running" || userID == "" || (!steerMode && row.Capability != protocol.DaemonCapabilityTaskSupplementV1) {
 			continue
 		}
 		agentID := uuidToString(task.AgentID)

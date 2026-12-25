@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   describe,
   it,
@@ -65,12 +66,19 @@ vi.mock("@multica/core/chat", () => ({
 // Reads the workspace's agents; covered by its own test.
 vi.mock("./quick-chat-agent-row", () => ({ QuickChatAgentRow: () => null }));
 
+const workspaceRef = vi.hoisted(() => ({
+  current: { id: "ws-1", name: "Acme", settings: {} as Record<string, unknown> },
+}));
+const mockUpdateWorkspace = vi.hoisted(() => vi.fn(async (_id: string, changes: { settings?: Record<string, unknown> }) => ({
+  id: "ws-1", name: "Acme", settings: changes.settings ?? {},
+})));
+
 vi.mock("@multica/core/paths", () => ({
-  useCurrentWorkspace: () => ({ id: "ws-1", name: "Acme" }),
+  useCurrentWorkspace: () => workspaceRef.current,
 }));
 
 vi.mock("@multica/core/api", () => ({
-  api: { updateMe: mockUpdateMe },
+  api: { updateMe: mockUpdateMe, updateWorkspace: mockUpdateWorkspace },
 }));
 
 vi.mock("sonner", () => ({
@@ -114,10 +122,13 @@ const TEST_RESOURCES = {
 };
 
 function I18nWrapper({ children }: { children: ReactNode }) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
-    <I18nProvider locale="en" resources={TEST_RESOURCES}>
-      {children}
-    </I18nProvider>
+    <QueryClientProvider client={qc}>
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        {children}
+      </I18nProvider>
+    </QueryClientProvider>
   );
 }
 
@@ -343,6 +354,9 @@ describe("PreferencesTab — Comments & chat", () => {
 
     expect(useCommentComposerStore.getState().runningAgentReply).toBe("after_run");
     expect(select).toHaveTextContent("Start after this run");
+    expect(mockUpdateWorkspace).toHaveBeenCalledWith("ws-1", {
+      settings: { running_agent_reply: "after_run" },
+    });
     expect(mockToastSuccess).not.toHaveBeenCalled();
   });
 

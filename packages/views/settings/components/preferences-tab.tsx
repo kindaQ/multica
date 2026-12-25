@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronsUpDown } from "@multica/ui/icons";
 import { toast } from "sonner";
 import {
@@ -41,6 +42,9 @@ import {
   type IssueCreateField,
 } from "@multica/core/issues/stores/issue-create-settings-store";
 import { api } from "@multica/core/api";
+import type { Workspace } from "@multica/core/types";
+import { useCurrentWorkspace } from "@multica/core/paths";
+import { workspaceKeys } from "@multica/core/workspace/queries";
 import { browserTimezone, timezoneOptions } from "../../common/timezone-select";
 import { useLanguageSwitch } from "../../common/use-language-switch";
 import { SegmentedToggle } from "../../common/segmented-toggle";
@@ -177,8 +181,17 @@ function StickyCommentBarRow() {
 
 function RunningAgentReplyRow() {
   const { t } = useT("settings");
-  const value = useCommentComposerStore((s) => s.runningAgentReply);
+  const qc = useQueryClient();
+  const workspace = useCurrentWorkspace();
+  const localValue = useCommentComposerStore((s) => s.runningAgentReply);
   const setValue = useCommentComposerStore((s) => s.setRunningAgentReply);
+  const stored = (workspace?.settings as Record<string, unknown> | undefined)?.running_agent_reply;
+  const value: RunningAgentReply = stored === "after_run" || stored === "steer"
+    ? stored
+    : localValue;
+  useEffect(() => {
+    if (value !== localValue) setValue(value);
+  }, [value, localValue, setValue]);
   const options: { value: RunningAgentReply; label: string }[] = [
     { value: "steer", label: t(($) => $.preferences.running_agent_reply.steer) },
     { value: "after_run", label: t(($) => $.preferences.running_agent_reply.after_run) },
@@ -195,7 +208,21 @@ function RunningAgentReplyRow() {
         items={options}
         value={value}
         onValueChange={(next) => {
-          if (next && next !== value) setValue(next as RunningAgentReply);
+          if (!next || next === value || !workspace) return;
+          const mode = next as RunningAgentReply;
+          setValue(mode);
+          void api.updateWorkspace(workspace.id, {
+            settings: {
+              ...((workspace.settings as Record<string, unknown>) ?? {}),
+              running_agent_reply: mode,
+            },
+          }).then((updated) => {
+            qc.setQueryData<Workspace[]>(workspaceKeys.list(), (old) =>
+              old?.map((ws) => (ws.id === updated.id ? updated : ws)),
+            );
+          }).catch((e) => {
+            toast.error(e instanceof Error ? e.message : t(($) => $.preferences.running_agent_reply.hint));
+          });
         }}
       >
         <SelectTrigger

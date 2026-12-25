@@ -1035,7 +1035,14 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// surfaced to the agent under `## On Behalf Of`. actorType/actorID were
 	// resolved above for the invoke gate.
 	var sent *service.DirectChatSendResult
-	if submissionID.Valid {
+	if req.Steer && !submissionID.Valid {
+		key := workspaceID + ":" + uuidToString(session.ID) + ":" + userID
+		err = service.DefaultSteerCoalescer.Run(r.Context(), key, req.Content, func(ctx context.Context, merged string) error {
+			var sendErr error
+			sent, sendErr = h.TaskService.SendDirectChatMessage(ctx, session, agent, parseUUID(userID), merged, attachmentIDs, actorType, parseUUID(actorID), req.ChatSendMode)
+			return sendErr
+		})
+	} else if submissionID.Valid {
 		sent, err = h.TaskService.SendDirectChatMessageWithSubmission(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID), submissionID, req.ChatSendMode)
 	} else {
 		sent, err = h.TaskService.SendDirectChatMessage(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID), req.ChatSendMode)
@@ -1824,9 +1831,15 @@ func (h *Handler) canSupplementChatTask(r *http.Request, session db.ChatSession,
 	if _, err := h.Queries.GetChannelChatSessionBindingBySessionAny(r.Context(), session.ID); !errors.Is(err, pgx.ErrNoRows) {
 		return false
 	}
-	capability, err := h.Queries.GetTaskSupplementCapability(r.Context(), taskID)
-	if err != nil || capability.Capability != protocol.DaemonCapabilityTaskSupplementV1 {
-		return false
+	steerMode := false
+	if workspace, wsErr := h.Queries.GetWorkspace(r.Context(), session.WorkspaceID); wsErr == nil {
+		steerMode = service.RunningAgentReplyFromSettings(workspace.Settings) == service.RunningAgentReplySteer
+	}
+	if !steerMode {
+		capability, err := h.Queries.GetTaskSupplementCapability(r.Context(), taskID)
+		if err != nil || capability.Capability != protocol.DaemonCapabilityTaskSupplementV1 {
+			return false
+		}
 	}
 	userID := requestUserID(r)
 	actorType, actorID := h.resolveActor(r, userID, uuidToString(session.WorkspaceID))

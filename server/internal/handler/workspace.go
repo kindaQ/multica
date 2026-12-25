@@ -563,6 +563,13 @@ func (h *Handler) UpdateWorkspace(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
+			if raw, ok := incoming[service.WorkspaceSettingsRunningAgentReplyKey]; ok {
+				value, _ := raw.(string)
+				if !service.ValidRunningAgentReply(value) {
+					writeError(w, http.StatusBadRequest, "running_agent_reply must be steer or after_run")
+					return
+				}
+			}
 			// Only an old client's flip of the retired PR switch needs the
 			// stored value; see reconcilePRMergeSettings.
 			var stored map[string]any

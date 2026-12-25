@@ -2357,16 +2357,19 @@ func (s *TaskService) enqueueChatTask(
 		return db.AgentTaskQueue{}, fmt.Errorf("begin chat task enqueue: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	task, err := s.enqueueChatTaskTx(
+	task, cancelled, err := s.enqueueChatTaskTx(
 		ctx, s.Queries.WithTx(tx), chatSession, initiatorUserID,
 		forceFreshSession, contextRevision, requireDelivery,
-		expectedBindingID, expectedRouteRevision, prepared,
+		expectedBindingID, expectedRouteRevision, prepared, true,
 	)
 	if err != nil {
 		return db.AgentTaskQueue{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return db.AgentTaskQueue{}, fmt.Errorf("commit chat task enqueue: %w", err)
+	}
+	if len(cancelled) > 0 {
+		s.BroadcastCancelledTasks(ctx, util.UUIDToString(chatSession.WorkspaceID), cancelled)
 	}
 	s.FinalizeChatTaskEnqueue(ctx, task)
 	return task, nil
@@ -2387,10 +2390,11 @@ func (s *TaskService) EnqueuePreparedChannelChatTaskInTx(
 	if contextRevision <= 0 {
 		return db.AgentTaskQueue{}, errors.New("prepared channel chat task requires a context revision")
 	}
-	return s.enqueueChatTaskTx(
+	task, _, err := s.enqueueChatTaskTx(
 		ctx, s.Queries.WithTx(tx), chatSession, initiatorUserID,
-		forceFreshSession, contextRevision, true, pgtype.UUID{}, 0, prepared,
+		forceFreshSession, contextRevision, true, pgtype.UUID{}, 0, prepared, false,
 	)
+	return task, err
 }
 
 func (s *TaskService) enqueueChatTaskTx(
@@ -2404,42 +2408,43 @@ func (s *TaskService) enqueueChatTaskTx(
 	expectedBindingID pgtype.UUID,
 	expectedRouteRevision int64,
 	prepared PreparedChatTaskEnqueue,
-) (db.AgentTaskQueue, error) {
+	allowSteer bool,
+) (db.AgentTaskQueue, []db.AgentTaskQueue, error) {
 	currentSession, err := qtx.LockChatSessionForEnqueue(ctx, chatSession.ID)
 	if err != nil {
-		return db.AgentTaskQueue{}, fmt.Errorf("lock chat session: %w", err)
+		return db.AgentTaskQueue{}, nil, fmt.Errorf("lock chat session: %w", err)
 	}
 	if currentSession.Status != "active" {
-		return db.AgentTaskQueue{}, ErrChatSessionArchived
+		return db.AgentTaskQueue{}, nil, ErrChatSessionArchived
 	}
 
 	agent, err := qtx.GetAgentForClaimUpdate(ctx, chatSession.AgentID)
 	if err != nil {
-		return db.AgentTaskQueue{}, fmt.Errorf("reload chat agent: %w", err)
+		return db.AgentTaskQueue{}, nil, fmt.Errorf("reload chat agent: %w", err)
 	}
 	if agent.ArchivedAt.Valid {
-		return db.AgentTaskQueue{}, ErrChatTaskAgentArchived
+		return db.AgentTaskQueue{}, nil, ErrChatTaskAgentArchived
 	}
 	if !agent.RuntimeID.Valid {
-		return db.AgentTaskQueue{}, ErrChatTaskAgentNoRuntime
+		return db.AgentTaskQueue{}, nil, ErrChatTaskAgentNoRuntime
 	}
 
 	binding, bindingErr := qtx.LockChannelChatSessionBindingForContext(ctx, chatSession.ID)
 	if bindingErr != nil && !errors.Is(bindingErr, pgx.ErrNoRows) {
-		return db.AgentTaskQueue{}, fmt.Errorf("lock channel chat binding: %w", bindingErr)
+		return db.AgentTaskQueue{}, nil, fmt.Errorf("lock channel chat binding: %w", bindingErr)
 	}
 	if requireDelivery {
 		if errors.Is(bindingErr, pgx.ErrNoRows) {
-			return db.AgentTaskQueue{}, fmt.Errorf("lock channel chat binding: %w", pgx.ErrNoRows)
+			return db.AgentTaskQueue{}, nil, fmt.Errorf("lock channel chat binding: %w", pgx.ErrNoRows)
 		}
 		routeMatches := expectedBindingID.Valid &&
 			binding.ID == expectedBindingID &&
 			binding.RouteRevision == expectedRouteRevision
 		if binding.RetiredAt.Valid && !routeMatches {
-			return db.AgentTaskQueue{}, fmt.Errorf("lock retired channel chat binding: %w", pgx.ErrNoRows)
+			return db.AgentTaskQueue{}, nil, fmt.Errorf("lock retired channel chat binding: %w", pgx.ErrNoRows)
 		}
 		if expectedBindingID.Valid && !routeMatches {
-			return db.AgentTaskQueue{}, fmt.Errorf("lock expected channel chat route: %w", pgx.ErrNoRows)
+			return db.AgentTaskQueue{}, nil, fmt.Errorf("lock expected channel chat route: %w", pgx.ErrNoRows)
 		}
 	}
 
@@ -2454,7 +2459,7 @@ func (s *TaskService) enqueueChatTaskTx(
 			},
 		)
 		if err != nil {
-			return db.AgentTaskQueue{}, fmt.Errorf("lock channel context generation: %w", err)
+			return db.AgentTaskQueue{}, nil, fmt.Errorf("lock channel context generation: %w", err)
 		}
 		pendingFresh = generation.PendingFresh
 	}
@@ -2471,10 +2476,21 @@ func (s *TaskService) enqueueChatTaskTx(
 		},
 	)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return db.AgentTaskQueue{}, fmt.Errorf("load channel media pending deadline: %w", err)
+		return db.AgentTaskQueue{}, nil, fmt.Errorf("load channel media pending deadline: %w", err)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		mediaPendingUntil = pgtype.Timestamptz{}
+	}
+
+	var cancelled []db.AgentTaskQueue
+	if allowSteer && bindingErr == nil {
+		ws, wsErr := s.Queries.GetWorkspace(ctx, currentSession.WorkspaceID)
+		if wsErr == nil && RunningAgentReplyFromSettings(ws.Settings) == RunningAgentReplySteer {
+			cancelled, err = s.cancelRunningChatTasksForSteer(ctx, qtx, chatSession.ID, currentSession.AgentID, initiatorUserID, "member")
+			if err != nil {
+				return db.AgentTaskQueue{}, nil, fmt.Errorf("cancel running chat tasks for steer: %w", err)
+			}
+		}
 	}
 
 	task, err := qtx.CreateChatTask(ctx, db.CreateChatTaskParams{
@@ -2498,7 +2514,7 @@ func (s *TaskService) enqueueChatTaskTx(
 		},
 	})
 	if err != nil {
-		return db.AgentTaskQueue{}, fmt.Errorf("create chat task: %w", err)
+		return db.AgentTaskQueue{}, nil, fmt.Errorf("create chat task: %w", err)
 	}
 	if requireDelivery {
 		if _, err := qtx.CreateChannelTaskDeliveryFromSession(
@@ -2507,26 +2523,26 @@ func (s *TaskService) enqueueChatTaskTx(
 				ContextRevision: contextRevision,
 			},
 		); err != nil {
-			return db.AgentTaskQueue{}, fmt.Errorf("snapshot channel task delivery: %w", err)
+			return db.AgentTaskQueue{}, nil, fmt.Errorf("snapshot channel task delivery: %w", err)
 		}
 	}
 
 	task, err = qtx.SetChatTaskInputOwnerSelf(ctx, task.ID)
 	if err != nil {
-		return db.AgentTaskQueue{}, fmt.Errorf("set channel chat task input owner: %w", err)
+		return db.AgentTaskQueue{}, nil, fmt.Errorf("set channel chat task input owner: %w", err)
 	}
 	if err := qtx.LinkUnownedChannelChatMessagesToTask(
 		ctx, db.LinkUnownedChannelChatMessagesToTaskParams{
 			TaskID: task.ID, ChatSessionID: chatSession.ID,
 		},
 	); err != nil {
-		return db.AgentTaskQueue{}, fmt.Errorf("seal channel chat task input: %w", err)
+		return db.AgentTaskQueue{}, nil, fmt.Errorf("seal channel chat task input: %w", err)
 	}
 	switch corrected, err := qtx.DeferChatTaskForSealedPendingMedia(ctx, task.ID); {
 	case err == nil:
 		task = corrected
 	case !errors.Is(err, pgx.ErrNoRows):
-		return db.AgentTaskQueue{}, fmt.Errorf("defer chat task for sealed pending media: %w", err)
+		return db.AgentTaskQueue{}, nil, fmt.Errorf("defer chat task for sealed pending media: %w", err)
 	}
 	if pendingFresh {
 		if err := qtx.ClearChannelChatContextPendingFresh(
@@ -2534,17 +2550,17 @@ func (s *TaskService) enqueueChatTaskTx(
 				ChatSessionID: chatSession.ID, Revision: contextRevision,
 			},
 		); err != nil {
-			return db.AgentTaskQueue{}, fmt.Errorf("clear channel context pending fresh: %w", err)
+			return db.AgentTaskQueue{}, nil, fmt.Errorf("clear channel context pending fresh: %w", err)
 		}
 		if err := qtx.ClearChannelChatSessionPendingFreshForRevision(
 			ctx, db.ClearChannelChatSessionPendingFreshForRevisionParams{
 				ChatSessionID: chatSession.ID, Revision: contextRevision,
 			},
 		); err != nil {
-			return db.AgentTaskQueue{}, fmt.Errorf("clear channel pending fresh: %w", err)
+			return db.AgentTaskQueue{}, nil, fmt.Errorf("clear channel pending fresh: %w", err)
 		}
 	}
-	return task, nil
+	return task, cancelled, nil
 }
 
 // FinalizeChatTaskEnqueue performs only post-commit effects.
@@ -2774,6 +2790,7 @@ func (s *TaskService) sendDirectChatMessage(
 	attrSource, _, attrEvidenceKind, attrEvidenceRef := attributionCreateParams(attr)
 
 	var out DirectChatSendResult
+	var cancelledForSteer []db.AgentTaskQueue
 	if err := s.runInTx(ctx, func(qtx *db.Queries) error {
 		// Serialise this send against a concurrent runtime rebind of the same
 		// session (MUL-5163). The lock must be taken first and the agent re-read
@@ -2877,6 +2894,15 @@ func (s *TaskService) sendDirectChatMessage(
 			out.Steered = err == nil && task.AgentID == currentSession.AgentID
 			if err == nil && !out.Steered {
 				task = db.AgentTaskQueue{}
+			}
+			if !out.Steered {
+				ws, wsErr := s.Queries.GetWorkspace(ctx, currentSession.WorkspaceID)
+				if wsErr == nil && RunningAgentReplyFromSettings(ws.Settings) == RunningAgentReplySteer {
+					cancelledForSteer, err = s.cancelRunningChatTasksForSteer(ctx, qtx, session.ID, currentSession.AgentID, uploaderID, uploaderType)
+					if err != nil {
+						return fmt.Errorf("cancel running chat turn for steer: %w", err)
+					}
+				}
 			}
 		}
 		if out.Steered {
@@ -3030,6 +3056,9 @@ func (s *TaskService) sendDirectChatMessage(
 
 	if out.Replayed {
 		return &out, nil
+	}
+	if len(cancelledForSteer) > 0 {
+		s.BroadcastCancelledTasks(ctx, util.UUIDToString(session.WorkspaceID), cancelledForSteer)
 	}
 	if out.Steered {
 		return &out, nil
