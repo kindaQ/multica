@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,7 +43,7 @@ func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engin
 		result.ControlCard = card
 		return result, nil
 	}
-	card, err := r.workspaceProgressCard(ctx, result.Installation.WorkspaceID, prefix)
+	card, err := r.workspaceProgressCard(ctx, result.Installation, prefix)
 	if err != nil {
 		return result, err
 	}
@@ -106,9 +107,9 @@ func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UU
 	})
 }
 
-func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID pgtype.UUID, prefix string) (string, error) {
+func (r *RouteResolver) workspaceProgressCard(ctx context.Context, inst engine.ResolvedInstallation, prefix string) (string, error) {
 	issues, err := r.q.ListIssues(ctx, db.ListIssuesParams{
-		WorkspaceID: workspaceID,
+		WorkspaceID: inst.WorkspaceID,
 		Limit:       progressOverviewScan,
 	})
 	if err != nil {
@@ -146,8 +147,8 @@ func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID p
 	if len(recent) == 0 {
 		elements = append(elements, markdownElement("最近一周没有更新的事项。"))
 	} else {
-		elements = append(elements, progressTable("**待人工决策**", attention, prefix, ctx, r)...)
-		elements = append(elements, progressTable("**其他**", others, prefix, ctx, r)...)
+		elements = append(elements, progressTable("**待人工决策**", attention, prefix, ctx, r, inst)...)
+		elements = append(elements, progressTable("**其他**", others, prefix, ctx, r, inst)...)
 	}
 	return marshalProgressCard("工作区进展", summary, summary, elements)
 }
@@ -272,14 +273,18 @@ type recentIssue struct {
 	active time.Time
 }
 
-func progressTable(heading string, items []recentIssue, prefix string, ctx context.Context, r *RouteResolver) []any {
+func progressTable(heading string, items []recentIssue, prefix string, ctx context.Context, r *RouteResolver, inst engine.ResolvedInstallation) []any {
 	if len(items) == 0 {
 		return nil
 	}
 	rows := make([]map[string]any, 0, len(items))
 	for _, item := range items {
+		label := issueLabel(prefix, item.row.Number)
+		if link := r.issueTopicLink(ctx, inst, item.row.ID); link != "" {
+			label = "[" + label + "](" + link + ")"
+		}
 		rows = append(rows, map[string]any{
-			"issue":  issueLabel(prefix, item.row.Number),
+			"issue":  label,
 			"title":  shortTitle(item.row.Title, 36),
 			"status": []map[string]any{{"text": humanStatus(item.row.Status), "color": statusColor(item.row.Status)}},
 			"owner":  humanAssignee(r.assigneeName(ctx, item.row.AssigneeType, item.row.AssigneeID)),
@@ -291,7 +296,7 @@ func progressTable(heading string, items []recentIssue, prefix string, ctx conte
 			"tag":       "table",
 			"page_size": progressOverviewLimit,
 			"columns": []map[string]any{
-				{"name": "issue", "display_name": "编号", "data_type": "text", "width": "90px"},
+				{"name": "issue", "display_name": "编号", "data_type": "lark_md", "width": "90px"},
 				{"name": "title", "display_name": "事项", "data_type": "text", "width": "auto"},
 				{"name": "status", "display_name": "当前阶段", "data_type": "options", "width": "170px"},
 				{"name": "owner", "display_name": "负责人", "data_type": "text", "width": "80px"},
@@ -308,6 +313,22 @@ func isPendingStatus(status string) bool {
 	default:
 		return false
 	}
+}
+
+func (r *RouteResolver) issueTopicLink(ctx context.Context, inst engine.ResolvedInstallation, issueID pgtype.UUID) string {
+	if !issueID.Valid || !inst.WorkspaceID.Valid || !inst.ID.Valid {
+		return ""
+	}
+	thread, err := r.q.GetIssueChatThread(ctx, db.GetIssueChatThreadParams{
+		WorkspaceID: inst.WorkspaceID, InstallationID: inst.ID, IssueID: issueID,
+	})
+	if err != nil || thread.ChatID == "" || thread.RootMessageID == "" {
+		return ""
+	}
+	q := url.Values{}
+	q.Set("openthreadid", thread.RootMessageID)
+	q.Set("openchatid", thread.ChatID)
+	return "https://applink.feishu.cn/client/thread/open?" + q.Encode()
 }
 
 func issueLabel(prefix string, number int32) string {
