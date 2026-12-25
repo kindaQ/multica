@@ -198,7 +198,7 @@ func (r *RouteResolver) formatRecentConclusions(ctx context.Context, inst engine
 			elements = append(elements, markdownElement(entry))
 		}
 		if detail != "" {
-			elements = append(elements, markdownElement("<font color='grey'>" + detail + "</font>"))
+			elements = append(elements, markdownElement("<font color='grey'>"+detail+"</font>"))
 		}
 		count++
 	}
