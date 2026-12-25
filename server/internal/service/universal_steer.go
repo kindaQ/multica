@@ -16,10 +16,12 @@ import (
 var DefaultSteerCoalescer = NewSteerCoalescer(2 * time.Second)
 
 type steerWindow[T any] struct {
-	done   chan struct{}
-	texts  []string
-	result T
-	err    error
+	done     chan struct{}
+	extend   chan struct{}
+	deadline time.Time
+	texts    []string
+	result   T
+	err      error
 }
 
 // SteerCoalescer merges execution requests sharing a key within its window.
@@ -37,8 +39,10 @@ func NewSteerCoalescer(delay time.Duration) *SteerCoalescer {
 	}
 }
 
-// RunCoalesced executes once per key per window, with the texts of all callers
-// joined by newlines. Every caller gets the same typed result.
+// RunCoalesced executes once per key after the key goes quiet for c.delay.
+// Every arriving message pushes the quiet deadline forward, so a chain of
+// messages less than c.delay apart merges into a single execution. All callers
+// in that chain receive the same typed result.
 func RunCoalesced[T any](c *SteerCoalescer, ctx context.Context, key, text string, execute func(context.Context, string) (T, error)) (T, error) {
 	var zero T
 	trimmed := strings.TrimSpace(text)
@@ -50,7 +54,12 @@ func RunCoalesced[T any](c *SteerCoalescer, ctx context.Context, key, text strin
 	if ok {
 		window := existing.(*steerWindow[T])
 		window.texts = append(window.texts, trimmed)
+		window.deadline = time.Now().Add(c.delay)
 		c.mu.Unlock()
+		select {
+		case window.extend <- struct{}{}:
+		default:
+		}
 		select {
 		case <-window.done:
 			return window.result, window.err
@@ -58,23 +67,40 @@ func RunCoalesced[T any](c *SteerCoalescer, ctx context.Context, key, text strin
 			return zero, ctx.Err()
 		}
 	}
-	window := &steerWindow[T]{done: make(chan struct{}), texts: []string{trimmed}}
+	window := &steerWindow[T]{
+		done:     make(chan struct{}),
+		extend:   make(chan struct{}, 1),
+		deadline: time.Now().Add(c.delay),
+		texts:    []string{trimmed},
+	}
 	c.windows[key] = window
 	c.mu.Unlock()
 
-	timer := time.NewTimer(c.delay)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-ctx.Done():
+	for {
 		c.mu.Lock()
-		if c.windows[key] == window {
-			delete(c.windows, key)
-		}
+		remaining := time.Until(window.deadline)
 		c.mu.Unlock()
-		window.err = ctx.Err()
-		close(window.done)
-		return zero, ctx.Err()
+		if remaining <= 0 {
+			break
+		}
+		timer := time.NewTimer(remaining)
+		select {
+		case <-timer.C:
+			// Recheck the deadline: another caller may have extended it
+			// while this timer was firing.
+		case <-window.extend:
+			timer.Stop()
+		case <-ctx.Done():
+			timer.Stop()
+			c.mu.Lock()
+			if c.windows[key] == window {
+				delete(c.windows, key)
+			}
+			c.mu.Unlock()
+			window.err = ctx.Err()
+			close(window.done)
+			return zero, ctx.Err()
+		}
 	}
 
 	c.mu.Lock()
