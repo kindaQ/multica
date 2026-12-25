@@ -315,6 +315,10 @@ func isPendingStatus(status string) bool {
 	}
 }
 
+type threadIDResolver interface {
+	GetMessageThreadID(ctx context.Context, creds InstallationCredentials, messageID string) (string, error)
+}
+
 func (r *RouteResolver) issueTopicLink(ctx context.Context, inst engine.ResolvedInstallation, issueID pgtype.UUID) string {
 	if !issueID.Valid || !inst.WorkspaceID.Valid || !inst.ID.Valid {
 		return ""
@@ -325,10 +329,39 @@ func (r *RouteResolver) issueTopicLink(ctx context.Context, inst engine.Resolved
 	if err != nil || thread.ChatID == "" || thread.RootMessageID == "" {
 		return ""
 	}
+	threadID := r.resolveThreadID(ctx, inst.ID, thread.RootMessageID)
+	if threadID != "" {
+		q := url.Values{}
+		q.Set("open_chat_id", thread.ChatID)
+		q.Set("open_thread_id", threadID)
+		q.Set("openchatid", thread.ChatID)
+		q.Set("openthreadid", threadID)
+		q.Set("thread_position", "-1")
+		return "https://applink.feishu.cn/client/thread/open?" + q.Encode()
+	}
 	q := url.Values{}
-	q.Set("openthreadid", thread.RootMessageID)
-	q.Set("openchatid", thread.ChatID)
-	return "https://applink.feishu.cn/client/thread/open?" + q.Encode()
+	q.Set("openChatId", thread.ChatID)
+	return "https://applink.feishu.cn/client/chat/open?" + q.Encode()
+}
+
+func (r *RouteResolver) resolveThreadID(ctx context.Context, installationID pgtype.UUID, rootMessageID string) string {
+	lookup, ok := r.client.(threadIDResolver)
+	if !ok || lookup == nil || r.credentials == nil || !installationID.Valid {
+		return ""
+	}
+	inst, err := r.q.GetLarkInstallation(ctx, installationID)
+	if err != nil {
+		return ""
+	}
+	creds, err := installationCredentialsFor(inst, r.credentials)
+	if err != nil {
+		return ""
+	}
+	threadID, err := lookup.GetMessageThreadID(ctx, creds, rootMessageID)
+	if err != nil {
+		return ""
+	}
+	return threadID
 }
 
 func issueLabel(prefix string, number int32) string {

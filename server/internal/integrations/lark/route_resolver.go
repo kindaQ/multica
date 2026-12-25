@@ -24,12 +24,21 @@ const routeContextTTL = 30 * time.Minute
 // It runs after identity binding, so every lookup is scoped by both the
 // installation workspace and the authenticated Multica user.
 type RouteResolver struct {
-	q   *ChannelStore
-	now func() time.Time
+	q           *ChannelStore
+	now         func() time.Time
+	client      APIClient
+	credentials CredentialsResolver
 }
 
 func NewRouteResolver(q *ChannelStore) *RouteResolver {
 	return &RouteResolver{q: q, now: time.Now}
+}
+
+// WithThreadLookup enables topic AppLink resolution through the Feishu API.
+func (r *RouteResolver) WithThreadLookup(client APIClient, credentials CredentialsResolver) *RouteResolver {
+	r.client = client
+	r.credentials = credentials
+	return r
 }
 
 func (r *RouteResolver) ResolveRoute(ctx context.Context, inst engine.ResolvedInstallation, sender engine.ResolvedIdentity, msg channel.InboundMessage) (engine.RouteResolution, error) {

@@ -179,6 +179,9 @@ type httpAPIClient struct {
 	// lark_installation. If Lark ever reused an app_id across clouds, both
 	// this cache key and that constraint would need region added.
 	tokens map[string]*cachedToken
+
+	// threadIDs caches message_id -> thread_id (omt_...) for topic links.
+	threadIDs sync.Map
 }
 
 type cachedToken struct {
@@ -535,6 +538,44 @@ func (c *httpAPIClient) PinMessage(ctx context.Context, p PinMessageParams) erro
 		return fmt.Errorf("lark http client: pin message: code=%d msg=%q", resp.Code, resp.Msg)
 	}
 	return nil
+}
+
+// GetMessageThreadID resolves the omt_ thread id for a Feishu message.
+// Topic AppLinks require the thread id, not the root om_ message id.
+func (c *httpAPIClient) GetMessageThreadID(ctx context.Context, creds InstallationCredentials, messageID string) (string, error) {
+	if messageID == "" {
+		return "", errors.New("lark http client: missing message id")
+	}
+	if cached, ok := c.threadIDs.Load(messageID); ok {
+		if id, ok := cached.(string); ok && id != "" {
+			return id, nil
+		}
+	}
+	var resp struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Data struct {
+			Items []struct {
+				ThreadID string `json:"thread_id"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	path := "/open-apis/im/v1/messages/" + url.PathEscape(messageID)
+	if err := c.doAuthedJSON(ctx, creds, http.MethodGet, path, nil, &resp); err != nil {
+		return "", fmt.Errorf("lark http client: get message thread: %w", err)
+	}
+	if resp.Code != 0 {
+		if isTokenError(resp.Code) {
+			c.invalidateToken(creds.AppID)
+		}
+		return "", &APIError{Op: "get message thread", Code: resp.Code, Msg: resp.Msg}
+	}
+	if len(resp.Data.Items) == 0 || resp.Data.Items[0].ThreadID == "" {
+		return "", nil
+	}
+	threadID := resp.Data.Items[0].ThreadID
+	c.threadIDs.Store(messageID, threadID)
+	return threadID, nil
 }
 
 func (c *httpAPIClient) PatchInteractiveCard(ctx context.Context, p PatchCardParams) error {
