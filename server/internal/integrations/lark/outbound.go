@@ -293,8 +293,10 @@ func (p *Patcher) SetTypingIndicatorManager(m *TypingIndicatorManager) {
 // do not drive a thinking-card lifecycle.
 func (p *Patcher) Register(bus *events.Bus) {
 	bus.Subscribe(protocol.EventTaskFailed, p.handleEvent)
+	bus.Subscribe(protocol.EventTaskCompleted, p.handleEvent)
 	bus.Subscribe(protocol.EventChatDone, p.handleEvent)
 	bus.Subscribe(protocol.EventTaskCancelled, p.handleEvent)
+	bus.Subscribe(protocol.EventCommentCreated, func(e events.Event) { go p.deliverComment(e) })
 }
 
 func (p *Patcher) handleEvent(e events.Event) {
@@ -321,10 +323,10 @@ func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
 	if !chatSessionID.Valid {
 		// Issue / autopilot tasks have no chat_session. Their Typing badge is
 		// anchored on the task itself, so retire it with the terminal event.
-		if p.typingIndicator != nil && (e.Type == protocol.EventChatDone || e.Type == protocol.EventTaskFailed || e.Type == protocol.EventTaskCancelled) {
+		if p.typingIndicator != nil && (e.Type == protocol.EventChatDone || e.Type == protocol.EventTaskCompleted || e.Type == protocol.EventTaskFailed || e.Type == protocol.EventTaskCancelled) {
 			p.typingIndicator.ReconcileTask(ctx, taskID)
 		}
-		return nil
+		return p.processIssueTerminal(ctx, taskID, e)
 	}
 	// Cleanup runs after reply delivery (including failed sends and early
 	// returns), with its own budget. A slow reaction API cannot consume the
