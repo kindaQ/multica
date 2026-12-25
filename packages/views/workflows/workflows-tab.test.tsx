@@ -8,7 +8,7 @@ import { projectListOptions } from "@multica/core/projects/queries";
 import { memberListOptions } from "@multica/core/workspace/queries";
 import type { IssueWorkflow, Project } from "@multica/core/types";
 import { renderWithI18n } from "../test/i18n";
-import { WorkflowsTab } from "./workflows-tab";
+import { WorkflowsTab, formatSyncedAt } from "./workflows-tab";
 
 const { workflows } = vi.hoisted(() => ({ workflows: [] as IssueWorkflow[] }));
 
@@ -18,6 +18,7 @@ vi.mock("@multica/core/auth", () => ({
 }));
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({ projectDetail: (id: string) => `/acme/projects/${id}` }),
+  useCurrentWorkspace: () => ({ settings: {} }),
 }));
 vi.mock("@multica/core/issue-statuses/hooks", () => ({ useIssueStatuses: () => buildIssueStatusCatalog([]) }));
 vi.mock("@multica/core/workspace/hooks", () => ({ useActorName: () => ({ getActorName: () => "Lambda" }) }));
@@ -138,5 +139,16 @@ describe("WorkflowsTab list (MUL-8377)", () => {
     expect(within(chip("TodoLambda")).getByTestId("avatar-agent-1")).toBeTruthy();
     expect(chip("In ProgressProject lead")).toBeTruthy();
     expect(chip("In Review")).toBeTruthy();
+  });
+});
+
+describe("formatSyncedAt", () => {
+  it("renders an ISO timestamp in the viewer's local timezone", () => {
+    const iso = "2026-12-25T10:37:29Z";
+    const date = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const expected = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    expect(formatSyncedAt(iso)).toBe(expected);
+    expect(formatSyncedAt("2026-12-25 10:37")).toBe("2026-12-25 10:37");
   });
 });

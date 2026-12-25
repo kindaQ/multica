@@ -52,6 +52,14 @@ import { useStepHandlerLabel } from "./step-handler";
 import { WORKFLOW_TEMPLATES, type WorkflowTemplateId } from "./templates";
 import { WorkflowEditorPage } from "./workflow-editor-page";
 
+/** Format an ISO timestamp in the viewer's local timezone. */
+export function formatSyncedAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 const WORKFLOW_PARAM = "workflow";
 const DUPLICATE_PARAM = "from";
 const TEMPLATE_PARAM = "template";
@@ -197,7 +205,7 @@ export function WorkflowsTab() {
           {typeof workflowPackage.syncedAt === "string" && workflowPackage.syncedAt ? (
             <span className="text-muted-foreground">
               {t(($) => $.workflows.settings.package_synced_at, {
-                time: workflowPackage.syncedAt.replace("T", " ").slice(0, 16),
+                time: formatSyncedAt(workflowPackage.syncedAt),
               })}
             </span>
           ) : null}
