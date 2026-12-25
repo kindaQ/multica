@@ -18,6 +18,7 @@ import (
 const (
 	progressOverviewWindow = 7 * 24 * time.Hour
 	progressOverviewLimit  = 10
+	progressOverviewMax    = 50
 	progressOverviewScan   = 500
 	progressActivityLimit  = 6
 )
@@ -128,36 +129,25 @@ func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID p
 		}
 		return recent[i].active.After(recent[j].active)
 	})
-	if len(recent) > progressOverviewLimit {
-		recent = recent[:progressOverviewLimit]
+	if len(recent) > progressOverviewMax {
+		recent = recent[:progressOverviewMax]
 	}
-	summary := fmt.Sprintf("待确认 %d 项｜本周共更新 %d 项", countPendingRecent(recent), len(recent))
+	attention := make([]recentIssue, 0, len(recent))
+	others := make([]recentIssue, 0, len(recent))
+	for _, item := range recent {
+		if isPendingStatus(item.row.Status) || item.row.Status == "blocked" {
+			attention = append(attention, item)
+		} else {
+			others = append(others, item)
+		}
+	}
+	summary := fmt.Sprintf("待人工决策 %d 项｜其他 %d 项", len(attention), len(others))
 	elements := []any{}
 	if len(recent) == 0 {
 		elements = append(elements, markdownElement("最近一周没有更新的事项。"))
 	} else {
-		attention := make([]recentIssue, 0, len(recent))
-		active := make([]recentIssue, 0, len(recent))
-		rest := make([]recentIssue, 0, len(recent))
-		for _, item := range recent {
-			switch {
-			case isPendingStatus(item.row.Status) || item.row.Status == "blocked":
-				attention = append(attention, item)
-			case item.row.Status == "done" || item.row.Status == "todo":
-				rest = append(rest, item)
-			default:
-				active = append(active, item)
-			}
-		}
-		elements = append(elements, progressTable("**等你拍板**", attention, prefix, ctx, r)...)
-		elements = append(elements, progressTable("**正在推进**", active, prefix, ctx, r)...)
-		if len(rest) > 0 {
-			parts := make([]string, 0, len(rest))
-			for _, item := range rest {
-				parts = append(parts, issueLabel(prefix, item.row.Number)+" "+humanStatus(item.row.Status))
-			}
-			elements = append(elements, markdownElement("**其余更新**\n"+strings.Join(parts, "｜")))
-		}
+		elements = append(elements, progressTable("**待人工决策**", attention, prefix, ctx, r)...)
+		elements = append(elements, progressTable("**其他**", others, prefix, ctx, r)...)
 	}
 	return marshalProgressCard("工作区进展", summary, summary, elements)
 }
@@ -290,7 +280,7 @@ func progressTable(heading string, items []recentIssue, prefix string, ctx conte
 	for _, item := range items {
 		rows = append(rows, map[string]any{
 			"issue":  issueLabel(prefix, item.row.Number),
-			"title":  shortTitle(item.row.Title, 28),
+			"title":  shortTitle(item.row.Title, 36),
 			"status": []map[string]any{{"text": humanStatus(item.row.Status), "color": statusColor(item.row.Status)}},
 			"owner":  humanAssignee(r.assigneeName(ctx, item.row.AssigneeType, item.row.AssigneeID)),
 		})
@@ -301,10 +291,10 @@ func progressTable(heading string, items []recentIssue, prefix string, ctx conte
 			"tag":       "table",
 			"page_size": progressOverviewLimit,
 			"columns": []map[string]any{
-				{"name": "issue", "display_name": "编号", "data_type": "text"},
-				{"name": "title", "display_name": "事项", "data_type": "text"},
-				{"name": "status", "display_name": "当前阶段", "data_type": "options"},
-				{"name": "owner", "display_name": "负责人", "data_type": "text"},
+				{"name": "issue", "display_name": "编号", "data_type": "text", "width": "90px"},
+				{"name": "title", "display_name": "事项", "data_type": "text", "width": "auto"},
+				{"name": "status", "display_name": "当前阶段", "data_type": "options", "width": "170px"},
+				{"name": "owner", "display_name": "负责人", "data_type": "text", "width": "80px"},
 			},
 			"rows": rows,
 		},
@@ -318,16 +308,6 @@ func isPendingStatus(status string) bool {
 	default:
 		return false
 	}
-}
-
-func countPendingRecent(items []recentIssue) int {
-	count := 0
-	for _, item := range items {
-		if isPendingStatus(item.row.Status) || item.row.Status == "blocked" {
-			count++
-		}
-	}
-	return count
 }
 
 func issueLabel(prefix string, number int32) string {
