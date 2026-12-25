@@ -45,7 +45,7 @@ CROSS JOIN LATERAL (
    AND r.cleaned_at IS NULL AND r.abandoned_at IS NULL)
  ORDER BY value LIMIT 1
 ) slot
-WHERE task.id = @agent_task_id AND task.workspace_id = @workspace_id
+WHERE task.id = @agent_task_id
  AND installation.workspace_id = @workspace_id AND installation.channel_type = 'feishu'
 -- A concurrent registration can take the same slot. Fail closed: a cosmetic
 -- badge may be skipped, but an untracked Add or a quota overrun is never safe.

@@ -252,7 +252,7 @@ CROSS JOIN LATERAL (
    AND r.cleaned_at IS NULL AND r.abandoned_at IS NULL)
  ORDER BY value LIMIT 1
 ) slot
-WHERE task.id = $3 AND task.workspace_id = $2
+WHERE task.id = $3
  AND installation.workspace_id = $2 AND installation.channel_type = 'feishu'
 ON CONFLICT DO NOTHING RETURNING id, workspace_id, chat_session_id, chat_message_id, installation_id, channel_message_id, installation_snapshot, reaction_id, add_finished, cleanup_required, cleaned_at, retry_after, attempts, created_at, abandoned_at, quota_slot, agent_task_id
 `
