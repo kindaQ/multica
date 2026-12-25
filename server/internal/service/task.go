@@ -8858,7 +8858,9 @@ func (s *TaskService) publishTaskEvent(eventType, workspaceID string, task db.Ag
 	if workspaceID == "" {
 		return
 	}
-	s.Bus.Publish(taskEvent(eventType, workspaceID, task, extra...))
+	if s.Bus != nil {
+		s.Bus.Publish(taskEvent(eventType, workspaceID, task, extra...))
+	}
 }
 
 // notifyTaskTerminal tells the daemon holding task that it reached a terminal
