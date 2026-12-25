@@ -246,15 +246,15 @@ func (c *httpAPIClient) SendImageMessage(ctx context.Context, p SendImageParams)
 	if err != nil {
 		return "", fmt.Errorf("lark http client: encode image content: %w", err)
 	}
-	return c.sendTypedMessage(ctx, p.InstallationID, p.ChatID, "image", string(content), p.ReplyTarget, p.UUID, "send image message")
+	return c.sendTypedMessage(ctx, p.InstallationID, p.ChatID, "", "image", string(content), p.ReplyTarget, p.UUID, "send image message")
 }
 
 // SendFileMessage posts an uploaded file as its own message. Lark has no
 // way to embed a non-image in an answer, so this is necessarily a second
 // message rather than part of the reply.
 func (c *httpAPIClient) SendFileMessage(ctx context.Context, p SendFileParams) (string, error) {
-	if p.ChatID == "" {
-		return "", errors.New("lark http client: missing chat_id")
+	if p.ChatID == "" && p.OpenID == "" {
+		return "", errors.New("lark http client: missing chat_id or open_id")
 	}
 	if p.FileKey == "" {
 		return "", errors.New("lark http client: missing file_key")
@@ -270,7 +270,7 @@ func (c *httpAPIClient) SendFileMessage(ctx context.Context, p SendFileParams) (
 	case "opus":
 		msgType = "audio"
 	}
-	return c.sendTypedMessage(ctx, p.InstallationID, p.ChatID, msgType, string(content), p.ReplyTarget, p.UUID, "send file message")
+	return c.sendTypedMessage(ctx, p.InstallationID, p.ChatID, p.OpenID, msgType, string(content), p.ReplyTarget, p.UUID, "send file message")
 }
 
 // sendTypedMessage posts one already-encoded content body and returns
@@ -279,8 +279,8 @@ func (c *httpAPIClient) SendFileMessage(ctx context.Context, p SendFileParams) (
 // The three senders above (card / text / markdown) predate it and keep
 // their own copies of this envelope; this one exists so the two media
 // senders do not add a fourth and fifth.
-func (c *httpAPIClient) sendTypedMessage(ctx context.Context, creds InstallationCredentials, chatID ChatID, msgType, content string, target ReplyTarget, idempotencyKey, op string) (string, error) {
-	path, body := outboundMessageRequest(chatID, msgType, content, target)
+func (c *httpAPIClient) sendTypedMessage(ctx context.Context, creds InstallationCredentials, chatID ChatID, openID OpenID, msgType, content string, target ReplyTarget, idempotencyKey, op string) (string, error) {
+	path, body := outboundMessageRequest(chatID, openID, msgType, content, target)
 	if len(idempotencyKey) > 50 {
 		return "", errors.New("lark message uuid exceeds limit")
 	}

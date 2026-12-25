@@ -322,16 +322,17 @@ func (c *httpAPIClient) doAuthedJSON(ctx context.Context, creds InstallationCred
 	return c.doJSON(ctx, c.resolveBaseURL(creds), method, path, fresh, body, out)
 }
 
-// outboundMessageRequest builds the (path, body) the three send methods
+// outboundMessageRequest builds the (path, body) outbound send methods
 // share. When target.IsSet() the message is routed through Lark's reply
 // endpoint (POST /im/v1/messages/{message_id}/reply) so it threads back
 // into the originating 话题 — reply_in_thread carries the target's
 // InThread flag (Lark also keeps the reply in-thread automatically when
 // the parent message already belongs to a thread). Otherwise the message
-// goes to the chat-level send endpoint keyed by receive_id=chat_id, the
-// historical behavior. Body is map[string]any (not map[string]string)
-// because reply_in_thread is a bool.
-func outboundMessageRequest(chatID ChatID, msgType, content string, target ReplyTarget) (string, map[string]any) {
+// goes to the chat-level send endpoint: receive_id_type=chat_id when a
+// chat is present, or receive_id_type=open_id for pushes that fall back
+// to the installation owner's direct message. Body is map[string]any
+// (not map[string]string) because reply_in_thread is a bool.
+func outboundMessageRequest(chatID ChatID, openID OpenID, msgType, content string, target ReplyTarget) (string, map[string]any) {
 	if target.IsSet() {
 		return "/open-apis/im/v1/messages/" + url.PathEscape(target.MessageID) + "/reply", map[string]any{
 			"msg_type":        msgType,
@@ -340,6 +341,14 @@ func outboundMessageRequest(chatID ChatID, msgType, content string, target Reply
 		}
 	}
 	q := url.Values{}
+	if chatID == "" && openID != "" {
+		q.Set("receive_id_type", "open_id")
+		return "/open-apis/im/v1/messages?" + q.Encode(), map[string]any{
+			"receive_id": string(openID),
+			"msg_type":   msgType,
+			"content":    content,
+		}
+	}
 	q.Set("receive_id_type", "chat_id")
 	return "/open-apis/im/v1/messages?" + q.Encode(), map[string]any{
 		"receive_id": string(chatID),
@@ -358,16 +367,7 @@ func (c *httpAPIClient) SendInteractiveCard(ctx context.Context, p SendCardParam
 	if p.CardJSON == "" {
 		return "", errors.New("lark http client: missing card json")
 	}
-	var path string
-	var body map[string]any
-	if p.ChatID == "" && p.OpenID != "" {
-		q := url.Values{}
-		q.Set("receive_id_type", "open_id")
-		path = "/open-apis/im/v1/messages?" + q.Encode()
-		body = map[string]any{"receive_id": string(p.OpenID), "msg_type": "interactive", "content": p.CardJSON}
-	} else {
-		path, body = outboundMessageRequest(p.ChatID, "interactive", p.CardJSON, p.ReplyTarget)
-	}
+	path, body := outboundMessageRequest(p.ChatID, p.OpenID, "interactive", p.CardJSON, p.ReplyTarget)
 	var resp struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
@@ -394,8 +394,8 @@ func (c *httpAPIClient) SendInteractiveCard(ctx context.Context, p SendCardParam
 // content envelope Lark expects is a JSON-encoded `{"text": "..."}`
 // blob; we encode it here so callers pass raw text.
 func (c *httpAPIClient) SendTextMessage(ctx context.Context, p SendTextParams) (string, error) {
-	if p.ChatID == "" {
-		return "", errors.New("lark http client: missing chat_id")
+	if p.ChatID == "" && p.OpenID == "" {
+		return "", errors.New("lark http client: missing chat_id or open_id")
 	}
 	if p.Text == "" {
 		return "", errors.New("lark http client: missing text")
@@ -407,7 +407,7 @@ func (c *httpAPIClient) SendTextMessage(ctx context.Context, p SendTextParams) (
 	if err != nil {
 		return "", fmt.Errorf("lark http client: encode text content: %w", err)
 	}
-	path, body := outboundMessageRequest(p.ChatID, "text", string(contentBytes), p.ReplyTarget)
+	path, body := outboundMessageRequest(p.ChatID, p.OpenID, "text", string(contentBytes), p.ReplyTarget)
 	var resp struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
@@ -476,8 +476,8 @@ func markdownCardJSON(markdown, summary string) (string, error) {
 // highlighting), no tables, no heading sizes. Schema-2.0's
 // `markdown` tag is closer to GFM.
 func (c *httpAPIClient) SendMarkdownCard(ctx context.Context, p SendMarkdownCardParams) (string, error) {
-	if p.ChatID == "" {
-		return "", errors.New("lark http client: missing chat_id")
+	if p.ChatID == "" && p.OpenID == "" {
+		return "", errors.New("lark http client: missing chat_id or open_id")
 	}
 	if p.Markdown == "" {
 		return "", errors.New("lark http client: missing markdown body")
@@ -486,7 +486,7 @@ func (c *httpAPIClient) SendMarkdownCard(ctx context.Context, p SendMarkdownCard
 	if err != nil {
 		return "", err
 	}
-	path, body := outboundMessageRequest(p.ChatID, "interactive", content, p.ReplyTarget)
+	path, body := outboundMessageRequest(p.ChatID, p.OpenID, "interactive", content, p.ReplyTarget)
 	var resp struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
@@ -1639,7 +1639,7 @@ func (c *httpAPIClient) SendPostMessage(ctx context.Context, p SendPostParams) (
 	if err != nil {
 		return "", err
 	}
-	path, body := outboundMessageRequest(p.ChatID, "post", p.PostJSON, p.ReplyTarget)
+	path, body := outboundMessageRequest(p.ChatID, p.OpenID, "post", p.PostJSON, p.ReplyTarget)
 	if p.UUID != "" {
 		body["uuid"] = p.UUID
 	}
