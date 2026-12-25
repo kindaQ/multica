@@ -202,6 +202,11 @@ func (r *LarkOutcomeReplier) Reply(ctx context.Context, inst Installation, msg I
 			)
 		}
 	case OutcomeControl:
+		r.log.Info("lark outcome replier: control outcome",
+			"installation_id", uuidString(inst.ID),
+			"has_card", res.ControlCard != "",
+			"anchor_key", res.ControlAnchorKey,
+			"message_len", len(res.Message))
 		if res.ControlCard != "" && res.ControlAnchorKey != "" {
 			if q, ok := r.queries.(ControlCardQueries); ok {
 				if err := r.sendControlCard(ctx, inst, msg, res.ControlCard, res.ControlAnchorKey, q); err != nil {
@@ -423,11 +428,16 @@ func (r *LarkOutcomeReplier) sendControlCard(ctx context.Context, inst Installat
 		}
 		for _, existing := range messages {
 			if existing.Status == "sent" && existing.ChannelMessageID.Valid && existing.ChannelMessageID.String != "" {
-				return r.client.PatchInteractiveCard(ctx, PatchCardParams{
+				if err := r.client.PatchInteractiveCard(ctx, PatchCardParams{
 					InstallationID:    creds,
 					LarkCardMessageID: existing.ChannelMessageID.String,
 					CardJSON:          cardJSON,
-				})
+				}); err != nil {
+					return err
+				}
+				r.log.Info("lark control card: patched", "anchor_key", anchorKey,
+					"message_id", existing.ChannelMessageID.String, "bytes", len(cardJSON))
+				return nil
 			}
 		}
 	}
@@ -470,7 +480,12 @@ func (r *LarkOutcomeReplier) sendControlCard(ctx context.Context, inst Installat
 	_, err = q.MarkChannelDeliveryMessageSent(ctx, db.MarkChannelDeliveryMessageSentParams{
 		ID: message.ID, ChannelMessageID: textOrNull(cardID),
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	r.log.Info("lark control card: sent", "anchor_key", anchorKey,
+		"message_id", cardID, "bytes", len(cardJSON))
+	return nil
 }
 
 // sendControlText posts a control-channel answer back to the originating chat
