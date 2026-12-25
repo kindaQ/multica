@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -40,6 +42,46 @@ type ProactivePushResult struct {
 	DeliveryID     pgtype.UUID
 	MessageID      string
 	Duplicate      bool
+	Skipped        bool
+}
+
+const defaultProgressHeartbeatMinutes = 30
+
+// progressHeartbeatInterval is the minimum quiet period between outward
+// progress messages on the same Issue. Approval, blocked, and completion
+// notifications bypass it.
+func progressHeartbeatInterval() time.Duration {
+	minutes := defaultProgressHeartbeatMinutes
+	if raw := strings.TrimSpace(os.Getenv("MULTICA_PROGRESS_HEARTBEAT_MINUTES")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			minutes = parsed
+		}
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
+// shouldThrottleProgress keeps routine progress notifications quiet while the
+// Issue has already spoken recently, so the user sees steady heartbeat updates
+// without being flooded by every intermediate status change.
+func (s *DeliveryService) shouldThrottleProgress(ctx context.Context, p ProactivePushParams) bool {
+	if p.SystemNotification || p.Event != "progress" || !p.IssueID.Valid {
+		return false
+	}
+	activities, err := s.q.ListActivitiesForIssue(ctx, db.ListActivitiesForIssueParams{
+		IssueID: p.IssueID, Limit: 50,
+	})
+	if err != nil {
+		return false
+	}
+	cutoff := time.Now().Add(-progressHeartbeatInterval())
+	for i := len(activities) - 1; i >= 0; i-- {
+		activity := activities[i]
+		if activity.Action != "channel_notification" || !activity.CreatedAt.Valid {
+			continue
+		}
+		return activity.CreatedAt.Time.After(cutoff)
+	}
+	return false
 }
 
 var (
@@ -222,6 +264,9 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 	}
 	if !allowed {
 		return ProactivePushResult{}, errors.New("calling agent is outside the installation squad")
+	}
+	if s.shouldThrottleProgress(ctx, p) {
+		return ProactivePushResult{InstallationID: p.InstallationID, Duplicate: true, Skipped: true}, nil
 	}
 	issueIdentifier := ""
 	if p.IssueID.Valid {

@@ -1,11 +1,11 @@
 package handler
 
 import (
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5"
-	"log/slog"
 	"encoding/json"
 	"errors"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -493,7 +493,6 @@ func (h *Handler) GetLarkInstallStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-
 func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 	if h.LarkDelivery == nil {
 		writeError(w, http.StatusServiceUnavailable, "lark delivery not configured")
@@ -633,7 +632,7 @@ func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"installation_id": uuidToString(result.InstallationID),
 		"delivery_id":     uuidToString(result.DeliveryID), "message_id": result.MessageID,
-		"duplicate": result.Duplicate,
+		"duplicate": result.Duplicate, "skipped": result.Skipped,
 	})
 }
 
