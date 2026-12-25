@@ -109,8 +109,9 @@ func (r *RouteResolver) issueProgressCard(ctx context.Context, inst engine.Resol
 		},
 		markdownElement("**下一步**\n" + nextStepForStatus(issue.Status)),
 	}
-	if conclusions := r.formatRecentConclusions(ctx, inst, issueID, comments); conclusions != "" {
-		elements = append(elements, markdownElement("**最新结论**\n"+conclusions))
+	if conclusions := r.formatRecentConclusions(ctx, inst, issueID, comments); len(conclusions) > 0 {
+		elements = append(elements, markdownElement("**最新结论**"))
+		elements = append(elements, conclusions...)
 	}
 	if trail := formatStatusTrail(activities); trail != "" {
 		elements = append(elements, markdownElement("**流程节点**\n"+trail))
@@ -144,18 +145,20 @@ func nextStepForStatus(status string) string {
 }
 
 // formatRecentConclusions surfaces the latest human-readable agent conclusions
-// instead of raw activity verbs like "有更新" / "阶段变更", linking each
-// headline to the exact Feishu topic message when available.
-func (r *RouteResolver) formatRecentConclusions(ctx context.Context, inst engine.ResolvedInstallation, issueID pgtype.UUID, comments []db.Comment) string {
-	lines := make([]string, 0, 3)
-	for i := len(comments) - 1; i >= 0 && len(lines) < 3; i-- {
+// as native open_url buttons (more reliable than markdown links inside cards),
+// each linked to the exact Feishu topic message when a delivery exists.
+func (r *RouteResolver) formatRecentConclusions(ctx context.Context, inst engine.ResolvedInstallation, issueID pgtype.UUID, comments []db.Comment) []any {
+	elements := make([]any, 0, 6)
+	fallback := ""
+	count := 0
+	for i := len(comments) - 1; i >= 0 && count < 3; i-- {
 		comment := comments[i]
 		content := strings.TrimSpace(comment.Content)
 		if content == "" || strings.HasPrefix(content, "/note") || strings.HasPrefix(content, "/steer") {
 			continue
 		}
 		parts := strings.Split(content, "\n")
-		headline := shortTitle(strings.TrimSpace(parts[0]), 34)
+		headline := shortTitle(strings.TrimSpace(parts[0]), 30)
 		detail := ""
 		for _, part := range parts[1:] {
 			trimmed := strings.TrimSpace(part)
@@ -169,16 +172,37 @@ func (r *RouteResolver) formatRecentConclusions(ctx context.Context, inst engine
 		if comment.CreatedAt.Valid {
 			stamp = comment.CreatedAt.Time.Local().Format("01-02 15:04")
 		}
-		if link := r.commentMessageLink(ctx, inst, issueID, comment.ID); link != "" {
-			headline = "[" + headline + "](" + link + ")"
+		link := r.commentMessageLink(ctx, inst, issueID, comment.ID)
+		if link != "" {
+			buttonText := headline
+			if stamp != "" {
+				buttonText += " · " + stamp
+			}
+			elements = append(elements, map[string]any{
+				"tag":  "button",
+				"text": map[string]any{"tag": "plain_text", "content": buttonText},
+				"type": "primary_text", "size": "small",
+				"behaviors": []any{map[string]any{
+					"type": "open_url", "default_url": link,
+					"pc_url": link, "ios_url": link, "android_url": link,
+				}},
+			})
+		} else {
+			if fallback == "" {
+				fallback = r.issueTopicLink(ctx, inst, issueID)
+			}
+			entry := stamp + " **" + headline + "**"
+			if fallback != "" {
+				entry = "[" + entry + "](" + fallback + ")"
+			}
+			elements = append(elements, markdownElement(entry))
 		}
-		entry := stamp + " **" + headline + "**"
 		if detail != "" {
-			entry += "｜" + detail
+			elements = append(elements, markdownElement("<font color='grey'>" + detail + "</font>"))
 		}
-		lines = append(lines, entry)
+		count++
 	}
-	return strings.Join(lines, "\n")
+	return elements
 }
 
 // commentMessageLink resolves the Feishu message delivered for a comment and
