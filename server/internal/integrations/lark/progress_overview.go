@@ -176,9 +176,12 @@ func formatRecentConclusions(comments []db.Comment) string {
 	return strings.Join(lines, "\n")
 }
 
+// formatStatusTrail renders the recent stage transitions as a single linear
+// chain (oldest -> newest), highlighting the current stage without timestamps.
 func formatStatusTrail(activities []db.ActivityLog) string {
-	lines := make([]string, 0, 4)
-	for i := len(activities) - 1; i >= 0 && len(lines) < 4; i-- {
+	type transition struct{ from, to string }
+	changes := make([]transition, 0, 5)
+	for i := len(activities) - 1; i >= 0 && len(changes) < 5; i-- {
 		activity := activities[i]
 		if activity.Action != "status_changed" {
 			continue
@@ -190,17 +193,21 @@ func formatStatusTrail(activities []db.ActivityLog) string {
 		if err := json.Unmarshal(activity.Details, &details); err != nil || details.To == "" {
 			continue
 		}
-		stamp := ""
-		if activity.CreatedAt.Valid {
-			stamp = activity.CreatedAt.Time.Local().Format("01-02 15:04")
-		}
-		from := humanStatus(details.From)
-		if from == "" {
-			from = details.From
-		}
-		lines = append(lines, fmt.Sprintf("%s %s → %s", stamp, from, humanStatus(details.To)))
+		changes = append(changes, transition{from: humanStatus(details.From), to: humanStatus(details.To)})
 	}
-	return strings.Join(lines, "\n")
+	if len(changes) == 0 {
+		return ""
+	}
+	nodes := make([]string, 0, len(changes)+1)
+	nodes = append(nodes, changes[len(changes)-1].from)
+	for i := len(changes) - 1; i >= 0; i-- {
+		nodes = append(nodes, changes[i].to)
+	}
+	for i := range nodes {
+		nodes[i] = strings.TrimSpace(nodes[i])
+	}
+	nodes[len(nodes)-1] = "**" + nodes[len(nodes)-1] + "**"
+	return strings.Join(nodes, " → ")
 }
 
 func cleanSummaryLine(line string) string {
