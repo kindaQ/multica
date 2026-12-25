@@ -15,46 +15,50 @@ import (
 // cancel-and-restart cycles.
 var DefaultSteerCoalescer = NewSteerCoalescer(2 * time.Second)
 
-type steerWindow struct {
-	done  chan struct{}
-	texts []string
-	err   error
+type steerWindow[T any] struct {
+	done   chan struct{}
+	texts  []string
+	result T
+	err    error
 }
 
 // SteerCoalescer merges execution requests sharing a key within its window.
-// The first caller waits for the window to close, executes once with the merged
-// text, and every caller in that window receives the same result.
+// All callers in the same window receive the same result and error.
 type SteerCoalescer struct {
 	mu      sync.Mutex
-	windows map[string]*steerWindow
+	windows map[string]any
 	delay   time.Duration
 }
 
 func NewSteerCoalescer(delay time.Duration) *SteerCoalescer {
 	return &SteerCoalescer{
-		windows: make(map[string]*steerWindow),
+		windows: make(map[string]any),
 		delay:   delay,
 	}
 }
 
-func (c *SteerCoalescer) Run(ctx context.Context, key, text string, execute func(context.Context, string) error) error {
+// RunCoalesced executes once per key per window, with the texts of all callers
+// joined by newlines. Every caller gets the same typed result.
+func RunCoalesced[T any](c *SteerCoalescer, ctx context.Context, key, text string, execute func(context.Context, string) (T, error)) (T, error) {
+	var zero T
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" || c == nil {
 		return execute(ctx, trimmed)
 	}
 	c.mu.Lock()
-	window, ok := c.windows[key]
+	existing, ok := c.windows[key]
 	if ok {
+		window := existing.(*steerWindow[T])
 		window.texts = append(window.texts, trimmed)
 		c.mu.Unlock()
 		select {
 		case <-window.done:
-			return window.err
+			return window.result, window.err
 		case <-ctx.Done():
-			return ctx.Err()
+			return zero, ctx.Err()
 		}
 	}
-	window = &steerWindow{done: make(chan struct{}), texts: []string{trimmed}}
+	window := &steerWindow[T]{done: make(chan struct{}), texts: []string{trimmed}}
 	c.windows[key] = window
 	c.mu.Unlock()
 
@@ -70,7 +74,7 @@ func (c *SteerCoalescer) Run(ctx context.Context, key, text string, execute func
 		c.mu.Unlock()
 		window.err = ctx.Err()
 		close(window.done)
-		return ctx.Err()
+		return zero, ctx.Err()
 	}
 
 	c.mu.Lock()
@@ -80,9 +84,9 @@ func (c *SteerCoalescer) Run(ctx context.Context, key, text string, execute func
 	merged := strings.Join(window.texts, "\n")
 	c.mu.Unlock()
 
-	window.err = execute(ctx, merged)
+	window.result, window.err = execute(ctx, merged)
 	close(window.done)
-	return window.err
+	return window.result, window.err
 }
 
 // cancelRunningChatTasksForSteer stops in-flight chat turns inside the caller's

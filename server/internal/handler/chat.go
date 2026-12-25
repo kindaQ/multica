@@ -1037,10 +1037,8 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	var sent *service.DirectChatSendResult
 	if req.Steer && !submissionID.Valid {
 		key := workspaceID + ":" + uuidToString(session.ID) + ":" + userID
-		err = service.DefaultSteerCoalescer.Run(r.Context(), key, req.Content, func(ctx context.Context, merged string) error {
-			var sendErr error
-			sent, sendErr = h.TaskService.SendDirectChatMessage(ctx, session, agent, parseUUID(userID), merged, attachmentIDs, actorType, parseUUID(actorID), req.ChatSendMode)
-			return sendErr
+		sent, err = service.RunCoalesced(service.DefaultSteerCoalescer, r.Context(), key, req.Content, func(ctx context.Context, merged string) (*service.DirectChatSendResult, error) {
+			return h.TaskService.SendDirectChatMessage(ctx, session, agent, parseUUID(userID), merged, attachmentIDs, actorType, parseUUID(actorID), req.ChatSendMode)
 		})
 	} else if submissionID.Valid {
 		sent, err = h.TaskService.SendDirectChatMessageWithSubmission(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID), submissionID, req.ChatSendMode)
