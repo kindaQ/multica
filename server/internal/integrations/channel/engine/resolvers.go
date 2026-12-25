@@ -36,6 +36,7 @@ const (
 	// refuses the same person at the same point; this is that verdict on the
 	// channel side.
 	OutcomeInvokeDenied Outcome = "invoke_denied"
+	OutcomeControl      Outcome = "control"
 )
 
 // DropReason enumerates the drop-audit categories. Values match the legacy
@@ -81,6 +82,8 @@ type Result struct {
 	// message also carried downloadable media. Repliers use it to tell the
 	// sender to include that media again with the corrected command.
 	IssueUsageHadMedia bool
+	// Message carries a control-channel reply back to the sender.
+	Message string
 	// runScheduled reports whether this ingest scheduled a normal chat run.
 	// It is Router-internal state: repliers must continue to use Outcome.
 	runScheduled bool
@@ -472,6 +475,7 @@ type ResolverSet struct {
 	Audit        Auditor
 	Replier      OutboundReplier
 	Typing       TypingNotifier
+	Route        RouteResolver
 	OriginType   string
 }
 

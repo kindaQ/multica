@@ -52,6 +52,7 @@ func NewFeishuResolverSet(store *ChannelStore, session *engine.ChatSession, audi
 		Dedup:        &feishuDeduper{store: store},
 		Session:      &feishuSessionBinder{session: session},
 		Audit:        &feishuAuditor{audit: audit},
+		Route:        NewRouteResolver(store),
 		OriginType:   originFeishuChat,
 	}
 	if replier != nil {
@@ -351,6 +352,7 @@ func dispatchResultFromEngine(res engine.Result) DispatchResult {
 		IssueTitle:         res.IssueTitle,
 		IssueDuplicate:     res.IssueDuplicate,
 		IssueUsageHadMedia: res.IssueUsageHadMedia,
+		Message:            res.Message,
 	}
 }
 

@@ -106,6 +106,7 @@ const (
 	OutcomeAgentOffline Outcome = "agent_offline"
 	// OutcomeAgentArchived — landed, but the agent is archived.
 	OutcomeAgentArchived Outcome = "agent_archived"
+	OutcomeControl       Outcome = "control"
 )
 
 // DispatchResult is the Feishu-side verdict the OutcomeReplier consumes to
@@ -133,6 +134,8 @@ type DispatchResult struct {
 	// IssueUsageHadMedia asks the usage reply to tell the sender to include the
 	// current message's media again with the corrected command.
 	IssueUsageHadMedia bool
+	// Message carries a control-channel reply back to the sender.
+	Message string
 }
 
 type quotedMessageMedia struct {

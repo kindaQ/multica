@@ -54,7 +54,7 @@ type noopReplier struct {
 
 func (n *noopReplier) Reply(ctx context.Context, inst Installation, msg InboundMessage, res DispatchResult) {
 	switch res.Outcome {
-	case OutcomeNeedsBinding, OutcomeAgentOffline, OutcomeAgentArchived, OutcomeFreshPending, OutcomeChatStarted, Outcome(engine.OutcomeHelp), OutcomeIssueUsage:
+	case OutcomeNeedsBinding, OutcomeAgentOffline, OutcomeAgentArchived, OutcomeFreshPending, OutcomeChatStarted, Outcome(engine.OutcomeHelp), OutcomeIssueUsage, OutcomeControl:
 		n.log.Warn("lark outcome replier: outbound reply skipped (replier not wired)",
 			"outcome", string(res.Outcome),
 			"installation_id", uuidString(inst.ID),
@@ -200,6 +200,16 @@ func (r *LarkOutcomeReplier) Reply(ctx context.Context, inst Installation, msg I
 				"chat_id", string(msg.ChatID),
 				"err", err.Error(),
 			)
+		}
+	case OutcomeControl:
+		if res.Message != "" {
+			if err := r.sendControlText(ctx, inst, msg, res.Message); err != nil {
+				r.log.Warn("lark outcome replier: control reply failed",
+					"installation_id", uuidString(inst.ID),
+					"chat_id", string(msg.ChatID),
+					"err", err.Error(),
+				)
+			}
 		}
 	case OutcomeIssueUsage:
 		copy := issueUsageCopy
@@ -372,6 +382,27 @@ func issueDuplicateText(res DispatchResult, appURL string) string {
 		return line + "\n" + link
 	}
 	return line
+}
+
+// sendControlText posts a control-channel answer back to the originating chat
+// as plain text.
+func (r *LarkOutcomeReplier) sendControlText(ctx context.Context, inst Installation, msg InboundMessage, text string) error {
+	if msg.ChatID == "" {
+		return errors.New("missing chat_id")
+	}
+	creds, err := r.installationCredentials(inst)
+	if err != nil {
+		return err
+	}
+	return sendWithThreadFallback(r.log, "send control text", inboundReplyTarget(msg), func(t ReplyTarget) error {
+		_, err := r.client.SendTextMessage(ctx, SendTextParams{
+			InstallationID: creds,
+			ChatID:         msg.ChatID,
+			Text:           text,
+			ReplyTarget:    t,
+		})
+		return err
+	})
 }
 
 func (r *LarkOutcomeReplier) sendChatNotice(ctx context.Context, inst Installation, msg InboundMessage, body string) error {

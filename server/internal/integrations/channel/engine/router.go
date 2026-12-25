@@ -421,6 +421,35 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 		}, finalizeMark, nil
 	}
 
+	// Resolve an optional route before creating a session. Control commands
+	// finalize dedup but never enter an agent transcript.
+	if set.Route != nil {
+		resolved, routeErr := set.Route.ResolveRoute(ctx, inst, identity, msg)
+		if routeErr != nil {
+			return Result{}, finalizeRelease, fmt.Errorf("resolve channel route: %w", routeErr)
+		}
+		inst = resolved.Installation
+		if resolved.InputText != "" {
+			msg.Text = resolved.InputText
+			msg.CommandText = resolved.InputText
+		}
+		if resolved.ForceFresh {
+			msg.ForceFresh = true
+		}
+		if resolved.Ignored {
+			return r.drop(ctx, set, msg, inst.ID, DropReasonNotAddressedInGroup), finalizeMark, nil
+		}
+		if resolved.Handled {
+			return Result{
+				Outcome:        OutcomeControl,
+				InstallationID: inst.ID,
+				Sender:         msg.Source.SenderID,
+				IssueID:        resolved.IssueID,
+				Message:        resolved.Message,
+			}, finalizeMark, nil
+		}
+	}
+
 	// Help is answered before resolving a Chat so it cannot alter its route,
 	// history, or pending context boundary. A consumed /new or /clear body is
 	// literal agent input, even when it starts with /help.
