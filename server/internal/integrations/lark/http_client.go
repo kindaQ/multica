@@ -578,6 +578,42 @@ func (c *httpAPIClient) GetMessageThreadID(ctx context.Context, creds Installati
 	return threadID, nil
 }
 
+// LatestThreadPosition returns the thread_message_position of the newest
+// reply in a Feishu topic, so AppLinks can land on the latest message.
+func (c *httpAPIClient) LatestThreadPosition(ctx context.Context, creds InstallationCredentials, threadID string) (string, error) {
+	if threadID == "" {
+		return "", errors.New("lark http client: missing thread id")
+	}
+	var resp struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Data struct {
+			Items []struct {
+				ThreadMessagePosition string `json:"thread_message_position"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	params := url.Values{}
+	params.Set("container_id_type", "thread")
+	params.Set("container_id", threadID)
+	params.Set("page_size", "1")
+	params.Set("sort_type", "ByCreateTimeDesc")
+	path := "/open-apis/im/v1/messages?" + params.Encode()
+	if err := c.doAuthedJSON(ctx, creds, http.MethodGet, path, nil, &resp); err != nil {
+		return "", fmt.Errorf("lark http client: latest thread message: %w", err)
+	}
+	if resp.Code != 0 {
+		if isTokenError(resp.Code) {
+			c.invalidateToken(creds.AppID)
+		}
+		return "", &APIError{Op: "latest thread message", Code: resp.Code, Msg: resp.Msg}
+	}
+	if len(resp.Data.Items) == 0 || resp.Data.Items[0].ThreadMessagePosition == "" {
+		return "", nil
+	}
+	return resp.Data.Items[0].ThreadMessagePosition, nil
+}
+
 func (c *httpAPIClient) PatchInteractiveCard(ctx context.Context, p PatchCardParams) error {
 	if p.LarkCardMessageID == "" {
 		return errors.New("lark http client: missing card message id")
