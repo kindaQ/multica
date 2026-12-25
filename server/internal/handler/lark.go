@@ -610,8 +610,8 @@ func (h *Handler) CreateLarkDelivery(w http.ResponseWriter, r *http.Request) {
 	result, err := h.LarkDelivery.Push(r.Context(), lark.ProactivePushParams{
 		WorkspaceID: workspaceUUID, InstallationID: installationID, AgentID: agentID,
 		IssueID: issueID, SourceTaskID: sourceTaskID, ParentCommentID: parentCommentID, CommentID: commentID,
-		Content: body.Content, Post: body.Post, IdempotencyKey: body.IdempotencyKey,
-		ReplyPolicy: body.ReplyPolicy, Event: body.Event,
+		Content: body.Content, Post: body.Post, Card: body.Card, CardAnchorKey: body.CardAnchorKey,
+		IdempotencyKey: body.IdempotencyKey, ReplyPolicy: body.ReplyPolicy, Event: body.Event,
 	})
 	if err != nil {
 		slog.Warn("lark proactive delivery rejected", "workspace_id", workspaceID, "agent_id", actorID, "error", err)
@@ -645,6 +645,8 @@ type createLarkDeliveryRequest struct {
 	CommentID      string          `json:"comment_id,omitempty"`
 	Content        string          `json:"content"`
 	Post           json.RawMessage `json:"post,omitempty"`
+	Card           json.RawMessage `json:"card,omitempty"`
+	CardAnchorKey  string          `json:"card_anchor_key,omitempty"`
 	IdempotencyKey string          `json:"idempotency_key"`
 	ReplyPolicy    string          `json:"reply_policy,omitempty"`
 }

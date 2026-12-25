@@ -29,6 +29,8 @@ type ProactivePushParams struct {
 	CommentID          pgtype.UUID
 	Content            string
 	Post               json.RawMessage
+	Card               json.RawMessage
+	CardAnchorKey      string
 	IdempotencyKey     string
 	ReplyPolicy        string
 }
@@ -130,15 +132,33 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 	}
 	p.Content = strings.TrimSpace(p.Content)
 	p.IdempotencyKey = strings.TrimSpace(p.IdempotencyKey)
+	p.CardAnchorKey = strings.TrimSpace(p.CardAnchorKey)
+	hasCard := len(p.Card) > 0
+	if hasCard {
+		if len(p.Card) > 20*1024 || !json.Valid(p.Card) {
+			return ProactivePushResult{}, errors.New("Feishu card must be valid JSON within 20KB")
+		}
+		if len(p.CardAnchorKey) > 128 {
+			return ProactivePushResult{}, errors.New("card anchor key is too long")
+		}
+		if p.CardAnchorKey != "" {
+			p.IdempotencyKey = "card_anchor:" + p.CardAnchorKey
+		}
+		if p.Content == "" {
+			p.Content = cardSummaryText(p.Card)
+		}
+	} else if p.CardAnchorKey != "" {
+		return ProactivePushResult{}, errors.New("card_anchor_key requires a card")
+	}
 	hasContent := p.Content != ""
 	hasPost := len(p.Post) > 0
-	if !p.CommentID.Valid && hasContent == hasPost {
+	if !p.CommentID.Valid && !hasCard && hasContent == hasPost {
 		return ProactivePushResult{}, errors.New("exactly one of content or post is required")
 	}
 	if p.IdempotencyKey == "" || !p.WorkspaceID.Valid || !p.AgentID.Valid {
 		return ProactivePushResult{}, errors.New("workspace, agent, message, and idempotency key are required")
 	}
-	if hasPost {
+	if hasPost && !hasCard {
 		if len(p.Post) > 20*1024 {
 			return ProactivePushResult{}, errors.New("Feishu post exceeds 20KB")
 		}
@@ -388,8 +408,13 @@ func (s *DeliveryService) push(ctx context.Context, p ProactivePushParams) (Proa
 		delivery.DestinationMessageID = textOrNull(target.root)
 		delivery.DestinationThreadID = textOrNull(target.root)
 	}
-	patcher := NewPatcher(NewChannelStore(s.q), s.install, s.client, PatcherConfig{AttachmentStorage: s.storage})
-	messageID, err := patcher.sendCommentParts(ctx, s.q, delivery, deliveryComment{id: sourceCommentID, content: p.Content}, attachments, key, footer, outboundPost)
+	var messageID string
+	if hasCard {
+		messageID, err = s.sendCardDeliveryMessage(ctx, creds, delivery, p, message)
+	} else {
+		patcher := NewPatcher(NewChannelStore(s.q), s.install, s.client, PatcherConfig{AttachmentStorage: s.storage})
+		messageID, err = patcher.sendCommentParts(ctx, s.q, delivery, deliveryComment{id: sourceCommentID, content: p.Content}, attachments, key, footer, outboundPost)
+	}
 	if err != nil {
 		_, _ = s.q.SetChannelDeliveryStatus(ctx, db.SetChannelDeliveryStatusParams{ID: delivery.ID, Status: "failed", TerminalReason: textOrNull("send_failed")})
 		return ProactivePushResult{}, fmt.Errorf("%w: %v", ErrNotificationDeliveryFailed, err)
@@ -650,6 +675,67 @@ func selectSingleAccessibleInstallation(installations []Installation) (Installat
 		}
 		return Installation{}, fmt.Errorf("%w; pass --installation-id with one of: %s", ErrAmbiguousInstallations, strings.Join(ids, ", "))
 	}
+}
+
+func cardSummaryText(card json.RawMessage) string {
+	var parsed struct {
+		Header struct {
+			Title struct {
+				Content string `json:"content"`
+			} `json:"title"`
+		} `json:"header"`
+		Title string `json:"title"`
+	}
+	if json.Unmarshal(card, &parsed) == nil {
+		if parsed.Header.Title.Content != "" {
+			return parsed.Header.Title.Content
+		}
+		if parsed.Title != "" {
+			return parsed.Title
+		}
+	}
+	return "工作区总览卡片"
+}
+
+func (s *DeliveryService) sendCardDeliveryMessage(ctx context.Context, creds InstallationCredentials, delivery db.ChannelDelivery, p ProactivePushParams, message db.ChannelDeliveryMessage) (string, error) {
+	messages, err := s.q.ListChannelDeliveryMessages(ctx, delivery.ID)
+	if err != nil {
+		return "", fmt.Errorf("list card delivery messages: %w", err)
+	}
+	for _, existing := range messages {
+		if existing.Status == "sent" && existing.ChannelMessageID.Valid && existing.ChannelMessageID.String != "" {
+			if err := s.client.PatchInteractiveCard(ctx, PatchCardParams{
+				InstallationID:    creds,
+				LarkCardMessageID: existing.ChannelMessageID.String,
+				CardJSON:          string(p.Card),
+			}); err != nil {
+				return "", err
+			}
+			return existing.ChannelMessageID.String, nil
+		}
+	}
+	cardID, err := s.client.SendInteractiveCard(ctx, SendCardParams{
+		InstallationID: creds,
+		ChatID:         ChatID(delivery.DestinationChatID.String),
+		OpenID:         OpenID(delivery.DestinationChannelUserID.String),
+		CardJSON:       string(p.Card),
+	})
+	if err != nil {
+		return "", err
+	}
+	if p.CardAnchorKey != "" {
+		if pinner, ok := s.client.(CardPinner); ok {
+			if pinErr := pinner.PinMessage(ctx, PinMessageParams{InstallationID: creds, MessageID: cardID}); pinErr != nil {
+				slog.Warn("lark card push: pin failed", "message_id", cardID, "error", pinErr)
+			}
+		}
+	}
+	if _, err := s.q.MarkChannelDeliveryMessageSent(ctx, db.MarkChannelDeliveryMessageSentParams{
+		ID: message.ID, ChannelMessageID: textOrNull(cardID),
+	}); err != nil {
+		return "", fmt.Errorf("persist card delivery message id: %w", err)
+	}
+	return cardID, nil
 }
 
 func proactiveDeliveryRow(row db.GetOrCreateProactiveDeliveryRow) db.ChannelDelivery {

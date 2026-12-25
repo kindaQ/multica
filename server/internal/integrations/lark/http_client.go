@@ -349,13 +349,22 @@ func outboundMessageRequest(chatID ChatID, msgType, content string, target Reply
 // returns Lark's message_id so the Patcher can target subsequent
 // patches at the same card.
 func (c *httpAPIClient) SendInteractiveCard(ctx context.Context, p SendCardParams) (string, error) {
-	if p.ChatID == "" {
-		return "", errors.New("lark http client: missing chat_id")
+	if p.ChatID == "" && p.OpenID == "" {
+		return "", errors.New("lark http client: missing chat_id or open_id")
 	}
 	if p.CardJSON == "" {
 		return "", errors.New("lark http client: missing card json")
 	}
-	path, body := outboundMessageRequest(p.ChatID, "interactive", p.CardJSON, p.ReplyTarget)
+	var path string
+	var body map[string]any
+	if p.ChatID == "" && p.OpenID != "" {
+		q := url.Values{}
+		q.Set("receive_id_type", "open_id")
+		path = "/open-apis/im/v1/messages?" + q.Encode()
+		body = map[string]any{"receive_id": string(p.OpenID), "msg_type": "interactive", "content": p.CardJSON}
+	} else {
+		path, body = outboundMessageRequest(p.ChatID, "interactive", p.CardJSON, p.ReplyTarget)
+	}
 	var resp struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
@@ -497,6 +506,37 @@ func (c *httpAPIClient) SendMarkdownCard(ctx context.Context, p SendMarkdownCard
 // PatchInteractiveCard updates an existing card's body. Lark's
 // message-patch endpoint replaces the whole card payload; callers
 // (i.e. the Patcher) render the full updated card each time.
+// CardPinner is an optional client capability for pinning a newly created
+// overview card to the top of a conversation.
+type CardPinner interface {
+	PinMessage(ctx context.Context, p PinMessageParams) error
+}
+
+type PinMessageParams struct {
+	InstallationID InstallationCredentials
+	MessageID      string
+}
+
+func (c *httpAPIClient) PinMessage(ctx context.Context, p PinMessageParams) error {
+	if p.MessageID == "" {
+		return errors.New("lark http client: missing message id")
+	}
+	var resp struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+	}
+	if err := c.doAuthedJSON(ctx, p.InstallationID, http.MethodPost, "/open-apis/im/v1/pins", map[string]string{"message_id": p.MessageID}, &resp); err != nil {
+		return fmt.Errorf("lark http client: pin message: %w", err)
+	}
+	if resp.Code != 0 {
+		if isTokenError(resp.Code) {
+			c.invalidateToken(p.InstallationID.AppID)
+		}
+		return fmt.Errorf("lark http client: pin message: code=%d msg=%q", resp.Code, resp.Msg)
+	}
+	return nil
+}
+
 func (c *httpAPIClient) PatchInteractiveCard(ctx context.Context, p PatchCardParams) error {
 	if p.LarkCardMessageID == "" {
 		return errors.New("lark http client: missing card message id")

@@ -41,6 +41,9 @@ func (r *RouteResolver) ResolveRoute(ctx context.Context, inst engine.ResolvedIn
 	if isRouteCommand(commandText) {
 		return r.handleCommand(ctx, result, sender, msg, commandText)
 	}
+	if action, matched := r.matchControlPhrase(ctx, result.Installation.WorkspaceID, commandText); matched {
+		return r.handleControlAction(ctx, result, msg, action)
+	}
 
 	if msg.ReplyTo != nil && msg.ReplyTo.MessageID != "" {
 		delivery, err := r.q.GetChannelDeliveryRouteByMessageID(ctx, db.GetChannelDeliveryRouteByMessageIDParams{
@@ -457,6 +460,27 @@ type routeCommand struct {
 }
 
 var routeTokenPattern = regexp.MustCompile(`\S+`)
+
+func (r *RouteResolver) matchControlPhrase(ctx context.Context, workspaceID pgtype.UUID, text string) (string, bool) {
+	phrases := defaultControlPhrases
+	if r.q != nil && workspaceID.Valid {
+		if workspace, err := r.q.GetWorkspace(ctx, workspaceID); err == nil {
+			phrases = ControlPhrasesFromSettings(workspace.Settings)
+		}
+	}
+	return MatchControlPhrase(text, phrases)
+}
+
+func (r *RouteResolver) handleControlAction(ctx context.Context, result engine.RouteResolution, msg channel.InboundMessage, action string) (engine.RouteResolution, error) {
+	switch action {
+	case ControlActionProgressOverview:
+		return r.handleProgressOverview(ctx, result, msg)
+	default:
+		result.Handled = true
+		result.Message = "该控制语句尚未配置处理动作。"
+		return result, nil
+	}
+}
 
 func isRouteCommand(text string) bool {
 	fields := strings.Fields(text)
