@@ -24,7 +24,8 @@ const dynamicAgentPrefix = "agent:"
 // agent only fixes the durable behavior boundary so reused runs stay in scope.
 const dynamicAgentInstructions = "You are a task executor. Follow the task prompt in the issue description exactly. " +
 	"Do not expand scope, do not invent requirements, and do not act on anything outside the described task. " +
-	"Report the result concisely in a comment on the issue."
+	"Report the result concisely in a comment on the issue, then mark this issue done with " +
+	"`multica issue update <issue-id> --status done --no-start` so the delegating parent can continue."
 
 var dynamicAgentCmd = &cobra.Command{
 	Use:   "dynamic-agent",
