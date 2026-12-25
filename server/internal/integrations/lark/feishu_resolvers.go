@@ -371,6 +371,17 @@ func (r *feishuTypingNotifier) OnIngested(ctx context.Context, inst engine.Resol
 	r.mgr.Add(ctx, larkInst, sessionID, msg.MessageID, lm.CreateTime, chatMessageID)
 }
 
+// OnIssueIngested shows the indicator for a topic message routed into an Issue.
+// The Issue task is the durable cleanup anchor because no chat_message row exists.
+func (r *feishuTypingNotifier) OnIssueIngested(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage, taskID pgtype.UUID) {
+	larkInst, ok := inst.Platform.(Installation)
+	if !ok {
+		return
+	}
+	lm, _ := larkMsgFromRaw(msg)
+	r.mgr.AddForTask(ctx, larkInst, taskID, msg.MessageID, lm.CreateTime)
+}
+
 // OnSettled clears the reaction when the run trigger enqueued no task (agent
 // offline / archived, or an enqueue failure) — the Patcher's bus-driven clear on
 // chat-done / task-failed never fires for those, so without this the Typing

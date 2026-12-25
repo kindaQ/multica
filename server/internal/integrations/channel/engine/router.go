@@ -290,12 +290,22 @@ func (r *Router) Handle(ctx context.Context, msg channel.InboundMessage) error {
 
 	// Typing indicator on ingest, detached so the reaction HTTP call never
 	// blocks the connector ACK path.
-	if res.Outcome == OutcomeIngested && res.runScheduled && set.Typing != nil {
-		go func() {
-			tctx, cancel := context.WithTimeout(context.Background(), r.replyTimeout)
-			defer cancel()
-			set.Typing.OnIngested(tctx, inst, msg, res.ChatSessionID, res.ChatMessageID)
-		}()
+	if res.Outcome == OutcomeIngested && set.Typing != nil {
+		if res.runScheduled {
+			go func() {
+				tctx, cancel := context.WithTimeout(context.Background(), r.replyTimeout)
+				defer cancel()
+				set.Typing.OnIngested(tctx, inst, msg, res.ChatSessionID, res.ChatMessageID)
+			}()
+		} else if res.IssueTaskID.Valid {
+			if issueTyping, ok := set.Typing.(IssueTypingNotifier); ok {
+				go func() {
+					tctx, cancel := context.WithTimeout(context.Background(), r.replyTimeout)
+					defer cancel()
+					issueTyping.OnIssueIngested(tctx, inst, msg, res.IssueTaskID)
+				}()
+			}
+		}
 	}
 	r.scheduleReply(set, inst, msg, res)
 	return nil
@@ -475,6 +485,7 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 				InstallationID: inst.ID,
 				Sender:         msg.Source.SenderID,
 				IssueID:        resolved.IssueID,
+				IssueTaskID:    ingested.TaskID,
 			}, finalize, nil
 		}
 	}

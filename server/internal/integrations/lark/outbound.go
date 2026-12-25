@@ -319,7 +319,11 @@ func (p *Patcher) processEvent(ctx context.Context, e events.Event) error {
 		return nil
 	}
 	if !chatSessionID.Valid {
-		// Issue / autopilot tasks have no chat_session.
+		// Issue / autopilot tasks have no chat_session. Their Typing badge is
+		// anchored on the task itself, so retire it with the terminal event.
+		if p.typingIndicator != nil && (e.Type == protocol.EventChatDone || e.Type == protocol.EventTaskFailed || e.Type == protocol.EventTaskCancelled) {
+			p.typingIndicator.ReconcileTask(ctx, taskID)
+		}
 		return nil
 	}
 	// Cleanup runs after reply delivery (including failed sends and early

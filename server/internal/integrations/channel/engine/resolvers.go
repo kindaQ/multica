@@ -70,6 +70,7 @@ type Result struct {
 	// replier can target a binding prompt back to the sender.
 	Sender             string
 	IssueID            pgtype.UUID
+	IssueTaskID        pgtype.UUID
 	IssueNumber        int32
 	IssueIdentifier    string
 	IssueWorkspaceSlug string
@@ -462,6 +463,14 @@ type TypingNotifier interface {
 	// stick. The Router calls this from the debounced flush. Idempotent: a
 	// session with no indicator is a no-op.
 	OnSettled(ctx context.Context, sessionID pgtype.UUID, scope TypingSettlement)
+}
+
+// IssueTypingNotifier is an optional extension for platforms whose topic
+// messages are routed into Issues, where the created Issue task is the
+// durable cleanup anchor instead of a chat_message row.
+type IssueTypingNotifier interface {
+	TypingNotifier
+	OnIssueIngested(ctx context.Context, inst ResolvedInstallation, msg channel.InboundMessage, taskID pgtype.UUID)
 }
 
 // ResolverSet is the per-platform bundle the Router runs the pipeline through.

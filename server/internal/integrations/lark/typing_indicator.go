@@ -351,6 +351,125 @@ func (m *TypingIndicatorManager) credentialsForInstallation(ctx context.Context,
 	return &creds
 }
 
+// AddForTask sends the Typing reaction for a channel message routed into an
+// Issue, where no chat_message row exists. The durable anchor is the Issue task
+// the ingestion committed, so cleanup is driven by that task's terminal state
+// (see ReconcileTask and ClaimChannelTypingReactionCleanup).
+func (m *TypingIndicatorManager) AddForTask(ctx context.Context, inst Installation, taskID pgtype.UUID, messageID string, createTime string) {
+	if !taskID.Valid || messageID == "" {
+		return
+	}
+	if isMessageTooOld(createTime) {
+		m.log.Debug("lark typing indicator: message too old, skipping",
+			"agent_task_id", uuidString(taskID),
+			"message_id", messageID,
+			"create_time", createTime,
+		)
+		return
+	}
+	creds, err := m.resolveCredentials(inst)
+	if err != nil {
+		m.log.Warn("lark typing indicator: failed to resolve credentials",
+			"agent_task_id", uuidString(taskID),
+			"message_id", messageID,
+			"err", err,
+		)
+		return
+	}
+	sealedSecret, err := m.credentials.SealAppSecret(creds.AppSecret)
+	if err != nil {
+		m.log.Warn("lark typing: seal installation snapshot secret", "err", err)
+		return
+	}
+	snapshot, err := json.Marshal(Installation{ID: inst.ID, WorkspaceID: inst.WorkspaceID, AppID: inst.AppID, AppSecretEncrypted: sealedSecret, TenantKey: inst.TenantKey, Region: inst.Region})
+	if err != nil {
+		m.log.Warn("lark typing: encode installation snapshot", "err", err)
+		return
+	}
+	registrationCtx, registrationCancel := context.WithTimeout(context.WithoutCancel(ctx), typingCleanupTimeout)
+	row, err := m.queries.RegisterChannelTaskTypingReaction(registrationCtx, db.RegisterChannelTaskTypingReactionParams{
+		ID: dbid.NewV7(), WorkspaceID: inst.WorkspaceID, AgentTaskID: taskID,
+		InstallationID: inst.ID, ChannelMessageID: messageID, InstallationSnapshot: snapshot,
+	})
+	registrationCancel()
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			m.log.Warn("lark typing: AddForTask skipped; task unavailable or workspace quota occupied", "workspace_id", uuidString(inst.WorkspaceID))
+			return
+		}
+		m.log.Warn("lark typing: register task cleanup anchor", "message_id", messageID, "err", err)
+		return
+	}
+	if row.CleanupRequired {
+		skipCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), typingCleanupTimeout)
+		defer cancel()
+		if err := m.queries.SkipChannelTypingReactionAdd(skipCtx, row.ID); err != nil {
+			m.log.Warn("lark typing: acknowledge skipped add", "err", err)
+		}
+		return
+	}
+
+	key := uuidString(taskID)
+	state := &TypingIndicatorState{LedgerID: row.ID, MessageID: messageID}
+	m.mu.Lock()
+	m.states[key] = append(m.states[key], state)
+	m.mu.Unlock()
+
+	addCtx, addCancel := context.WithTimeout(ctx, typingCleanupTimeout)
+	reactionID, err := m.client.AddMessageReaction(addCtx, AddReactionParams{
+		InstallationID: creds,
+		MessageID:      messageID,
+		EmojiType:      typingEmoji,
+	})
+	addCancel()
+	if err != nil {
+		m.mu.Lock()
+		m.removeState(key, state)
+		m.mu.Unlock()
+		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), typingCleanupTimeout)
+		defer cancel()
+		if _, finishErr := m.queries.FinishChannelTypingReactionAdd(finishCtx, db.FinishChannelTypingReactionAddParams{ID: row.ID, CleanupRequired: true}); finishErr != nil {
+			m.log.Warn("lark typing: record uncertain Add", "err", finishErr)
+		}
+		m.log.Warn("lark typing indicator: add reaction failed",
+			"agent_task_id", key,
+			"message_id", messageID,
+			"err", err,
+		)
+		return
+	}
+
+	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), typingCleanupTimeout)
+	finished, finishErr := m.queries.FinishChannelTypingReactionAdd(finishCtx, db.FinishChannelTypingReactionAddParams{ID: row.ID, ReactionID: reactionID})
+	finishCancel()
+	if finishErr != nil {
+		m.log.Warn("lark typing: record Add result; durable unfinished anchor remains", "err", finishErr)
+		row.ReactionID = reactionID
+		row.CleanupRequired = true
+		finished = row
+	}
+	m.mu.Lock()
+	ended := state.ended || finished.CleanupRequired || finishErr != nil
+	if ended {
+		m.removeState(key, state)
+	} else {
+		state.ReactionID = reactionID
+	}
+	m.mu.Unlock()
+	if ended {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), typingCleanupTimeout)
+		defer cancel()
+		m.cleanupReaction(cleanupCtx, finished)
+		return
+	}
+
+	m.log.Debug("lark typing indicator: reaction added",
+		"agent_task_id", key,
+		"message_id", messageID,
+		"reaction_id", reactionID,
+	)
+}
+
 func isMessageTooOld(createTime string) bool {
 	if createTime == "" {
 		return false
