@@ -21,7 +21,8 @@ const (
 	progressOverviewLimit  = 10
 	progressOverviewMax    = 50
 	progressOverviewScan   = 500
-	progressActivityLimit  = 6
+	progressTrailChanges   = 5
+	progressTrailScan      = 24
 )
 
 func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engine.RouteResolution, msg channel.InboundMessage) (engine.RouteResolution, error) {
@@ -36,7 +37,7 @@ func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engin
 	}
 	if issueID.Valid {
 		result.IssueID = issueID
-		card, overviewErr := r.issueProgressCard(ctx, issueID, prefix)
+		card, overviewErr := r.issueProgressCard(ctx, result.Installation, issueID, prefix)
 		if overviewErr != nil {
 			return result, overviewErr
 		}
@@ -51,7 +52,7 @@ func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engin
 	return result, nil
 }
 
-func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UUID, prefix string) (string, error) {
+func (r *RouteResolver) issueProgressCard(ctx context.Context, inst engine.ResolvedInstallation, issueID pgtype.UUID, prefix string) (string, error) {
 	issue, err := r.q.GetIssue(ctx, issueID)
 	if err != nil {
 		return "", fmt.Errorf("load issue for progress card: %w", err)
@@ -62,7 +63,7 @@ func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UU
 	}
 	activities, err := r.q.ListActivitiesForIssue(ctx, db.ListActivitiesForIssueParams{
 		IssueID: issueID,
-		Limit:   24,
+		Limit:   progressTrailScan,
 	})
 	if err != nil {
 		return "", fmt.Errorf("list activities for progress card: %w", err)
@@ -108,7 +109,7 @@ func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UU
 		},
 		markdownElement("**下一步**\n" + nextStepForStatus(issue.Status)),
 	}
-	if conclusions := formatRecentConclusions(comments); conclusions != "" {
+	if conclusions := r.formatRecentConclusions(ctx, inst, issueID, comments); conclusions != "" {
 		elements = append(elements, markdownElement("**最新结论**\n"+conclusions))
 	}
 	if trail := formatStatusTrail(activities); trail != "" {
@@ -143,8 +144,9 @@ func nextStepForStatus(status string) string {
 }
 
 // formatRecentConclusions surfaces the latest human-readable agent conclusions
-// instead of raw activity verbs like "有更新" / "阶段变更".
-func formatRecentConclusions(comments []db.Comment) string {
+// instead of raw activity verbs like "有更新" / "阶段变更", linking each
+// headline to the exact Feishu topic message when available.
+func (r *RouteResolver) formatRecentConclusions(ctx context.Context, inst engine.ResolvedInstallation, issueID pgtype.UUID, comments []db.Comment) string {
 	lines := make([]string, 0, 3)
 	for i := len(comments) - 1; i >= 0 && len(lines) < 3; i-- {
 		comment := comments[i]
@@ -153,7 +155,7 @@ func formatRecentConclusions(comments []db.Comment) string {
 			continue
 		}
 		parts := strings.Split(content, "\n")
-		headline := strings.TrimSpace(parts[0])
+		headline := shortTitle(strings.TrimSpace(parts[0]), 34)
 		detail := ""
 		for _, part := range parts[1:] {
 			trimmed := strings.TrimSpace(part)
@@ -167,7 +169,10 @@ func formatRecentConclusions(comments []db.Comment) string {
 		if comment.CreatedAt.Valid {
 			stamp = comment.CreatedAt.Time.Local().Format("01-02 15:04")
 		}
-		entry := stamp + " **" + shortTitle(headline, 34) + "**"
+		if link := r.commentMessageLink(ctx, inst, issueID, comment.ID); link != "" {
+			headline = "[" + headline + "](" + link + ")"
+		}
+		entry := stamp + " **" + headline + "**"
 		if detail != "" {
 			entry += "｜" + detail
 		}
@@ -176,13 +181,77 @@ func formatRecentConclusions(comments []db.Comment) string {
 	return strings.Join(lines, "\n")
 }
 
+// commentMessageLink resolves the Feishu message delivered for a comment and
+// builds an AppLink that lands directly on that message inside its topic.
+func (r *RouteResolver) commentMessageLink(ctx context.Context, inst engine.ResolvedInstallation, issueID, commentID pgtype.UUID) string {
+	if !inst.WorkspaceID.Valid || !inst.ID.Valid || !issueID.Valid || !commentID.Valid {
+		return ""
+	}
+	lookup, creds := r.threadLookup(ctx, inst.ID)
+	if lookup == nil {
+		return ""
+	}
+	delivery, err := r.q.GetNotificationForComment(ctx, db.GetNotificationForCommentParams{
+		WorkspaceID: inst.WorkspaceID, IssueID: issueID, InstallationID: inst.ID, CommentID: commentID,
+	})
+	if err != nil {
+		return ""
+	}
+	messages, err := r.q.ListChannelDeliveryMessages(ctx, delivery.ID)
+	if err != nil {
+		return ""
+	}
+	messageID := ""
+	for _, message := range messages {
+		if message.Status == "sent" && message.ChannelMessageID.Valid && message.ChannelMessageID.String != "" {
+			messageID = message.ChannelMessageID.String
+			break
+		}
+	}
+	if messageID == "" {
+		return ""
+	}
+	threadID, position, err := lookup.GetMessageThreadAnchor(ctx, creds, messageID)
+	if err != nil || threadID == "" || position == "" {
+		return ""
+	}
+	chatID := r.issueChatID(ctx, inst, issueID)
+	if chatID == "" {
+		return ""
+	}
+	return feishuThreadLink(chatID, threadID, position)
+}
+
+func (r *RouteResolver) issueChatID(ctx context.Context, inst engine.ResolvedInstallation, issueID pgtype.UUID) string {
+	if !issueID.Valid || !inst.WorkspaceID.Valid || !inst.ID.Valid {
+		return ""
+	}
+	thread, err := r.q.GetIssueChatThread(ctx, db.GetIssueChatThreadParams{
+		WorkspaceID: inst.WorkspaceID, InstallationID: inst.ID, IssueID: issueID,
+	})
+	if err != nil {
+		return ""
+	}
+	return thread.ChatID
+}
+
+func feishuThreadLink(chatID, threadID, position string) string {
+	q := url.Values{}
+	q.Set("open_chat_id", chatID)
+	q.Set("open_thread_id", threadID)
+	q.Set("openchatid", chatID)
+	q.Set("openthreadid", threadID)
+	q.Set("thread_position", position)
+	return "https://applink.feishu.cn/client/thread/open?" + q.Encode()
+}
+
 // formatStatusTrail renders recent stage transitions as a vertical node chain:
 // colored dots joined by a line, each with a short status tag, current node
 // highlighted. Card 2.0 has no native timeline component.
 func formatStatusTrail(activities []db.ActivityLog) string {
 	type transition struct{ from, to string }
-	changes := make([]transition, 0, 5)
-	for i := len(activities) - 1; i >= 0 && len(changes) < 5; i-- {
+	changes := make([]transition, 0, progressTrailChanges)
+	for i := len(activities) - 1; i >= 0 && len(changes) < progressTrailChanges; i-- {
 		activity := activities[i]
 		if activity.Action != "status_changed" {
 			continue
@@ -464,6 +533,7 @@ func isPendingStatus(status string) bool {
 type threadIDResolver interface {
 	GetMessageThreadID(ctx context.Context, creds InstallationCredentials, messageID string) (string, error)
 	LatestThreadPosition(ctx context.Context, creds InstallationCredentials, threadID string) (string, error)
+	GetMessageThreadAnchor(ctx context.Context, creds InstallationCredentials, messageID string) (string, string, error)
 }
 
 func (r *RouteResolver) issueTopicLink(ctx context.Context, inst engine.ResolvedInstallation, issueID pgtype.UUID) string {
@@ -483,13 +553,7 @@ func (r *RouteResolver) issueTopicLink(ctx context.Context, inst engine.Resolved
 			if latest, err := lookup.LatestThreadPosition(ctx, creds, threadID); err == nil && latest != "" {
 				position = latest
 			}
-			q := url.Values{}
-			q.Set("open_chat_id", thread.ChatID)
-			q.Set("open_thread_id", threadID)
-			q.Set("openchatid", thread.ChatID)
-			q.Set("openthreadid", threadID)
-			q.Set("thread_position", position)
-			return "https://applink.feishu.cn/client/thread/open?" + q.Encode()
+			return feishuThreadLink(thread.ChatID, threadID, position)
 		}
 	}
 	q := url.Values{}

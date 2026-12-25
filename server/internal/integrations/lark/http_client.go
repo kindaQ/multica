@@ -578,6 +578,42 @@ func (c *httpAPIClient) GetMessageThreadID(ctx context.Context, creds Installati
 	return threadID, nil
 }
 
+// GetMessageThreadAnchor resolves both the omt_ thread id and the message's
+// position within that thread for precise Feishu AppLink jumps.
+func (c *httpAPIClient) GetMessageThreadAnchor(ctx context.Context, creds InstallationCredentials, messageID string) (string, string, error) {
+	if messageID == "" {
+		return "", "", errors.New("lark http client: missing message id")
+	}
+	var resp struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Data struct {
+			Items []struct {
+				ThreadID              string `json:"thread_id"`
+				ThreadMessagePosition string `json:"thread_message_position"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	path := "/open-apis/im/v1/messages/" + url.PathEscape(messageID)
+	if err := c.doAuthedJSON(ctx, creds, http.MethodGet, path, nil, &resp); err != nil {
+		return "", "", fmt.Errorf("lark http client: get message anchor: %w", err)
+	}
+	if resp.Code != 0 {
+		if isTokenError(resp.Code) {
+			c.invalidateToken(creds.AppID)
+		}
+		return "", "", &APIError{Op: "get message anchor", Code: resp.Code, Msg: resp.Msg}
+	}
+	if len(resp.Data.Items) == 0 {
+		return "", "", nil
+	}
+	item := resp.Data.Items[0]
+	if item.ThreadID != "" {
+		c.threadIDs.Store(messageID, item.ThreadID)
+	}
+	return item.ThreadID, item.ThreadMessagePosition, nil
+}
+
 // LatestThreadPosition returns the thread_message_position of the newest
 // reply in a Feishu topic, so AppLinks can land on the latest message.
 func (c *httpAPIClient) LatestThreadPosition(ctx context.Context, creds InstallationCredentials, threadID string) (string, error) {
