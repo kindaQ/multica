@@ -112,7 +112,7 @@ func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UU
 		elements = append(elements, markdownElement("**最新结论**\n"+conclusions))
 	}
 	if trail := formatStatusTrail(activities); trail != "" {
-		elements = append(elements, markdownElement("**阶段轨迹**\n"+trail))
+		elements = append(elements, markdownElement("**流程节点**\n"+trail))
 	}
 	return marshalProgressCard("事项进展", summary, summary, elements)
 }
@@ -176,8 +176,9 @@ func formatRecentConclusions(comments []db.Comment) string {
 	return strings.Join(lines, "\n")
 }
 
-// formatStatusTrail renders the recent stage transitions as a single linear
-// chain (oldest -> newest), highlighting the current stage without timestamps.
+// formatStatusTrail renders recent stage transitions as a vertical node chain:
+// colored dots joined by a line, each with a short status tag, current node
+// highlighted. Card 2.0 has no native timeline component.
 func formatStatusTrail(activities []db.ActivityLog) string {
 	type transition struct{ from, to string }
 	changes := make([]transition, 0, 5)
@@ -193,21 +194,44 @@ func formatStatusTrail(activities []db.ActivityLog) string {
 		if err := json.Unmarshal(activity.Details, &details); err != nil || details.To == "" {
 			continue
 		}
-		changes = append(changes, transition{from: humanStatus(details.From), to: humanStatus(details.To)})
+		changes = append(changes, transition{from: details.From, to: details.To})
 	}
 	if len(changes) == 0 {
 		return ""
 	}
-	nodes := make([]string, 0, len(changes)+1)
-	nodes = append(nodes, changes[len(changes)-1].from)
+	type stageNode struct{ key, name string }
+	nodes := make([]stageNode, 0, len(changes)+1)
+	nodes = append(nodes, stageNode{key: changes[len(changes)-1].from, name: humanStatus(changes[len(changes)-1].from)})
 	for i := len(changes) - 1; i >= 0; i-- {
-		nodes = append(nodes, changes[i].to)
+		nodes = append(nodes, stageNode{key: changes[i].to, name: humanStatus(changes[i].to)})
 	}
-	for i := range nodes {
-		nodes[i] = strings.TrimSpace(nodes[i])
+	current := nodes[len(nodes)-1].key
+	lines := make([]string, 0, len(nodes)*2-1)
+	for i, node := range nodes {
+		name := strings.TrimSpace(node.name)
+		dot := "<font color='green'>●</font>"
+		tag := "<text_tag color='green'>已完成</text_tag>"
+		if i == len(nodes)-1 {
+			switch {
+			case isPendingStatus(current) || current == "blocked":
+				dot = "<font color='orange'>●</font>"
+				tag = "<text_tag color='orange'>等你拍板</text_tag>"
+			case current == "done":
+				tag = "<text_tag color='green'>已完成</text_tag>"
+			default:
+				dot = "<font color='blue'>●</font>"
+				tag = "<text_tag color='blue'>进行中</text_tag>"
+			}
+			name = "**" + name + "**"
+		} else if isPendingStatus(node.key) {
+			tag = "<text_tag color='green'>已确认</text_tag>"
+		}
+		lines = append(lines, dot+" "+name+" "+tag)
+		if i < len(nodes)-1 {
+			lines = append(lines, "<font color='grey'>│</font>")
+		}
 	}
-	nodes[len(nodes)-1] = "**" + nodes[len(nodes)-1] + "**"
-	return strings.Join(nodes, " → ")
+	return strings.Join(lines, "\n")
 }
 
 func cleanSummaryLine(line string) string {
