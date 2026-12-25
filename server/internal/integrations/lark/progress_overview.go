@@ -15,11 +15,10 @@ import (
 )
 
 const (
-	progressOverviewWindow  = 7 * 24 * time.Hour
-	progressOverviewLimit   = 10
-	progressOverviewScan    = 500
-	progressActivityLimit   = 6
-	WorkspaceOverviewAnchor = "workspace-overview"
+	progressOverviewWindow = 7 * 24 * time.Hour
+	progressOverviewLimit  = 10
+	progressOverviewScan   = 500
+	progressActivityLimit  = 6
 )
 
 func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engine.RouteResolution, msg channel.InboundMessage) (engine.RouteResolution, error) {
@@ -35,7 +34,6 @@ func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engin
 			return result, overviewErr
 		}
 		result.ControlCard = card
-		result.ControlAnchorKey = "issue:" + uuidString(issueID)
 		return result, nil
 	}
 	card, err := r.workspaceProgressCard(ctx, result.Installation.WorkspaceID)
@@ -43,7 +41,6 @@ func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engin
 		return result, err
 	}
 	result.ControlCard = card
-	result.ControlAnchorKey = WorkspaceOverviewAnchor
 	return result, nil
 }
 
@@ -74,14 +71,18 @@ func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UU
 			statuses = append(statuses, task.Status)
 		}
 	}
-	title := fmt.Sprintf("#%d %s", issue.Number, issue.Title)
-	summary := fmt.Sprintf("状态：%s｜负责人：%s｜运行中任务：%d 个",
-		issue.Status, r.assigneeName(ctx, issue.AssigneeType, issue.AssigneeID), running)
+	title := fmt.Sprintf("#%d %s", issue.Number, shortTitle(issue.Title, 28))
+	summary := fmt.Sprintf("当前阶段：%s｜负责人：%s｜进行中的工作：%d 项",
+		humanStatus(issue.Status), humanAssignee(r.assigneeName(ctx, issue.AssigneeType, issue.AssigneeID)), running)
 	lines := []string{"**" + summary + "**"}
 	if len(statuses) > 0 {
-		lines = append(lines, "任务状态："+strings.Join(statuses, "，"))
+		readable := make([]string, 0, len(statuses))
+		for _, status := range statuses {
+			readable = append(readable, humanStatus(status))
+		}
+		lines = append(lines, "工作进展："+strings.Join(readable, "，"))
 	}
-	lines = append(lines, "**最近动态**")
+	lines = append(lines, "**最近更新**")
 	if len(activities) == 0 {
 		lines = append(lines, "暂无记录。")
 	} else {
@@ -91,10 +92,10 @@ func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UU
 			if activity.CreatedAt.Valid {
 				stamp = activity.CreatedAt.Time.Local().Format("01-02 15:04")
 			}
-			lines = append(lines, fmt.Sprintf("%d. %s %s", len(activities)-i, stamp, activity.Action))
+			lines = append(lines, fmt.Sprintf("%d. %s %s", len(activities)-i, stamp, humanActivity(activity.Action)))
 		}
 	}
-	return marshalProgressCard("Issue 进展", title, summary, []any{
+	return marshalProgressCard("事项进展", title, summary, []any{
 		markdownElement("**当前状态**\n" + strings.Join(lines, "\n")),
 	})
 }
@@ -129,18 +130,18 @@ func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID p
 	if len(recent) > progressOverviewLimit {
 		recent = recent[:progressOverviewLimit]
 	}
-	summary := fmt.Sprintf("最近一周有进展的 Issue（%d 个）", len(recent))
+	summary := fmt.Sprintf("最近一周有更新的事项（%d 个）", len(recent))
 	elements := []any{}
 	if len(recent) == 0 {
-		elements = append(elements, markdownElement("最近一周没有有进展的 Issue。"))
+		elements = append(elements, markdownElement("最近一周没有更新的事项。"))
 	} else {
 		rows := make([]map[string]any, 0, len(recent))
 		for _, item := range recent {
 			rows = append(rows, map[string]any{
 				"issue":  fmt.Sprintf("#%d", item.row.Number),
-				"title":  item.row.Title,
-				"status": item.row.Status,
-				"owner":  r.assigneeName(ctx, item.row.AssigneeType, item.row.AssigneeID),
+				"title":  shortTitle(item.row.Title, 20),
+				"status": humanStatus(item.row.Status),
+				"owner":  humanAssignee(r.assigneeName(ctx, item.row.AssigneeType, item.row.AssigneeID)),
 				"active": item.active.Local().Format("01-02 15:04"),
 			})
 		}
@@ -148,16 +149,16 @@ func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID p
 			"tag":       "table",
 			"page_size": progressOverviewLimit,
 			"columns": []map[string]any{
-				{"name": "issue", "display_name": "Issue", "data_type": "text"},
-				{"name": "title", "display_name": "标题", "data_type": "text"},
-				{"name": "status", "display_name": "状态", "data_type": "text"},
+				{"name": "issue", "display_name": "编号", "data_type": "text"},
+				{"name": "title", "display_name": "事项", "data_type": "text"},
+				{"name": "status", "display_name": "当前阶段", "data_type": "text"},
 				{"name": "owner", "display_name": "负责人", "data_type": "text"},
-				{"name": "active", "display_name": "最近进展", "data_type": "text"},
+				{"name": "active", "display_name": "最近更新", "data_type": "text"},
 			},
 			"rows": rows,
 		})
 	}
-	return marshalProgressCard("工作区总览", summary, summary, elements)
+	return marshalProgressCard("工作区进展", summary, summary, elements)
 }
 
 func marshalProgressCard(header, title, summary string, elements []any) (string, error) {
@@ -186,6 +187,101 @@ func marshalProgressCard(header, title, summary string, elements []any) (string,
 
 func markdownElement(content string) map[string]any {
 	return map[string]any{"tag": "markdown", "content": content}
+}
+
+func humanStatus(status string) string {
+	switch status {
+	case "todo":
+		return "待开始"
+	case "in_progress":
+		return "进行中"
+	case "req_design":
+		return "需求分析"
+	case "req_review":
+		return "待确认需求"
+	case "solution_design":
+		return "方案设计"
+	case "solution_review":
+		return "待确认方案"
+	case "case_design":
+		return "用例设计"
+	case "case_review":
+		return "用例评审"
+	case "case_approval":
+		return "待确认用例"
+	case "change_record":
+		return "编写变更记录"
+	case "change_record_review":
+		return "待确认变更记录"
+	case "dev_implement":
+		return "开发实现"
+	case "pretest_review":
+		return "测试前评审"
+	case "test_exec":
+		return "测试执行"
+	case "test_result_review":
+		return "待确认测试结果"
+	case "archive_writeback":
+		return "归档与回写"
+	case "delivery_check":
+		return "交付核对"
+	case "blocked":
+		return "阻塞"
+	case "done":
+		return "已完成"
+	default:
+		return "处理中"
+	}
+}
+
+func humanAssignee(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "brain":
+		return "队长"
+	case "planner":
+		return "方案"
+	case "developer":
+		return "开发"
+	case "tester":
+		return "测试"
+	case "helper":
+		return "协助"
+	case "orchestrator":
+		return "调度"
+	case "memory manager":
+		return "记忆管理"
+	default:
+		return name
+	}
+}
+
+func humanActivity(action string) string {
+	switch action {
+	case "status_changed":
+		return "阶段变更"
+	case "comment_created":
+		return "新增评论"
+	case "created":
+		return "创建事项"
+	case "assignee_changed":
+		return "负责人变更"
+	case "task_started":
+		return "开始执行"
+	case "task_completed":
+		return "执行完成"
+	case "updated":
+		return "内容更新"
+	default:
+		return "有更新"
+	}
+}
+
+func shortTitle(title string, maxRunes int) string {
+	runes := []rune(strings.TrimSpace(title))
+	if len(runes) <= maxRunes {
+		return string(runes)
+	}
+	return string(runes[:maxRunes]) + "…"
 }
 
 func issueActivityTime(issue db.ListIssuesRow) time.Time {
