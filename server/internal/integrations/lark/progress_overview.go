@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,20 +24,24 @@ const (
 
 func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engine.RouteResolution, msg channel.InboundMessage) (engine.RouteResolution, error) {
 	result.Handled = true
+	prefix := ""
+	if workspace, err := r.q.GetWorkspace(ctx, result.Installation.WorkspaceID); err == nil {
+		prefix = strings.TrimSpace(workspace.IssuePrefix)
+	}
 	issueID, _, err := r.issueForTopic(ctx, result.Installation, msg)
 	if err != nil {
 		return result, err
 	}
 	if issueID.Valid {
 		result.IssueID = issueID
-		card, overviewErr := r.issueProgressCard(ctx, issueID)
+		card, overviewErr := r.issueProgressCard(ctx, issueID, prefix)
 		if overviewErr != nil {
 			return result, overviewErr
 		}
 		result.ControlCard = card
 		return result, nil
 	}
-	card, err := r.workspaceProgressCard(ctx, result.Installation.WorkspaceID)
+	card, err := r.workspaceProgressCard(ctx, result.Installation.WorkspaceID, prefix)
 	if err != nil {
 		return result, err
 	}
@@ -44,7 +49,7 @@ func (r *RouteResolver) handleProgressOverview(ctx context.Context, result engin
 	return result, nil
 }
 
-func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UUID) (string, error) {
+func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UUID, prefix string) (string, error) {
 	issue, err := r.q.GetIssue(ctx, issueID)
 	if err != nil {
 		return "", fmt.Errorf("load issue for progress card: %w", err)
@@ -71,7 +76,7 @@ func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UU
 			statuses = append(statuses, task.Status)
 		}
 	}
-	title := fmt.Sprintf("#%d %s", issue.Number, shortTitle(issue.Title, 28))
+	title := fmt.Sprintf("%s %s", issueLabel(prefix, issue.Number), shortTitle(issue.Title, 28))
 	summary := fmt.Sprintf("当前阶段：%s｜负责人：%s｜进行中的工作：%d 项",
 		humanStatus(issue.Status), humanAssignee(r.assigneeName(ctx, issue.AssigneeType, issue.AssigneeID)), running)
 	lines := []string{"**" + summary + "**"}
@@ -100,7 +105,7 @@ func (r *RouteResolver) issueProgressCard(ctx context.Context, issueID pgtype.UU
 	})
 }
 
-func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID pgtype.UUID) (string, error) {
+func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID pgtype.UUID, prefix string) (string, error) {
 	issues, err := r.q.ListIssues(ctx, db.ListIssuesParams{
 		WorkspaceID: workspaceID,
 		Limit:       progressOverviewScan,
@@ -138,9 +143,9 @@ func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID p
 		rows := make([]map[string]any, 0, len(recent))
 		for _, item := range recent {
 			rows = append(rows, map[string]any{
-				"issue":  fmt.Sprintf("#%d", item.row.Number),
+				"issue":  issueLabel(prefix, item.row.Number),
 				"title":  shortTitle(item.row.Title, 20),
-				"status": humanStatus(item.row.Status),
+				"status": []map[string]any{{"text": humanStatus(item.row.Status), "color": statusColor(item.row.Status)}},
 				"owner":  humanAssignee(r.assigneeName(ctx, item.row.AssigneeType, item.row.AssigneeID)),
 				"active": item.active.Local().Format("01-02 15:04"),
 			})
@@ -151,7 +156,7 @@ func (r *RouteResolver) workspaceProgressCard(ctx context.Context, workspaceID p
 			"columns": []map[string]any{
 				{"name": "issue", "display_name": "编号", "data_type": "text"},
 				{"name": "title", "display_name": "事项", "data_type": "text"},
-				{"name": "status", "display_name": "当前阶段", "data_type": "text"},
+				{"name": "status", "display_name": "当前阶段", "data_type": "options"},
 				{"name": "owner", "display_name": "负责人", "data_type": "text"},
 				{"name": "active", "display_name": "最近更新", "data_type": "text"},
 			},
@@ -273,6 +278,28 @@ func humanActivity(action string) string {
 		return "内容更新"
 	default:
 		return "有更新"
+	}
+}
+
+func issueLabel(prefix string, number int32) string {
+	if prefix != "" {
+		return prefix + "-" + strconv.Itoa(int(number))
+	}
+	return "#" + strconv.Itoa(int(number))
+}
+
+func statusColor(status string) string {
+	switch status {
+	case "done":
+		return "green"
+	case "blocked":
+		return "red"
+	case "req_review", "solution_review", "case_approval", "change_record_review", "test_result_review", "archive_writeback":
+		return "orange"
+	case "todo":
+		return "grey"
+	default:
+		return "blue"
 	}
 }
 
