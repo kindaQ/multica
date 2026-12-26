@@ -236,6 +236,43 @@ func TestWakeupConditionRepeatsOnlyWhenItBecomesTrueAgain(t *testing.T) {
 	}
 }
 
+func TestWakeupConditionReceiptKeyUsesFingerprint(t *testing.T) {
+	f, s, issue, agent := conditionFixture(t)
+	label := f.Insert(t, "issue_label", testutil.Cols{"workspace_id": f.WorkspaceID, "name": "approved", "color": "#123456"})
+	f.Cleanup(t, "DELETE FROM issue_to_label WHERE label_id=$1", label)
+	w := wakeCreate(t, f, s, issue, WakeupInput{AgentID: agent, Kind: "event", Mode: "continuous", Instruction: "Ship it",
+		Condition: condition(t, map[string]any{"type": "issue_field", "field": "label", "label_id": label})})
+	count := func(processed bool) int {
+		clause := "processed_at IS NULL"
+		if processed {
+			clause = "processed_at IS NOT NULL"
+		}
+		return f.Count(t, "SELECT count(*) FROM issue_wakeup_receipt WHERE wakeup_id=$1 AND event_type='condition.met' AND "+clause, w.ID)
+	}
+	f.Exec(t, "INSERT INTO issue_to_label(issue_id,label_id) VALUES($1,$2)", issue, label)
+	wakeTick(t, f, s, w.ID)
+	var key string
+	f.QueryRow(t, "SELECT event_key FROM issue_wakeup_receipt WHERE wakeup_id=$1 AND event_type='condition.met'", w.ID).Scan(&key)
+	if key != "condition:label" {
+		t.Fatalf("condition.met event_key = %q, want the predicate fingerprint", key)
+	}
+	wakeTick(t, f, s, w.ID)
+	if n := f.Count(t, "SELECT count(*) FROM issue_wakeup_receipt WHERE wakeup_id=$1 AND event_type='condition.met'", w.ID); n != 1 {
+		t.Fatalf("condition.met receipts = %d, want 1", n)
+	}
+	f.Exec(t, "UPDATE agent_task_queue SET status='completed',completed_at=now() WHERE context->>'wakeup_id'=$1", util.UUIDToString(w.ID))
+	f.Exec(t, "DELETE FROM issue_to_label WHERE issue_id=$1 AND label_id=$2", issue, label)
+	wakeTick(t, f, s, w.ID)
+	if n := count(true); n != 0 {
+		t.Fatalf("consumed receipt for a lost condition was not cleared: %d", n)
+	}
+	f.Exec(t, "INSERT INTO issue_to_label(issue_id,label_id) VALUES($1,$2)", issue, label)
+	wakeTick(t, f, s, w.ID)
+	if n := wakeRuns(t, f, w.ID); n != 2 {
+		t.Fatalf("re-satisfied condition fired %d times, want 2", n)
+	}
+}
+
 func TestWakeupConditionPRConflictsWakesOnEachNewConflict(t *testing.T) {
 	f, s, issue, agent := conditionFixture(t)
 	s.Tasks.PRSnapshotsEnabled = true

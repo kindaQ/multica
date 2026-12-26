@@ -533,17 +533,20 @@ func (s *IssueWakeupService) pollCondition(ctx context.Context, tx pgx.Tx, q *db
 	if err = saveConditionDiagnostic(ctx, q, w, err); err != nil {
 		return w.NextFireAt, err
 	}
-	// condition_state dedups a satisfied predicate; each new satisfaction
-	// gets its own receipt key.
+	// condition_state dedups a satisfied predicate; the receipt key is the
+	// predicate fingerprint so a stage cannot produce two condition.met runs.
 	state := w.ConditionState
 	if met {
 		if conditionNewlyMet(state, fingerprint) {
-			if err = recordConditionMet(ctx, q, w, observed, causes, now); err != nil {
+			if err = recordConditionMet(ctx, q, w, fingerprint, observed, causes, now); err != nil {
 				return w.NextFireAt, err
 			}
 		}
 		state = fingerprint
 	} else {
+		if err = clearConditionReceipt(ctx, tx, w, state); err != nil {
+			return w.NextFireAt, err
+		}
 		state = ""
 	}
 	next := pgtype.Timestamptz{Time: now.Add(conditionPollInterval), Valid: true}
@@ -770,15 +773,32 @@ func stageProgress(children []subIssue) (bool, string, map[string]any) {
 	return false, "", observed
 }
 
+func conditionReceiptKey(fingerprint string) string {
+	return "condition:" + fingerprint
+}
+
+// clearConditionReceipt drops an already consumed receipt for the fingerprint
+// that just stopped holding, so a later satisfaction can record it again
+// without colliding on the (wakeup_id, revision, event_key) uniqueness key.
+// Pending receipts are never removed.
+func clearConditionReceipt(ctx context.Context, tx pgx.Tx, w db.IssueWakeup, state string) error {
+	if state == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM issue_wakeup_receipt WHERE wakeup_id=$1 AND revision=$2 AND event_key=$3 AND processed_at IS NOT NULL`,
+		w.ID, w.Revision, conditionReceiptKey(state))
+	return err
+}
+
 // recordConditionMet turns a newly satisfied condition into one run input. It
 // names the agent runs whose changes satisfied it, when all of them are known.
-func recordConditionMet(ctx context.Context, q *db.Queries, w db.IssueWakeup, observed map[string]any, causes []string, now time.Time) error {
+func recordConditionMet(ctx context.Context, q *db.Queries, w db.IssueWakeup, fingerprint string, observed map[string]any, causes []string, now time.Time) error {
 	facts := map[string]any{"condition": PublicWakeupCondition(w), "observed": observed, "observed_at": now.UTC().Format(time.RFC3339)}
 	if len(causes) > 0 {
 		facts["source_task_ids"] = causes
 	}
 	payload, _ := json.Marshal(facts)
-	_, err := q.RecordWakeupReceipt(ctx, db.RecordWakeupReceiptParams{ID: dbid.NewV7(), WakeupID: w.ID, Revision: w.Revision, EventKey: "condition:" + now.UTC().Format(time.RFC3339Nano), EventType: wakeupConditionEventType, Payload: payload})
+	_, err := q.RecordWakeupReceipt(ctx, db.RecordWakeupReceiptParams{ID: dbid.NewV7(), WakeupID: w.ID, Revision: w.Revision, EventKey: conditionReceiptKey(fingerprint), EventType: wakeupConditionEventType, Payload: payload})
 	return err
 }
 

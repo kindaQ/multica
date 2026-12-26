@@ -549,11 +549,14 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 			state = fingerprint
 		}
 	case met && fingerprint != state:
-		if err = recordConditionMet(ctx, q, w, observed, causes, now); err != nil {
+		if err = recordConditionMet(ctx, q, w, fingerprint, observed, causes, now); err != nil {
 			return err
 		}
 		state = fingerprint
 	case !met:
+		if err = clearConditionReceipt(ctx, tx, w, state); err != nil {
+			return err
+		}
 		state = ""
 	}
 	// Issue and dependency writes rearm these rules transactionally. Status
