@@ -5,12 +5,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildIssueStatusCatalog } from "@multica/core/issue-statuses";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { memberListOptions } from "@multica/core/workspace/queries";
+import { memberListOptions, workflowPackageListOptions } from "@multica/core/workspace/queries";
 import type { IssueWorkflow, Project } from "@multica/core/types";
 import { renderWithI18n } from "../test/i18n";
 import { WorkflowsTab, formatSyncedAt } from "./workflows-tab";
 
-const { workflows } = vi.hoisted(() => ({ workflows: [] as IssueWorkflow[] }));
+const { workflows, activateMutate } = vi.hoisted(() => ({
+  workflows: [] as IssueWorkflow[],
+  activateMutate: vi.fn(),
+}));
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/auth", () => ({
@@ -30,6 +33,10 @@ vi.mock("../navigation", () => ({
     </a>
   ),
   useNavigation: () => ({ searchParams: new URLSearchParams("tab=workflows"), pathname: "/acme/settings", push: vi.fn() }),
+}));
+vi.mock("@multica/core/workspace/mutations", () => ({
+  useActivateWorkflowPackage: () => ({ mutate: activateMutate, isPending: false }),
+  useSaveWorkflowPackage: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("../common/actor-avatar", () => ({
   ActorAvatar: ({ actorId }: { actorId: string }) => <span data-testid={`avatar-${actorId}`} />,
@@ -76,6 +83,7 @@ function renderTab(projects: Project[]) {
 afterEach(() => {
   cleanup();
   workflows.length = 0;
+  activateMutate.mockClear();
 });
 
 describe("WorkflowsTab list (MUL-8377)", () => {
@@ -139,6 +147,34 @@ describe("WorkflowsTab list (MUL-8377)", () => {
     expect(within(chip("TodoLambda")).getByTestId("avatar-agent-1")).toBeTruthy();
     expect(chip("In ProgressProject lead")).toBeTruthy();
     expect(chip("In Review")).toBeTruthy();
+  });
+
+  it("requires confirmation before switching the active workflow package version", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(workflowPackageListOptions("ws-1").queryKey, [
+      { version: "v1", active: true },
+      { version: "v2", active: false },
+    ] as never);
+    qc.setQueryData(memberListOptions("ws-1").queryKey, [{ user_id: "user-1", role: "owner" }] as never);
+    renderWithI18n(
+      <QueryClientProvider client={qc}>
+        <WorkflowsTab />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Workflow package version/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /v2/ }));
+    expect(activateMutate).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog").textContent).toContain("v2");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(activateMutate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Workflow package version/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /v2/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Switch version" }));
+    expect(activateMutate).toHaveBeenCalledTimes(1);
+    expect(activateMutate).toHaveBeenCalledWith("v2", expect.any(Object));
   });
 });
 

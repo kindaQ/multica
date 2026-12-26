@@ -27,6 +27,16 @@ import { useActivateWorkflowPackage, useSaveWorkflowPackage } from "@multica/cor
 import type { IssueWorkflow, IssueWorkflowStep, Project } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@multica/ui/components/ui/alert-dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -85,6 +95,7 @@ export function WorkflowsTab() {
   const { data: workflowPackages = [] } = useQuery(workflowPackageListOptions(wsId));
   const activatePackage = useActivateWorkflowPackage(wsId);
   const savePackage = useSaveWorkflowPackage(wsId);
+  const [pendingVersion, setPendingVersion] = useState<string | null>(null);
   const currentUser = useAuthStore((s) => s.user);
   const role = members.find((m) => m.user_id === currentUser?.id)?.role;
   const isAdmin = role === "owner" || role === "admin";
@@ -220,7 +231,7 @@ export function WorkflowsTab() {
                   <DropdownMenuItem
                     key={pkg.version}
                     disabled={pkg.active || activatePackage.isPending || savePackage.isPending}
-                    onClick={() => activatePackage.mutate(pkg.version)}
+                    onClick={() => setPendingVersion(pkg.version)}
                     className="flex items-center justify-between gap-2"
                   >
                     <span className="flex min-w-0 items-center gap-2">
@@ -287,6 +298,34 @@ export function WorkflowsTab() {
         embedded={{ title: t(($) => $.workflows.settings.statuses_title) }}
         workflowUsage={usage}
       />
+      <AlertDialog open={!!pendingVersion} onOpenChange={(open) => { if (!open) setPendingVersion(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(($) => $.workflows.settings.package_switch_confirm_title)}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t(($) => $.workflows.settings.package_switch_confirm_description, { version: pendingVersion ?? "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t(($) => $.workflows.settings.package_switch_confirm_cancel)}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const version = pendingVersion;
+                if (!version) return;
+                setPendingVersion(null);
+                activatePackage.mutate(version, {
+                  onError: (error) => {
+                    const message = clientErrorMessage(error);
+                    if (message) toast.error(message);
+                  },
+                });
+              }}
+            >
+              {t(($) => $.workflows.settings.package_switch_confirm_action)}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SettingsTab>
   );
 }
