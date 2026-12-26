@@ -1803,6 +1803,11 @@
       "project_lead_named": "{{name}}（專案負責人）"
     },
     "settings": {
+      "package_versions_title": "工作流包版本清單",
+      "package_active": "使用中",
+      "package_save": "儲存版本",
+      "package_no_changes": "與目前使用的版本相比沒有修改",
+      "package_save_hint": "將目前角色提示詞與技能儲存為新版本",
       "package_version": "工作流包版本",
       "package_synced_at": "同步於 {{time}}",
       "title": "工作流",

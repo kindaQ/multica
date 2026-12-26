@@ -2042,6 +2042,11 @@
       "project_lead_named": "{{name}} (руководитель проекта)"
     },
     "settings": {
+      "package_versions_title": "Версии пакета workflows",
+      "package_active": "Используется",
+      "package_save": "Сохранить версию",
+      "package_no_changes": "Нет изменений по сравнению с используемой версией",
+      "package_save_hint": "Сохранить текущие инструкции и навыки как новую версию",
       "package_version": "Версия пакета workflows",
       "package_synced_at": "Синхронизировано {{time}}",
       "title": "Рабочие процессы",

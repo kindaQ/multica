@@ -1876,6 +1876,11 @@
       "project_lead_named": "{{name}} (líder del proyecto)"
     },
     "settings": {
+      "package_versions_title": "Versiones del paquete de flujos",
+      "package_active": "En uso",
+      "package_save": "Guardar versión",
+      "package_no_changes": "Sin cambios respecto a la versión en uso",
+      "package_save_hint": "Guardar las instrucciones y habilidades actuales como nueva versión",
       "package_version": "Versión del paquete de flujos",
       "package_synced_at": "Sincronizado {{time}}",
       "title": "Flujos de trabajo",

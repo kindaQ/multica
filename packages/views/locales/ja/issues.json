@@ -1908,6 +1908,11 @@
       "project_lead_named": "{{name}}（プロジェクトリード）"
     },
     "settings": {
+      "package_versions_title": "ワークフローパッケージ版一覧",
+      "package_active": "使用中",
+      "package_save": "バージョンを保存",
+      "package_no_changes": "現在使用中のバージョンと変更がありません",
+      "package_save_hint": "現在のロール指示とスキルを新しいバージョンとして保存",
       "package_version": "ワークフローパッケージ版",
       "package_synced_at": "{{time}} に同期",
       "title": "ワークフロー",

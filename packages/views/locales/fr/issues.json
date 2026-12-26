@@ -1991,6 +1991,11 @@
       "project_lead_named": "{{name}} (responsable du projet)"
     },
     "settings": {
+      "package_versions_title": "Versions du package de workflows",
+      "package_active": "En usage",
+      "package_save": "Enregistrer une version",
+      "package_no_changes": "Aucune modification par rapport à la version en usage",
+      "package_save_hint": "Enregistrer les instructions et compétences actuelles comme nouvelle version",
       "package_version": "Version du package de workflows",
       "package_synced_at": "Synchronisé le {{time}}",
       "title": "Workflows",

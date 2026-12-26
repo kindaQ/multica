@@ -5723,6 +5723,20 @@ export const RuntimeProfileSchema = z
   }));
 export const RuntimeProfileListSchema = z.array(RuntimeProfileSchema);
 
+export const WorkflowPackageSchema = z.object({
+  version: z.string(),
+  ref: z.string().catch(""),
+  commit: z.string().catch(""),
+  synced_at: z.string().nullable().catch(null),
+  active: z.boolean().catch(false),
+  created_at: z.string().catch(""),
+});
+export const WorkflowPackageListSchema = z.object({
+  packages: z.array(WorkflowPackageSchema).catch([]),
+  active_version: z.string().nullable().catch(null),
+});
+export type WorkflowPackageSummary = z.infer<typeof WorkflowPackageSchema>;
+
 // Receipt evidence is optional across mixed server/desktop versions. A malformed
 // timestamp must never render the binding as verified.
 export const LarkInstallationSchema = z.object({

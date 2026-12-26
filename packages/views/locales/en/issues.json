@@ -1991,6 +1991,11 @@
       "project_lead_named": "{{name}} (project lead)"
     },
     "settings": {
+      "package_versions_title": "Workflow package versions",
+      "package_active": "In use",
+      "package_save": "Save version",
+      "package_no_changes": "No changes from the active workflow package version",
+      "package_save_hint": "Save current role prompts and skills as a new version",
       "package_version": "Workflow package version",
       "package_synced_at": "Synced {{time}}",
       "title": "Workflows",

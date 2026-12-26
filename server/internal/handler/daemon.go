@@ -3751,6 +3751,28 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		runtimeConfig = json.RawMessage(agent.RuntimeConfig)
 	}
 	agentInstructions := agent.Instructions
+	var activeWorkflowPackage *WorkflowPackageSnapshot
+	var snapshotSkills []service.AgentSkillData
+	var snapshotApplied bool
+	if !isQuickCreateClaim {
+		var packageErr error
+		activeWorkflowPackage, packageErr = h.loadActiveWorkflowPackage(r.Context(), uuidToString(agent.WorkspaceID))
+		if packageErr != nil {
+			slog.Warn("daemon claim: failed to load active workflow package; using live agent/skill tables",
+				"workspace_id", uuidToString(agent.WorkspaceID), "error", packageErr)
+		}
+		if activeWorkflowPackage != nil {
+			instructions, skills, ok, err := activeWorkflowPackage.snapshotAgent(agent.Name)
+			if err != nil {
+				slog.Warn("daemon claim: invalid active workflow package; using live agent/skill tables",
+					"workspace_id", uuidToString(agent.WorkspaceID), "version", activeWorkflowPackage.Version, "error", err)
+			} else if ok {
+				agentInstructions = instructions
+				snapshotSkills = skills
+				snapshotApplied = true
+			}
+		}
+	}
 	if isQuickCreateClaim {
 		// Quick-create files the issue faithfully without carrying the agent's
 		// execution persona or workflow rules (MUL-11485).
@@ -3784,7 +3806,12 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		resp.Agent.Instructions = service.ComposeMikaInstructions(agent.Name, agent.Instructions)
 	}
 	if !isQuickCreateClaim {
-		if useSkillRefs {
+		if snapshotApplied {
+			agentSkillCount = len(snapshotSkills)
+			builtinSkills := h.TaskService.BuiltinSkills(agent.SystemKey.String, legacySkillRedirects)
+			builtinSkillCount = len(builtinSkills)
+			resp.Agent.Skills = append(snapshotSkills, builtinSkills...)
+		} else if useSkillRefs {
 			_, skillRefs, err := h.TaskService.LoadAgentSkillBundles(r.Context(), task.AgentID, agent.SystemKey.String, legacySkillRedirects)
 			if err != nil {
 				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSkillLoad(task, err)

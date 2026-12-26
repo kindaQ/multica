@@ -4,6 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
+  Check,
   ChevronDown,
   ChevronRight,
   Info,
@@ -12,6 +13,8 @@ import {
   Search,
   User,
 } from "@multica/ui/icons";
+import { toast } from "sonner";
+import { clientErrorMessage, errorCode } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -19,7 +22,8 @@ import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { statusColumnKeys } from "@multica/core/issues";
 import { useIssueWorkflows } from "@multica/core/issue-workflows";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { memberListOptions } from "@multica/core/workspace/queries";
+import { memberListOptions, workflowPackageListOptions } from "@multica/core/workspace/queries";
+import { useActivateWorkflowPackage, useSaveWorkflowPackage } from "@multica/core/workspace/mutations";
 import type { IssueWorkflow, IssueWorkflowStep, Project } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -78,6 +82,9 @@ export function WorkflowsTab() {
   const { workflows, isLoaded } = useIssueWorkflows(wsId);
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
   const { data: members = [] } = useQuery(memberListOptions(wsId));
+  const { data: workflowPackages = [] } = useQuery(workflowPackageListOptions(wsId));
+  const activatePackage = useActivateWorkflowPackage(wsId);
+  const savePackage = useSaveWorkflowPackage(wsId);
   const currentUser = useAuthStore((s) => s.user);
   const role = members.find((m) => m.user_id === currentUser?.id)?.role;
   const isAdmin = role === "owner" || role === "admin";
@@ -191,24 +198,71 @@ export function WorkflowsTab() {
         )
       }
     >
-      {workflowPackage && typeof workflowPackage.version === "string" && workflowPackage.version ? (
+      {workflowPackages.length > 0 || (workflowPackage && typeof workflowPackage.version === "string" && workflowPackage.version) ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-surface-border bg-card px-4 py-3 text-caption">
-          <span className="font-medium text-foreground">
-            {t(($) => $.workflows.settings.package_version)}
-          </span>
-          <code className="rounded bg-surface px-1.5 py-0.5 font-mono font-medium text-foreground">
-            {workflowPackage.version}
-          </code>
-          {typeof workflowPackage.ref === "string" && workflowPackage.ref ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="ghost" size="sm" className="h-auto gap-1.5 p-0 text-caption font-medium">
+                  {t(($) => $.workflows.settings.package_version)}
+                  <code className="rounded bg-surface px-1.5 py-0.5 font-mono font-medium text-foreground">
+                    {workflowPackages.find((pkg) => pkg.active)?.version
+                      ?? (typeof workflowPackage?.version === "string" ? workflowPackage.version : "")}
+                  </code>
+                  <ChevronDown className="size-3.5" />
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="start" className="w-96">
+              <DropdownMenuLabel>{t(($) => $.workflows.settings.package_versions_title)}</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {workflowPackages.map((pkg) => (
+                <DropdownMenuItem
+                  key={pkg.version}
+                  disabled={pkg.active || activatePackage.isPending || savePackage.isPending}
+                  onClick={() => activatePackage.mutate(pkg.version)}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    {pkg.active ? <Check className="size-3.5 shrink-0 text-brand" /> : <span className="size-3.5 shrink-0" />}
+                    <code className="truncate font-mono text-caption">{pkg.version}</code>
+                    {pkg.active ? (
+                      <span className="shrink-0 text-micro text-muted-foreground">
+                        {t(($) => $.workflows.settings.package_active)}
+                      </span>
+                    ) : null}
+                  </span>
+                  {pkg.ref ? <span className="truncate text-micro text-muted-foreground">{pkg.ref}</span> : null}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {typeof workflowPackage?.ref === "string" && workflowPackage.ref ? (
             <span className="text-muted-foreground">{workflowPackage.ref}</span>
           ) : null}
-          {typeof workflowPackage.syncedAt === "string" && workflowPackage.syncedAt ? (
+          {typeof workflowPackage?.syncedAt === "string" && workflowPackage.syncedAt ? (
             <span className="text-muted-foreground">
               {t(($) => $.workflows.settings.package_synced_at, {
                 time: formatSyncedAt(workflowPackage.syncedAt),
               })}
             </span>
           ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto h-auto py-1 text-caption"
+            title={t(($) => $.workflows.settings.package_save_hint)}
+            disabled={savePackage.isPending || activatePackage.isPending}
+            onClick={() => savePackage.mutate({ activate: true }, {
+              onError: (error) => toast.error(
+                errorCode(error) === "workflow_package_no_changes"
+                  ? t(($) => $.workflows.settings.package_no_changes)
+                  : clientErrorMessage(error) ?? t(($) => $.workflows.settings.package_save_hint),
+              ),
+            })}
+          >
+            {t(($) => $.workflows.settings.package_save)}
+          </Button>
         </div>
       ) : null}
       <div className="divide-y divide-surface-border overflow-hidden rounded-lg border border-surface-border bg-card">

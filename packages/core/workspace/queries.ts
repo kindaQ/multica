@@ -24,6 +24,7 @@ export const workspaceKeys = {
     ["workspaces", wsId, "squads", squadId, "briefs"] as const,
   skills: (wsId: string) => ["workspaces", wsId, "skills"] as const,
   mcpServers: (wsId: string) => ["workspaces", wsId, "mcp-servers"] as const,
+  workflowPackages: (wsId: string) => ["workspaces", wsId, "workflow-packages"] as const,
 };
 
 export function workspaceListOptions() {
@@ -38,6 +39,13 @@ export function workspaceBySlugOptions(slug: string) {
   return queryOptions({
     ...workspaceListOptions(),
     select: (list: Workspace[]) => list.find((w) => w.slug === slug) ?? null,
+  });
+}
+
+export function workflowPackageListOptions(wsId: string) {
+  return queryOptions({
+    queryKey: workspaceKeys.workflowPackages(wsId),
+    queryFn: () => api.listWorkflowPackages(wsId),
   });
 }
 

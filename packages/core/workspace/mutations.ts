@@ -196,3 +196,27 @@ export function useSetWorkspacePinned() {
     onSettled: () => { void qc.invalidateQueries({ queryKey: workspaceKeys.list() }); },
   });
 }
+
+export function useActivateWorkflowPackage(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (version: string) => api.activateWorkflowPackage(wsId, version),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: workspaceKeys.workflowPackages(wsId) });
+      void qc.invalidateQueries({ queryKey: workspaceKeys.all(wsId) });
+      void qc.invalidateQueries({ queryKey: workspaceKeys.list() });
+    },
+  });
+}
+
+export function useSaveWorkflowPackage(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body?: { version?: string; activate?: boolean }) => api.saveWorkflowPackage(wsId, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: workspaceKeys.workflowPackages(wsId) });
+      void qc.invalidateQueries({ queryKey: workspaceKeys.all(wsId) });
+      void qc.invalidateQueries({ queryKey: workspaceKeys.list() });
+    },
+  });
+}

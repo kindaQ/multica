@@ -2177,6 +2177,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// (the Runtime page renders for everyone; create/edit/delete
 					// are admin-gated below).
 					r.Get("/runtime-profiles", h.ListRuntimeProfiles)
+					r.Get("/workflow-packages", h.ListWorkflowPackages)
+					r.With(handler.RequireHumanActor).Post("/workflow-packages", h.CreateWorkflowPackage)
+					r.With(handler.RequireHumanActor).Post("/workflow-packages/{version}/activate", h.ActivateWorkflowPackage)
+					r.With(handler.RequireHumanActor).Post("/workflow-packages/save", h.SaveWorkflowPackage)
 					r.Get("/runtime-profiles/{profileId}", h.GetRuntimeProfile)
 					// The workspace MCP library — member-visible so an agent
 					// owner can see what is available to add to their agent.

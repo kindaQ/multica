@@ -376,6 +376,8 @@ import { ApiError, errorCode } from "./errors";
 import {
   RuntimeProfileSchema,
   RuntimeProfileListSchema,
+  WorkflowPackageListSchema,
+  type WorkflowPackageSummary,
   AgentTaskListSchema,
   AgentTaskPageSchema,
   AgentActivityBucketListSchema,
@@ -3479,6 +3481,36 @@ export class ApiClient {
 
   // Custom runtime profiles (MUL-3284). All workspace-scoped: the caller
   // passes the workspace id the same way the runtimes list resolves it.
+
+  async listWorkflowPackages(workspaceId: string): Promise<WorkflowPackageSummary[]> {
+    const res = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/workflow-packages`);
+    return parseWithFallback(
+      res,
+      WorkflowPackageListSchema,
+      { packages: [], active_version: null },
+      { endpoint: "listWorkflowPackages" },
+    ).packages;
+  }
+
+  async activateWorkflowPackage(
+    workspaceId: string,
+    version: string,
+  ): Promise<WorkflowPackageSummary> {
+    return this.fetch<WorkflowPackageSummary>(
+      `/api/workspaces/${workspaceId}/workflow-packages/${encodeURIComponent(version)}/activate`,
+      { method: "POST" },
+    );
+  }
+
+  async saveWorkflowPackage(
+    workspaceId: string,
+    body?: { version?: string; activate?: boolean },
+  ): Promise<WorkflowPackageSummary> {
+    return this.fetch<WorkflowPackageSummary>(
+      `/api/workspaces/${workspaceId}/workflow-packages/save`,
+      { method: "POST", body: JSON.stringify(body ?? { activate: true }) },
+    );
+  }
 
   async listRuntimeProfiles(workspaceId: string): Promise<RuntimeProfile[]> {
     const res = await this.fetch<{ runtime_profiles?: RuntimeProfile[] }>(

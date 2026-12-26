@@ -1883,6 +1883,11 @@
       "project_lead_named": "{{name}} (líder do projeto)"
     },
     "settings": {
+      "package_versions_title": "Versões do pacote de fluxo",
+      "package_active": "Em uso",
+      "package_save": "Salvar versão",
+      "package_no_changes": "Sem alterações em relação à versão em uso",
+      "package_save_hint": "Salvar instruções e habilidades atuais como nova versão",
       "package_version": "Versão do pacote de fluxo",
       "package_synced_at": "Sincronizado em {{time}}",
       "title": "Fluxos de trabalho",
