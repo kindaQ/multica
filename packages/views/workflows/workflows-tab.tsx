@@ -214,27 +214,28 @@ export function WorkflowsTab() {
               }
             />
             <DropdownMenuContent align="start" className="w-96">
-              <DropdownMenuLabel>{t(($) => $.workflows.settings.package_versions_title)}</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {workflowPackages.map((pkg) => (
-                <DropdownMenuItem
-                  key={pkg.version}
-                  disabled={pkg.active || activatePackage.isPending || savePackage.isPending}
-                  onClick={() => activatePackage.mutate(pkg.version)}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    {pkg.active ? <Check className="size-3.5 shrink-0 text-brand" /> : <span className="size-3.5 shrink-0" />}
-                    <code className="truncate font-mono text-caption">{pkg.version}</code>
-                    {pkg.active ? (
-                      <span className="shrink-0 text-micro text-muted-foreground">
-                        {t(($) => $.workflows.settings.package_active)}
-                      </span>
-                    ) : null}
-                  </span>
-                  {pkg.ref ? <span className="truncate text-micro text-muted-foreground">{pkg.ref}</span> : null}
-                </DropdownMenuItem>
-              ))}
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{t(($) => $.workflows.settings.package_versions_title)}</DropdownMenuLabel>
+                {workflowPackages.map((pkg) => (
+                  <DropdownMenuItem
+                    key={pkg.version}
+                    disabled={pkg.active || activatePackage.isPending || savePackage.isPending}
+                    onClick={() => activatePackage.mutate(pkg.version)}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      {pkg.active ? <Check className="size-3.5 shrink-0 text-brand" /> : <span className="size-3.5 shrink-0" />}
+                      <code className="truncate font-mono text-caption">{pkg.version}</code>
+                      {pkg.active ? (
+                        <span className="shrink-0 text-micro text-muted-foreground">
+                          {t(($) => $.workflows.settings.package_active)}
+                        </span>
+                      ) : null}
+                    </span>
+                    {pkg.ref ? <span className="truncate text-micro text-muted-foreground">{pkg.ref}</span> : null}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
           {typeof workflowPackage?.ref === "string" && workflowPackage.ref ? (
