@@ -1713,3 +1713,39 @@ func TestDescriptionHandoffExplicitMemberOverride(t *testing.T) {
 		t.Fatalf("explicit member overridden: assignee=%s/%s", kind, id)
 	}
 }
+
+func TestDeclaredBackStatusRebindsClaimedRun(t *testing.T) {
+	seedTestCatalog(t)
+	agentID := seededReadyAgentID(t)
+	projectID := deliveryProject(t, "Workflow rework project", agentID)
+	setColumnHandoff(t, projectID, "in_review", map[string]any{
+		"handler": map[string]any{"type": "agent", "id": agentID},
+		"back_status_key": "in_progress",
+	}).Want(http.StatusOK)
+	issueID := dbfx.Issue(t, "rework hand-back", testutil.Cols{"project_id": projectID, "status": "todo"})
+	updateIssueForTest(t, issueID, map[string]any{"status": "in_progress"}).Want(http.StatusOK)
+	var taskID string
+	dbfx.QueryRow(t, `SELECT id::text FROM agent_task_queue WHERE issue_id = $1 AND agent_id = $2`, issueID, agentID).Scan(&taskID)
+	updateIssueForTest(t, issueID, map[string]any{"status": "in_review"}).Want(http.StatusOK)
+	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'running', started_at = now(), workflow_step = 'in_review' WHERE id = $1`, taskID)
+	commentID := dbfx.Insert(t, "comment", testutil.Cols{
+		"workspace_id": testWorkspaceID, "issue_id": issueID, "author_type": "member", "author_id": testUserID,
+		"content": "Please revise.",
+	})
+	commentTaskID := dbfx.Task(t, agentID, testutil.Cols{
+		"runtime_id": handlerTestRuntimeID(t), "issue_id": issueID, "status": "running",
+		"started_at": time.Now(), "workflow_step": "in_review",
+		"trigger_comment_id": commentID, "comment_thread_id": commentID,
+	})
+
+	updateIssueForTest(t, issueID, map[string]any{"status": "in_progress"}).Want(http.StatusOK)
+	for _, id := range []string{taskID, commentTaskID} {
+		if got := taskWorkflowStep(t, id); got != "in_progress" {
+			t.Fatalf("rework hand-back left run %s step = %q, want in_progress", id, got)
+		}
+	}
+	agentUpdateIssue(t, issueID, agentID, commentTaskID, map[string]any{"status": "in_review"}).Want(http.StatusOK)
+	if got := taskWorkflowStep(t, commentTaskID); got != "in_review" {
+		t.Fatalf("comment run step after rework = %q, want in_review", got)
+	}
+}

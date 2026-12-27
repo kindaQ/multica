@@ -89,6 +89,31 @@ WHERE issue_id = @issue_id
   )
 RETURNING *;
 
+-- name: RebindRunsForDeclaredBackStatus :many
+-- A workflow-declared rework hand-back (a step's back_status_key) asks the
+-- same assignee's runs to redo the earlier step instead of taking the issue
+-- away from them. Claimed and comment-triggered runs are included: the human
+-- revision decision usually arrives as a comment alongside the status move,
+-- and no fresh run is enqueued for a status change that keeps the assignee,
+-- so their old step binding would make the workflow's own guard refuse every
+-- rework completion. Wakeups and squad stages keep their own bindings.
+UPDATE agent_task_queue
+SET workflow_step = @workflow_step
+WHERE issue_id = @issue_id
+  AND agent_id = @agent_id
+  AND status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
+  AND context->>'wakeup_id' IS NULL
+  AND squad_id IS NULL
+  AND workflow_step = @from_step
+  AND EXISTS (
+      SELECT 1 FROM issue
+      WHERE issue.id = @issue_id
+        AND issue.status = @workflow_step
+        AND issue.assignee_type = 'agent'
+        AND issue.assignee_id = @agent_id
+  )
+RETURNING *;
+
 -- name: GetWorkflowDirectHandoffTask :one
 -- A replay of the same status write is already covered, including after claim
 -- or completion. A later visit to the same step has a different issue revision.

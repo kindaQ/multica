@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
+	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -40,6 +41,9 @@ func (h *Handler) reconcileUnclaimedRuns(ctx context.Context, prev, issue db.Iss
 	if prev.AssigneeType.String != "agent" || !prev.AssigneeID.Valid {
 		return
 	}
+	if prev.Status != issue.Status && h.rebindDeclaredBackStatusRuns(ctx, prev, issue) {
+		return
+	}
 	prevAgent := prev.AssigneeID
 	sameOwner := issue.AssigneeType.String == "agent" && issue.AssigneeID == prevAgent
 	switch {
@@ -70,6 +74,43 @@ func (h *Handler) followHandoffStep(ctx context.Context, prev, issue db.Issue) {
 		return
 	}
 	h.rebindUnclaimedRuns(ctx, prev, issue)
+}
+
+// rebindDeclaredBackStatusRuns reconciles the assignment lane runs of a status
+// change that follows the workflow's declared back_status_key. That move is a
+// rework hand-back to the same assignee, not a takeover: a status-only change
+// keeps the assignee and enqueues no new run, so runs bound to the step left
+// behind must follow the issue to the back step, or the workflow guard would
+// refuse their rework completion with workflow_step_moved.
+func (h *Handler) rebindDeclaredBackStatusRuns(ctx context.Context, prev, issue db.Issue) bool {
+	if issue.AssigneeType.String != "agent" || !issue.AssigneeID.Valid || issue.AssigneeID != prev.AssigneeID {
+		return false
+	}
+	def, _, err := issueworkflow.ForProject(ctx, h.Queries, prev.WorkspaceID, issue.ProjectID)
+	if err != nil || def == nil {
+		return false
+	}
+	step, ok := def.Step(prev.Status)
+	if !ok || step.BackStatusKey != issue.Status {
+		return false
+	}
+	moved, err := h.Queries.RebindRunsForDeclaredBackStatus(ctx, db.RebindRunsForDeclaredBackStatusParams{
+		IssueID:      issue.ID,
+		AgentID:      issue.AssigneeID,
+		WorkflowStep: pgtype.Text{String: issue.Status, Valid: true},
+		FromStep:     pgtype.Text{String: prev.Status, Valid: true},
+	})
+	if err != nil {
+		slog.Warn("rebind runs for declared back status failed",
+			"issue_id", uuidToString(issue.ID), "agent_id", uuidToString(issue.AssigneeID), "error", err)
+		return false
+	}
+	if len(moved) > 0 {
+		slog.Info("rebound runs to declared back status",
+			"issue_id", uuidToString(issue.ID), "agent_id", uuidToString(issue.AssigneeID),
+			"count", len(moved), "from_status", prev.Status, "status", issue.Status)
+	}
+	return true
 }
 
 func (h *Handler) rebindUnclaimedRuns(ctx context.Context, prev, issue db.Issue) {
