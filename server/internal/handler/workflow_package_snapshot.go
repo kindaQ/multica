@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -461,7 +462,7 @@ func (h *Handler) restoreWorkflowPackageFlow(ctx context.Context, workspaceID st
 			return err
 		}
 		for position, entry := range entries {
-			if entry.Key == "" || entry.Name == "" {
+			if entry.Key == "" || entry.Name == "" || issuestatus.IsBuiltIn(entry.Key) {
 				continue
 			}
 			category := entry.Category
@@ -483,7 +484,8 @@ func (h *Handler) restoreWorkflowPackageFlow(ctx context.Context, workspaceID st
 				  name=EXCLUDED.name, description=EXCLUDED.description,
 				  category=EXCLUDED.category, color=EXCLUDED.color,
 				  position=EXCLUDED.position, icon=EXCLUDED.icon,
-				  archived_at=NULL, updated_at=now()`,
+				  archived_at=NULL, updated_at=now()
+				WHERE issue_status.is_system = false`,
 				workspaceID, entry.Key, entry.Name, entry.Description, category, color, pos, entry.Icon); err != nil {
 				return err
 			}

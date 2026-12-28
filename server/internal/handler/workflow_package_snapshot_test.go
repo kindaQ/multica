@@ -34,8 +34,25 @@ func TestWorkflowPackageActivationRestoresWorkflowAndStatuses(t *testing.T) {
 	if err := testPool.QueryRow(ctx, `SELECT settings->'workflow_package' FROM workspace WHERE id=$1`, testWorkspaceID).Scan(&originalPackage); err != nil {
 		t.Fatalf("read original workspace package: %v", err)
 	}
+	var originalBacklogName string
+	seededBacklog := false
+	err = testPool.QueryRow(ctx, `SELECT name FROM issue_status WHERE workspace_id=$1 AND key='backlog'`, testWorkspaceID).Scan(&originalBacklogName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		seededBacklog = true
+		originalBacklogName = "Backlog"
+		if _, err := testPool.Exec(ctx, `INSERT INTO issue_status (workspace_id, key, name, category, color, is_system, position) VALUES ($1,'backlog','Backlog','unstarted','#6b7280',true,0)`, testWorkspaceID); err != nil {
+			t.Fatalf("seed backlog status: %v", err)
+		}
+	} else if err != nil {
+		t.Fatalf("read backlog status: %v", err)
+	}
 	testPool.Exec(ctx, `DELETE FROM workflow_package_snapshot WHERE workspace_id=$1 AND version LIKE 'pkg-test-%'`, testWorkspaceID)
 	t.Cleanup(func() {
+		if seededBacklog {
+			testPool.Exec(ctx, `DELETE FROM issue_status WHERE workspace_id=$1 AND key='backlog'`, testWorkspaceID)
+		} else {
+			testPool.Exec(ctx, `UPDATE issue_status SET name=$2 WHERE workspace_id=$1 AND key='backlog'`, testWorkspaceID, originalBacklogName)
+		}
 		testPool.Exec(ctx, `DELETE FROM workflow_package_snapshot WHERE workspace_id=$1 AND version LIKE 'pkg-test-%'`, testWorkspaceID)
 		if createdDefault {
 			testPool.Exec(ctx, `DELETE FROM issue_workflow WHERE workspace_id=$1 AND is_default`, testWorkspaceID)
@@ -60,6 +77,7 @@ func TestWorkflowPackageActivationRestoresWorkflowAndStatuses(t *testing.T) {
 	}
 	packageStatuses := func(key, name string) []map[string]any {
 		return []map[string]any{
+			{"key": "backlog", "name": "Overridden", "category": "started", "color": "#f59e0b", "position": 0},
 			{"key": "todo", "name": "Todo", "category": "unstarted", "color": "#f59e0b", "position": 1},
 			{"key": key, "name": name, "category": "started", "color": "#f59e0b", "position": 2},
 			{"key": "done", "name": "Done", "category": "done", "color": "#22c55e", "position": 3},
@@ -116,6 +134,10 @@ func TestWorkflowPackageActivationRestoresWorkflowAndStatuses(t *testing.T) {
 	}
 	if statusArchived("pkg_test_b_review") {
 		t.Fatal("B status is archived after activating B")
+	}
+	var backlogName string
+	if err := testPool.QueryRow(ctx, `SELECT name FROM issue_status WHERE workspace_id=$1 AND key='backlog'`, testWorkspaceID).Scan(&backlogName); err != nil || backlogName == "Overridden" {
+		t.Fatalf("system status was modified by snapshot: name=%q err=%v", backlogName, err)
 	}
 
 	activate("pkg-test-a")
