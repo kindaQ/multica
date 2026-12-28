@@ -216,7 +216,7 @@ export function useActivateWorkflowPackage(wsId: string) {
 export function useSaveWorkflowPackage(wsId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body?: { version?: string; activate?: boolean }) => api.saveWorkflowPackage(wsId, body),
+    mutationFn: (body?: { version?: string; description?: string; activate?: boolean }) => api.saveWorkflowPackage(wsId, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: workspaceKeys.workflowPackages(wsId) });
       void qc.invalidateQueries({ queryKey: issueWorkflowKeys.all(wsId) });

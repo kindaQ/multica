@@ -5725,6 +5725,7 @@ export const RuntimeProfileListSchema = z.array(RuntimeProfileSchema);
 
 export const WorkflowPackageSchema = z.object({
   version: z.string(),
+  description: z.string().catch(""),
   ref: z.string().catch(""),
   commit: z.string().catch(""),
   synced_at: z.string().nullable().catch(null),

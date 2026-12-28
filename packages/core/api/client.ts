@@ -3504,7 +3504,7 @@ export class ApiClient {
 
   async saveWorkflowPackage(
     workspaceId: string,
-    body?: { version?: string; activate?: boolean },
+    body?: { version?: string; description?: string; activate?: boolean },
   ): Promise<WorkflowPackageSummary> {
     return this.fetch<WorkflowPackageSummary>(
       `/api/workspaces/${workspaceId}/workflow-packages/save`,

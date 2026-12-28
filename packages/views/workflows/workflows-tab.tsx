@@ -37,6 +37,16 @@ import {
   AlertDialogTitle,
 } from "@multica/ui/components/ui/alert-dialog";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@multica/ui/components/ui/dialog";
+import { Input } from "@multica/ui/components/ui/input";
+import { Textarea } from "@multica/ui/components/ui/textarea";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -96,6 +106,9 @@ export function WorkflowsTab() {
   const activatePackage = useActivateWorkflowPackage(wsId);
   const savePackage = useSaveWorkflowPackage(wsId);
   const [pendingVersion, setPendingVersion] = useState<string | null>(null);
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [saveVersion, setSaveVersion] = useState("");
+  const [saveDescription, setSaveDescription] = useState("");
   const currentUser = useAuthStore((s) => s.user);
   const role = members.find((m) => m.user_id === currentUser?.id)?.role;
   const isAdmin = role === "owner" || role === "admin";
@@ -243,7 +256,11 @@ export function WorkflowsTab() {
                         </span>
                       ) : null}
                     </span>
-                    {pkg.ref ? <span className="truncate text-micro text-muted-foreground">{pkg.ref}</span> : null}
+                    {pkg.description ? (
+                      <span className="truncate text-micro text-muted-foreground" title={pkg.description}>{pkg.description}</span>
+                    ) : pkg.ref ? (
+                      <span className="truncate text-micro text-muted-foreground">{pkg.ref}</span>
+                    ) : null}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuGroup>
@@ -265,13 +282,13 @@ export function WorkflowsTab() {
             className="ml-auto h-auto py-1 text-caption"
             title={t(($) => $.workflows.settings.package_save_hint)}
             disabled={savePackage.isPending || activatePackage.isPending}
-            onClick={() => savePackage.mutate({ activate: true }, {
-              onError: (error) => toast.error(
-                errorCode(error) === "workflow_package_no_changes"
-                  ? t(($) => $.workflows.settings.package_no_changes)
-                  : clientErrorMessage(error) ?? t(($) => $.workflows.settings.package_save_hint),
-              ),
-            })}
+            onClick={() => {
+              const now = new Date();
+              const pad = (n: number) => String(n).padStart(2, "0");
+              setSaveVersion(`manual-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`);
+              setSaveDescription("");
+              setSaveDialogOpen(true);
+            }}
           >
             {t(($) => $.workflows.settings.package_save)}
           </Button>
@@ -326,6 +343,72 @@ export function WorkflowsTab() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <Dialog open={saveDialogOpen} onOpenChange={(open) => {
+        if (!open && !savePackage.isPending) setSaveDialogOpen(false);
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t(($) => $.workflows.settings.package_save_dialog_title)}</DialogTitle>
+            <DialogDescription>{t(($) => $.workflows.settings.package_save_dialog_description)}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <label className="text-caption font-medium" htmlFor="workflow-package-version">
+                {t(($) => $.workflows.settings.package_save_version_label)}
+              </label>
+              <Input
+                id="workflow-package-version"
+                value={saveVersion}
+                placeholder={t(($) => $.workflows.settings.package_save_version_placeholder)}
+                onChange={(e) => setSaveVersion(e.target.value)}
+                maxLength={120}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-caption font-medium" htmlFor="workflow-package-description">
+                {t(($) => $.workflows.settings.package_save_description_label)}
+              </label>
+              <Textarea
+                id="workflow-package-description"
+                value={saveDescription}
+                placeholder={t(($) => $.workflows.settings.package_save_description_placeholder)}
+                onChange={(e) => setSaveDescription(e.target.value)}
+                maxLength={500}
+                rows={3}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" disabled={savePackage.isPending} onClick={() => setSaveDialogOpen(false)}>
+              {t(($) => $.workflows.settings.package_save_dialog_cancel)}
+            </Button>
+            <Button
+              size="sm"
+              disabled={savePackage.isPending}
+              onClick={() => {
+                const version = saveVersion.trim();
+                const description = saveDescription.trim();
+                savePackage.mutate(
+                  { version: version || undefined, description, activate: true },
+                  {
+                    onSuccess: () => {
+                      setSaveDialogOpen(false);
+                      toast.success(t(($) => $.workflows.settings.package_save_dialog_success));
+                    },
+                    onError: (error) => toast.error(
+                      errorCode(error) === "workflow_package_no_changes"
+                        ? t(($) => $.workflows.settings.package_no_changes)
+                        : clientErrorMessage(error) ?? t(($) => $.workflows.settings.package_save_hint),
+                    ),
+                  },
+                );
+              }}
+            >
+              {t(($) => $.workflows.settings.package_save_dialog_confirm)}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </SettingsTab>
   );
 }
