@@ -46,8 +46,17 @@ func TestWorkflowPackageActivationRestoresWorkflowAndStatuses(t *testing.T) {
 	} else if err != nil {
 		t.Fatalf("read backlog status: %v", err)
 	}
+	customSteps := `[{"status_key":"todo","handler":{"type":"none"}},{"status_key":"pkg_test_custom_status","handler":{"type":"none"}}]`
+	if _, err := testPool.Exec(ctx, `INSERT INTO issue_workflow (workspace_id, name, initial_status_key, steps, is_default) VALUES ($1,'Custom Test Workflow','todo',$2::jsonb,false)`, testWorkspaceID, customSteps); err != nil {
+		t.Fatalf("seed custom workflow: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `INSERT INTO issue_status (workspace_id, key, name, category, color, position) VALUES ($1,'pkg_test_custom_status','Custom Only','started','#3b82f6',99)`, testWorkspaceID); err != nil {
+		t.Fatalf("seed custom status: %v", err)
+	}
 	testPool.Exec(ctx, `DELETE FROM workflow_package_snapshot WHERE workspace_id=$1 AND version LIKE 'pkg-test-%'`, testWorkspaceID)
 	t.Cleanup(func() {
+		testPool.Exec(ctx, `DELETE FROM issue_workflow WHERE workspace_id=$1 AND name='Custom Test Workflow' AND is_default=false`, testWorkspaceID)
+		testPool.Exec(ctx, `DELETE FROM issue_status WHERE workspace_id=$1 AND key='pkg_test_custom_status'`, testWorkspaceID)
 		if seededBacklog {
 			testPool.Exec(ctx, `DELETE FROM issue_status WHERE workspace_id=$1 AND key='backlog'`, testWorkspaceID)
 		} else {
@@ -149,6 +158,20 @@ func TestWorkflowPackageActivationRestoresWorkflowAndStatuses(t *testing.T) {
 	}
 	if statusArchived("pkg_test_a_review") {
 		t.Fatal("A status is archived after activating A")
+	}
+	var customStepsAfter []byte
+	if err := testPool.QueryRow(ctx, `SELECT steps FROM issue_workflow WHERE workspace_id=$1 AND name='Custom Test Workflow' AND is_default=false`, testWorkspaceID).Scan(&customStepsAfter); err != nil {
+		t.Fatalf("read custom workflow steps: %v", err)
+	}
+	var customKeys []workflowStepKey
+	if err := json.Unmarshal(customStepsAfter, &customKeys); err != nil {
+		t.Fatalf("decode custom workflow steps: %v", err)
+	}
+	if len(customKeys) != 2 || customKeys[0].StatusKey != "todo" || customKeys[1].StatusKey != "pkg_test_custom_status" {
+		t.Fatalf("custom workflow changed: %s", customStepsAfter)
+	}
+	if statusArchived("pkg_test_custom_status") {
+		t.Fatal("custom workflow status was archived on package activation")
 	}
 
 	// Legacy snapshots without workflow_steps keep the current board layout.

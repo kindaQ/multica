@@ -455,10 +455,18 @@ func (h *Handler) restoreWorkflowPackageFlow(ctx context.Context, workspaceID st
 				packageKeys = append(packageKeys, entry.Key)
 			}
 		}
+		customKeys := make([]string, 0)
+		if err := tx.QueryRow(ctx, `
+			SELECT COALESCE(array_agg(DISTINCT elem->>'status_key'), '{}'::text[])
+			FROM issue_workflow wf, jsonb_array_elements(wf.steps) elem
+			WHERE wf.workspace_id=$1 AND wf.is_default=false`, workspaceID).Scan(&customKeys); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE issue_status SET archived_at=now(), updated_at=now()
 			WHERE workspace_id=$1 AND is_system=false AND archived_at IS NULL
-			  AND NOT (key = ANY($2::text[]))`, workspaceID, packageKeys); err != nil {
+			  AND NOT (key = ANY($2::text[]))
+			  AND NOT (key = ANY($3::text[]))`, workspaceID, packageKeys, customKeys); err != nil {
 			return err
 		}
 		for position, entry := range entries {
