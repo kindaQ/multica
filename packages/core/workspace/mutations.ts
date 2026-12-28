@@ -1,4 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { issueStatusKeys } from "../issue-statuses/queries";
+import { issueWorkflowKeys } from "../issue-workflows/queries";
 import { forgetLocalSearchIndex } from "../search-index/instance";
 import type { Workspace } from "../types";
 import { api } from "../api";
@@ -203,6 +205,8 @@ export function useActivateWorkflowPackage(wsId: string) {
     mutationFn: (version: string) => api.activateWorkflowPackage(wsId, version),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: workspaceKeys.workflowPackages(wsId) });
+      void qc.invalidateQueries({ queryKey: issueWorkflowKeys.all(wsId) });
+      void qc.invalidateQueries({ queryKey: issueStatusKeys.all(wsId) });
       void qc.invalidateQueries({ queryKey: workspaceKeys.all(wsId) });
       void qc.invalidateQueries({ queryKey: workspaceKeys.list() });
     },
@@ -215,6 +219,8 @@ export function useSaveWorkflowPackage(wsId: string) {
     mutationFn: (body?: { version?: string; activate?: boolean }) => api.saveWorkflowPackage(wsId, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: workspaceKeys.workflowPackages(wsId) });
+      void qc.invalidateQueries({ queryKey: issueWorkflowKeys.all(wsId) });
+      void qc.invalidateQueries({ queryKey: issueStatusKeys.all(wsId) });
       void qc.invalidateQueries({ queryKey: workspaceKeys.all(wsId) });
       void qc.invalidateQueries({ queryKey: workspaceKeys.list() });
     },

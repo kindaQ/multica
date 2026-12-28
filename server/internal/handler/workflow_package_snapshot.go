@@ -4,24 +4,33 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/multica-ai/multica/server/internal/service"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
+var workflowPackageColorPattern = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+
 // WorkflowPackageSnapshot is a complete, server-side workflow configuration
-// version: role instructions plus every Skill body and supporting file.
+// version: role instructions, Skill bodies and supporting files, plus the
+// workflow steps and status catalog that define the board columns.
 type WorkflowPackageSnapshot struct {
-	Version  string          `json:"version"`
-	Ref      string          `json:"ref"`
-	Commit   string          `json:"commit"`
-	SyncedAt *string         `json:"synced_at,omitempty"`
-	Agents   json.RawMessage `json:"agents"`
-	Skills   json.RawMessage `json:"skills"`
+	Version       string          `json:"version"`
+	Ref           string          `json:"ref"`
+	Commit        string          `json:"commit"`
+	SyncedAt      *string         `json:"synced_at,omitempty"`
+	Agents        json.RawMessage `json:"agents"`
+	Skills        json.RawMessage `json:"skills"`
+	WorkflowSteps json.RawMessage `json:"workflow_steps"`
+	Statuses      json.RawMessage `json:"statuses"`
 }
 
 type workflowPackageSummary struct {
@@ -34,13 +43,29 @@ type workflowPackageSummary struct {
 }
 
 type createWorkflowPackageRequest struct {
-	Version  string          `json:"version"`
-	Ref      string          `json:"ref"`
-	Commit   string          `json:"commit"`
-	SyncedAt *string         `json:"synced_at"`
-	Agents   json.RawMessage `json:"agents"`
-	Skills   json.RawMessage `json:"skills"`
-	Activate bool            `json:"activate"`
+	Version       string          `json:"version"`
+	Ref           string          `json:"ref"`
+	Commit        string          `json:"commit"`
+	SyncedAt      *string         `json:"synced_at"`
+	Agents        json.RawMessage `json:"agents"`
+	Skills        json.RawMessage `json:"skills"`
+	WorkflowSteps json.RawMessage `json:"workflow_steps"`
+	Statuses      json.RawMessage `json:"statuses"`
+	Activate      bool            `json:"activate"`
+}
+
+type workflowPackageStatus struct {
+	Key         string  `json:"key"`
+	Name        string  `json:"name"`
+	Description string  `json:"description"`
+	Category    string  `json:"category"`
+	Color       string  `json:"color"`
+	Position    float64 `json:"position"`
+	Icon        string  `json:"icon"`
+}
+
+type workflowStepKey struct {
+	StatusKey string `json:"status_key"`
 }
 
 func (h *Handler) workspaceActiveWorkflowVersion(ctx context.Context, workspaceID string) (string, error) {
@@ -78,6 +103,18 @@ func parseWorkflowPackageJSON(raw json.RawMessage, field string) (json.RawMessag
 
 func writeFieldError(field, message string) error {
 	return errors.New(field + " " + message)
+}
+
+func parseWorkflowPackageArray(raw json.RawMessage, field string) (json.RawMessage, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return json.RawMessage("[]"), nil
+	}
+	var arr []json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &arr); err != nil {
+		return nil, writeFieldError(field, "must be a JSON array")
+	}
+	return json.RawMessage(trimmed), nil
 }
 
 func (h *Handler) ListWorkflowPackages(w http.ResponseWriter, r *http.Request) {
@@ -230,6 +267,21 @@ func (h *Handler) SaveWorkflowPackage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to read workspace skills")
 		return
 	}
+	var stepsJSON []byte
+	if err := h.DB.QueryRow(r.Context(), `
+		SELECT steps FROM issue_workflow WHERE workspace_id=$1 AND is_default=true`, workspaceID).Scan(&stepsJSON); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to read default workflow steps")
+		return
+	}
+	var statusesJSON []byte
+	if err := h.DB.QueryRow(r.Context(), `
+		SELECT coalesce(jsonb_agg(jsonb_build_object(
+			'key', key, 'name', name, 'description', description, 'category', category,
+			'color', color, 'position', position, 'icon', icon) ORDER BY key), '[]'::jsonb)
+		FROM issue_status WHERE workspace_id=$1`, workspaceID).Scan(&statusesJSON); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to read workspace statuses")
+		return
+	}
 	agentsJSON, _ := json.Marshal(agents)
 	skillsJSON, _ := json.Marshal(skills)
 	activePkg, err := h.loadActiveWorkflowPackage(r.Context(), workspaceID)
@@ -240,13 +292,17 @@ func (h *Handler) SaveWorkflowPackage(w http.ResponseWriter, r *http.Request) {
 	if activePkg != nil {
 		activeAgents, errA := canonicalWorkflowJSON(activePkg.Agents)
 		activeSkills, errS := canonicalWorkflowJSON(activePkg.Skills)
+		activeSteps, errW := canonicalWorkflowJSON(activePkg.WorkflowSteps)
+		activeStatuses, errT := canonicalWorkflowJSON(activePkg.Statuses)
 		nextAgents, errB := canonicalWorkflowJSON(agentsJSON)
 		nextSkills, errC := canonicalWorkflowJSON(skillsJSON)
-		if errA != nil || errS != nil || errB != nil || errC != nil {
+		nextSteps, errD := canonicalWorkflowJSON(stepsJSON)
+		nextStatuses, errE := canonicalWorkflowJSON(statusesJSON)
+		if errA != nil || errS != nil || errW != nil || errT != nil || errB != nil || errC != nil || errD != nil || errE != nil {
 			writeError(w, http.StatusInternalServerError, "failed to compare workflow package")
 			return
 		}
-		if activeAgents == nextAgents && activeSkills == nextSkills {
+		if activeAgents == nextAgents && activeSkills == nextSkills && activeSteps == nextSteps && activeStatuses == nextStatuses {
 			writeErrorCode(w, http.StatusConflict, "workflow_package_no_changes", "no changes from the active workflow package version")
 			return
 		}
@@ -254,21 +310,26 @@ func (h *Handler) SaveWorkflowPackage(w http.ResponseWriter, r *http.Request) {
 	createdBy := parseUUID(requestUserID(r))
 	now := time.Now().UTC()
 	_, err = h.DB.Exec(r.Context(), `
-		INSERT INTO workflow_package_snapshot (workspace_id, version, ref, commit_sha, synced_at, agents, skills, created_by)
-		VALUES ($1, $2, 'manual', '', $3, $4::jsonb, $5::jsonb, $6)`,
-		workspaceID, version, now, string(agentsJSON), string(skillsJSON), createdBy)
+		INSERT INTO workflow_package_snapshot (workspace_id, version, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses, created_by)
+		VALUES ($1, $2, 'manual', '', $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8)`,
+		workspaceID, version, now, string(agentsJSON), string(skillsJSON), string(stepsJSON), string(statusesJSON), createdBy)
 	if err != nil {
 		writeError(w, http.StatusConflict, "workflow package version already exists")
 		return
 	}
 	active := req.Activate
 	if active {
+		if err := h.restoreWorkflowPackageFlow(r.Context(), workspaceID, stepsJSON, statusesJSON); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to restore workflow package flow")
+			return
+		}
 		if err := h.setWorkspaceActiveWorkflowPackage(r.Context(), workspaceID, map[string]any{
 			"version": version, "ref": "manual", "commit": "", "synced_at": now.Format(time.RFC3339),
 		}); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to activate workflow package")
 			return
 		}
+		h.publish(protocol.EventIssueWorkflowChanged, workspaceID, "member", requestUserID(r), map[string]any{"action": "activated"})
 	}
 	synced := now.Format(time.RFC3339)
 	writeJSON(w, http.StatusCreated, workflowPackageSummary{
@@ -348,6 +409,106 @@ func canonicalWorkflowJSON(raw []byte) (string, error) {
 	return string(normalized), nil
 }
 
+// restoreWorkflowPackageFlow applies the workflow steps and status catalog
+// carried by a package snapshot to the workspace's default workflow. Snapshots
+// created before steps were recorded carry an empty workflow_steps array and
+// keep the legacy behavior of switching only agent instructions and skills.
+func (h *Handler) restoreWorkflowPackageFlow(ctx context.Context, workspaceID string, steps, statuses json.RawMessage) error {
+	trimmed := strings.TrimSpace(string(steps))
+	if trimmed == "" || trimmed == "null" || trimmed == "[]" {
+		return nil
+	}
+	var stepKeys []workflowStepKey
+	if err := json.Unmarshal([]byte(trimmed), &stepKeys); err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(stepKeys))
+	keySet := make(map[string]bool, len(stepKeys))
+	for _, step := range stepKeys {
+		key := strings.TrimSpace(step.StatusKey)
+		if key == "" || keySet[key] {
+			continue
+		}
+		keys = append(keys, key)
+		keySet[key] = true
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	var entries []workflowPackageStatus
+	if raw := strings.TrimSpace(string(statuses)); raw != "" && raw != "null" && raw != "[]" {
+		if err := json.Unmarshal([]byte(raw), &entries); err != nil {
+			return err
+		}
+	}
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if len(entries) > 0 {
+		packageKeys := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			if entry.Key != "" {
+				packageKeys = append(packageKeys, entry.Key)
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE issue_status SET archived_at=now(), updated_at=now()
+			WHERE workspace_id=$1 AND is_system=false AND archived_at IS NULL
+			  AND NOT (key = ANY($2::text[]))`, workspaceID, packageKeys); err != nil {
+			return err
+		}
+		for position, entry := range entries {
+			if entry.Key == "" || entry.Name == "" {
+				continue
+			}
+			category := entry.Category
+			if category != "unstarted" && category != "started" && category != "done" && category != "closed" {
+				category = "started"
+			}
+			color := entry.Color
+			if !workflowPackageColorPattern.MatchString(color) {
+				color = "#f59e0b"
+			}
+			pos := entry.Position
+			if pos == 0 {
+				pos = float64(position)
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO issue_status (workspace_id, key, name, description, category, color, position, icon)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				ON CONFLICT (workspace_id, key) DO UPDATE SET
+				  name=EXCLUDED.name, description=EXCLUDED.description,
+				  category=EXCLUDED.category, color=EXCLUDED.color,
+				  position=EXCLUDED.position, icon=EXCLUDED.icon,
+				  archived_at=NULL, updated_at=now()`,
+				workspaceID, entry.Key, entry.Name, entry.Description, category, color, pos, entry.Icon); err != nil {
+				return err
+			}
+		}
+	} else {
+		// Older snapshots without a status catalog still need every step's
+		// status key present before the workflow can reference it.
+		for position, key := range keys {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO issue_status (workspace_id, key, name, description, category, color, position)
+				VALUES ($1, $2, $3, '', 'started', '#f59e0b', $4)
+				ON CONFLICT (workspace_id, key) DO NOTHING`,
+				workspaceID, key, key, float64(position)); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE issue_workflow SET steps=$2::jsonb, updated_at=now()
+		WHERE workspace_id=$1 AND is_default=true`, workspaceID, trimmed); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 func (h *Handler) CreateWorkflowPackage(w http.ResponseWriter, r *http.Request) {
 	workspaceID := workspaceIDFromURL(r, "id")
 	if _, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id"); !ok {
@@ -373,6 +534,16 @@ func (h *Handler) CreateWorkflowPackage(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	workflowSteps, err := parseWorkflowPackageArray(req.WorkflowSteps, "workflow_steps")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	statuses, err := parseWorkflowPackageArray(req.Statuses, "statuses")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	createdBy := parseUUID(requestUserID(r))
 	var syncedAt *time.Time
 	var syncedValue any
@@ -386,14 +557,25 @@ func (h *Handler) CreateWorkflowPackage(w http.ResponseWriter, r *http.Request) 
 		syncedValue = parsed.UTC().Format(time.RFC3339)
 	}
 	_, err = h.DB.Exec(r.Context(), `
-		INSERT INTO workflow_package_snapshot (workspace_id, version, ref, commit_sha, synced_at, agents, skills, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)`,
-		workspaceID, req.Version, strings.TrimSpace(req.Ref), strings.TrimSpace(req.Commit), syncedAt, string(agents), string(skills), createdBy)
+		INSERT INTO workflow_package_snapshot (workspace_id, version, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10)`,
+		workspaceID, req.Version, strings.TrimSpace(req.Ref), strings.TrimSpace(req.Commit), syncedAt,
+		string(agents), string(skills), string(workflowSteps), string(statuses), createdBy)
 	if err != nil {
-		writeError(w, http.StatusConflict, "workflow package version already exists")
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			writeError(w, http.StatusConflict, "workflow package version already exists")
+			return
+		}
+		slog.Error("create workflow package snapshot failed", "workspace_id", workspaceID, "version", req.Version, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to create workflow package")
 		return
 	}
 	if req.Activate {
+		if err := h.restoreWorkflowPackageFlow(r.Context(), workspaceID, workflowSteps, statuses); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to restore workflow package flow")
+			return
+		}
 		if err := h.setWorkspaceActiveWorkflowPackage(r.Context(), workspaceID, map[string]any{
 			"version": req.Version, "ref": strings.TrimSpace(req.Ref), "commit": strings.TrimSpace(req.Commit),
 			"synced_at": syncedValue,
@@ -401,6 +583,7 @@ func (h *Handler) CreateWorkflowPackage(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusInternalServerError, "failed to activate workflow package")
 			return
 		}
+		h.publish(protocol.EventIssueWorkflowChanged, workspaceID, "member", requestUserID(r), map[string]any{"action": "activated"})
 	}
 	writeJSON(w, http.StatusCreated, workflowPackageSummary{
 		Version: req.Version, Ref: strings.TrimSpace(req.Ref), Commit: strings.TrimSpace(req.Commit),
@@ -420,15 +603,21 @@ func (h *Handler) ActivateWorkflowPackage(w http.ResponseWriter, r *http.Request
 	}
 	var ref, commit string
 	var syncedAt *time.Time
+	var steps, statuses []byte
 	err := h.DB.QueryRow(r.Context(), `
-		SELECT ref, commit_sha, synced_at FROM workflow_package_snapshot WHERE workspace_id=$1 AND version=$2`,
-		workspaceID, version).Scan(&ref, &commit, &syncedAt)
+		SELECT ref, commit_sha, synced_at, workflow_steps, statuses
+		FROM workflow_package_snapshot WHERE workspace_id=$1 AND version=$2`,
+		workspaceID, version).Scan(&ref, &commit, &syncedAt, &steps, &statuses)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "workflow package version not found")
 		return
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to read workflow package")
+		return
+	}
+	if err := h.restoreWorkflowPackageFlow(r.Context(), workspaceID, steps, statuses); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to restore workflow package flow")
 		return
 	}
 	var syncedValue any
@@ -444,6 +633,7 @@ func (h *Handler) ActivateWorkflowPackage(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, "failed to activate workflow package")
 		return
 	}
+	h.publish(protocol.EventIssueWorkflowChanged, workspaceID, "member", requestUserID(r), map[string]any{"action": "activated"})
 	writeJSON(w, http.StatusOK, workflowPackageSummary{
 		Version: version, Ref: ref, Commit: commit, SyncedAt: syncedString,
 		Active: true, CreatedAt: time.Now().UTC().Format(time.RFC3339),
@@ -459,12 +649,12 @@ func (h *Handler) loadActiveWorkflowPackage(ctx context.Context, workspaceID str
 		return nil, err
 	}
 	var pkg WorkflowPackageSnapshot
-	var agents, skills []byte
+	var agents, skills, steps, statuses []byte
 	var syncedAt *time.Time
 	err = h.DB.QueryRow(ctx, `
-		SELECT version, ref, commit_sha, synced_at, agents, skills
+		SELECT version, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses
 		FROM workflow_package_snapshot WHERE workspace_id=$1 AND version=$2`,
-		workspaceID, version).Scan(&pkg.Version, &pkg.Ref, &pkg.Commit, &syncedAt, &agents, &skills)
+		workspaceID, version).Scan(&pkg.Version, &pkg.Ref, &pkg.Commit, &syncedAt, &agents, &skills, &steps, &statuses)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -477,6 +667,8 @@ func (h *Handler) loadActiveWorkflowPackage(ctx context.Context, workspaceID str
 	}
 	pkg.Agents = json.RawMessage(agents)
 	pkg.Skills = json.RawMessage(skills)
+	pkg.WorkflowSteps = json.RawMessage(steps)
+	pkg.Statuses = json.RawMessage(statuses)
 	return &pkg, nil
 }
 
