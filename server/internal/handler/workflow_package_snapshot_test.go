@@ -186,12 +186,15 @@ func TestWorkflowPackagesSharedAcrossWorkspaces(t *testing.T) {
 	ctx := context.Background()
 	const version = "pkg-test-shared-version"
 	const slug = "pkg-share-test-ws"
+	testPool.Exec(ctx, `DELETE FROM workflow_package_snapshot WHERE version=$1`, version)
+	testPool.Exec(ctx, `DELETE FROM workflow_package_hidden WHERE version=$1`, version)
 	testPool.Exec(ctx, `DELETE FROM workspace WHERE slug=$1`, slug)
 	var secondID string
 	if err := testPool.QueryRow(ctx, `INSERT INTO workspace (name, slug) VALUES ('Package Share Test', $1) RETURNING id`, slug).Scan(&secondID); err != nil {
 		t.Fatalf("seed second workspace: %v", err)
 	}
 	t.Cleanup(func() {
+		testPool.Exec(ctx, `DELETE FROM workflow_package_hidden WHERE version=$1`, version)
 		testPool.Exec(ctx, `DELETE FROM workflow_package_snapshot WHERE version=$1`, version)
 		testPool.Exec(ctx, `DELETE FROM workspace WHERE id=$1`, secondID)
 	})
@@ -209,41 +212,73 @@ func TestWorkflowPackagesSharedAcrossWorkspaces(t *testing.T) {
 	createReq := newRequest("POST", "/api/workspaces/"+testWorkspaceID+"/workflow-packages", body)
 	testutil.Call(t, testHandler.CreateWorkflowPackage, withURLParam(createReq, "id", testWorkspaceID)).Want(http.StatusCreated)
 
-	listReq := newRequest("GET", "/api/workspaces/"+secondID+"/workflow-packages", nil)
-	listed := testutil.Call(t, testHandler.ListWorkflowPackages, withURLParam(listReq, "id", secondID)).Want(http.StatusOK)
-	var listResult struct {
-		Packages []struct {
-			Version string `json:"version"`
-			Active  bool   `json:"active"`
-		} `json:"packages"`
-	}
-	if err := json.NewDecoder(listed.Body).Decode(&listResult); err != nil {
-		t.Fatalf("decode package list: %v", err)
-	}
-	found := false
-	for _, pkg := range listResult.Packages {
-		if pkg.Version == version {
-			found = true
-			if pkg.Active {
-				t.Fatal("shared package must not be active in another workspace before activation")
-			}
+	withParams := func(req *http.Request, wsID string, params map[string]string) *http.Request {
+		rctx := chi.NewRouteContext()
+		for key, value := range params {
+			rctx.URLParams.Add(key, value)
 		}
+		return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	}
-	if !found {
-		t.Fatal("shared workflow package is not visible from another workspace")
+	listVersions := func(wsID string) map[string]bool {
+		req := newRequest("GET", "/api/workspaces/"+wsID+"/workflow-packages", nil)
+		rec := testutil.Call(t, testHandler.ListWorkflowPackages, withParams(req, wsID, map[string]string{"id": wsID})).Want(http.StatusOK)
+		var result struct {
+			Packages []struct {
+				Version string `json:"version"`
+				Active  bool   `json:"active"`
+			} `json:"packages"`
+		}
+		if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+			t.Fatalf("decode package list: %v", err)
+		}
+		versions := make(map[string]bool)
+		for _, pkg := range result.Packages {
+			versions[pkg.Version] = pkg.Active
+		}
+		return versions
+	}
+	callShare := func(wsID string, shared bool, want int) {
+		req := newRequest("POST", "/api/workspaces/"+wsID+"/workflow-packages/"+version+"/share", map[string]any{"shared": shared})
+		testutil.Call(t, testHandler.SetWorkflowPackageShared, withParams(req, wsID,
+			map[string]string{"id": wsID, "version": version})).Want(want)
+	}
+	callVisibility := func(wsID string, hidden bool, want int) {
+		req := newRequest("POST", "/api/workspaces/"+wsID+"/workflow-packages/"+version+"/visibility", map[string]any{"hidden": hidden})
+		testutil.Call(t, testHandler.SetWorkflowPackageHidden, withParams(req, wsID,
+			map[string]string{"id": wsID, "version": version})).Want(want)
+	}
+	callActivate := func(wsID string, want int) {
+		req := newRequest("POST", "/api/workspaces/"+wsID+"/workflow-packages/"+version+"/activate", nil)
+		testutil.Call(t, testHandler.ActivateWorkflowPackage, withParams(req, wsID,
+			map[string]string{"id": wsID, "version": version})).Want(want)
+	}
+
+	if _, ok := listVersions(secondID)[version]; ok {
+		t.Fatal("private package must not be visible in another workspace")
+	}
+	callActivate(secondID, http.StatusNotFound)
+	callShare(secondID, true, http.StatusForbidden)
+	callShare(testWorkspaceID, true, http.StatusOK)
+	if active, ok := listVersions(secondID)[version]; !ok || active {
+		t.Fatal("shared package must be visible and inactive in another workspace")
+	}
+
+	callVisibility(secondID, true, http.StatusOK)
+	if _, ok := listVersions(secondID)[version]; ok {
+		t.Fatal("hidden package must disappear from the hiding workspace")
+	}
+	callActivate(secondID, http.StatusNotFound)
+	callVisibility(secondID, false, http.StatusOK)
+	if _, ok := listVersions(secondID)[version]; !ok {
+		t.Fatal("restored package must be visible again")
 	}
 
 	var firstActiveBefore []byte
 	if err := testPool.QueryRow(ctx, `SELECT settings->'workflow_package'->>'version' FROM workspace WHERE id=$1`, testWorkspaceID).Scan(&firstActiveBefore); err != nil {
 		t.Fatalf("read first workspace active version: %v", err)
 	}
-
-	activateReq := newRequest("POST", "/api/workspaces/"+secondID+"/workflow-packages/"+version+"/activate", nil)
-	rctx := chi.NewRouteContext()
-	rctx.URLParams.Add("id", secondID)
-	rctx.URLParams.Add("version", version)
-	activateReq = activateReq.WithContext(context.WithValue(activateReq.Context(), chi.RouteCtxKey, rctx))
-	testutil.Call(t, testHandler.ActivateWorkflowPackage, activateReq).Want(http.StatusOK)
+	callActivate(secondID, http.StatusOK)
+	callVisibility(secondID, true, http.StatusConflict)
 
 	var secondActive, firstActive []byte
 	if err := testPool.QueryRow(ctx, `SELECT settings->'workflow_package'->>'version' FROM workspace WHERE id=$1`, secondID).Scan(&secondActive); err != nil || string(secondActive) != version {
@@ -251,5 +286,10 @@ func TestWorkflowPackagesSharedAcrossWorkspaces(t *testing.T) {
 	}
 	if err := testPool.QueryRow(ctx, `SELECT settings->'workflow_package'->>'version' FROM workspace WHERE id=$1`, testWorkspaceID).Scan(&firstActive); err != nil || string(firstActive) != string(firstActiveBefore) {
 		t.Fatalf("first workspace active version changed unexpectedly: before=%q after=%q err=%v", firstActiveBefore, firstActive, err)
+	}
+
+	callVisibility(testWorkspaceID, true, http.StatusOK)
+	if _, ok := listVersions(secondID)[version]; !ok {
+		t.Fatal("hiding in one workspace must not affect another workspace")
 	}
 }

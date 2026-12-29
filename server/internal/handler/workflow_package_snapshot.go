@@ -36,13 +36,16 @@ type WorkflowPackageSnapshot struct {
 }
 
 type workflowPackageSummary struct {
-	Version     string  `json:"version"`
-	Description string  `json:"description"`
-	Ref         string  `json:"ref"`
-	Commit      string  `json:"commit"`
-	SyncedAt    *string `json:"synced_at,omitempty"`
-	Active      bool    `json:"active"`
-	CreatedAt   string  `json:"created_at"`
+	Version          string  `json:"version"`
+	Description      string  `json:"description"`
+	Ref              string  `json:"ref"`
+	Commit           string  `json:"commit"`
+	SyncedAt         *string `json:"synced_at,omitempty"`
+	Active           bool    `json:"active"`
+	Shared           bool    `json:"shared"`
+	Hidden           bool    `json:"hidden"`
+	OwnerWorkspaceID string  `json:"owner_workspace_id"`
+	CreatedAt        string  `json:"created_at"`
 }
 
 type createWorkflowPackageRequest struct {
@@ -56,6 +59,15 @@ type createWorkflowPackageRequest struct {
 	WorkflowSteps json.RawMessage `json:"workflow_steps"`
 	Statuses      json.RawMessage `json:"statuses"`
 	Activate      bool            `json:"activate"`
+	Shared        bool            `json:"shared"`
+}
+
+type workflowPackageVisibilityRequest struct {
+	Hidden bool `json:"hidden"`
+}
+
+type workflowPackageShareRequest struct {
+	Shared bool `json:"shared"`
 }
 
 type workflowPackageStatus struct {
@@ -131,10 +143,20 @@ func (h *Handler) ListWorkflowPackages(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to read active workflow package")
 		return
 	}
+	includeHidden := r.URL.Query().Get("include_hidden") == "true"
 	rows, err := h.DB.Query(r.Context(), `
-		SELECT version, description, ref, commit_sha, synced_at, created_at
-		FROM workflow_package_snapshot
-		ORDER BY created_at DESC`)
+		SELECT s.version, s.description, s.ref, s.commit_sha, s.synced_at, s.created_at, s.shared, s.workspace_id,
+		  EXISTS (
+		    SELECT 1 FROM workflow_package_hidden h
+		    WHERE h.workspace_id = $1 AND h.version = s.version
+		  )
+		FROM workflow_package_snapshot s
+		WHERE (s.shared = true OR s.workspace_id = $1)
+		  AND ($2::boolean = true OR NOT EXISTS (
+		    SELECT 1 FROM workflow_package_hidden h
+		    WHERE h.workspace_id = $1 AND h.version = s.version
+		  ))
+		ORDER BY s.created_at DESC`, workspaceID, includeHidden)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list workflow packages")
 		return
@@ -145,7 +167,8 @@ func (h *Handler) ListWorkflowPackages(w http.ResponseWriter, r *http.Request) {
 		var item workflowPackageSummary
 		var syncedAt *time.Time
 		var createdAt time.Time
-		if err := rows.Scan(&item.Version, &item.Description, &item.Ref, &item.Commit, &syncedAt, &createdAt); err != nil {
+		if err := rows.Scan(&item.Version, &item.Description, &item.Ref, &item.Commit, &syncedAt, &createdAt,
+			&item.Shared, &item.OwnerWorkspaceID, &item.Hidden); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to read workflow package")
 			return
 		}
@@ -327,9 +350,9 @@ func (h *Handler) SaveWorkflowPackage(w http.ResponseWriter, r *http.Request) {
 	createdBy := parseUUID(requestUserID(r))
 	now := time.Now().UTC()
 	_, err = h.DB.Exec(r.Context(), `
-		INSERT INTO workflow_package_snapshot (version, description, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses, created_by)
-		VALUES ($1, $2, 'manual', '', $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8)`,
-		version, description, now, string(agentsJSON), string(skillsJSON), string(stepsJSON), string(statusesJSON), createdBy)
+		INSERT INTO workflow_package_snapshot (workspace_id, version, description, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses, created_by, shared)
+		VALUES ($1, $2, $3, 'manual', '', $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, false)`,
+		workspaceID, version, description, now, string(agentsJSON), string(skillsJSON), string(stepsJSON), string(statusesJSON), createdBy)
 	if err != nil {
 		writeError(w, http.StatusConflict, "workflow package version already exists")
 		return
@@ -351,7 +374,7 @@ func (h *Handler) SaveWorkflowPackage(w http.ResponseWriter, r *http.Request) {
 	synced := now.Format(time.RFC3339)
 	writeJSON(w, http.StatusCreated, workflowPackageSummary{
 		Version: version, Description: description, Ref: "manual", Commit: "", SyncedAt: &synced,
-		Active: active, CreatedAt: synced,
+		Active: active, Shared: false, OwnerWorkspaceID: workspaceID, CreatedAt: synced,
 	})
 }
 
@@ -588,10 +611,10 @@ func (h *Handler) CreateWorkflowPackage(w http.ResponseWriter, r *http.Request) 
 		syncedValue = parsed.UTC().Format(time.RFC3339)
 	}
 	_, err = h.DB.Exec(r.Context(), `
-		INSERT INTO workflow_package_snapshot (version, description, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10)`,
-		req.Version, description, strings.TrimSpace(req.Ref), strings.TrimSpace(req.Commit), syncedAt,
-		string(agents), string(skills), string(workflowSteps), string(statuses), createdBy)
+		INSERT INTO workflow_package_snapshot (workspace_id, version, description, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses, created_by, shared)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11, $12)`,
+		workspaceID, req.Version, description, strings.TrimSpace(req.Ref), strings.TrimSpace(req.Commit), syncedAt,
+		string(agents), string(skills), string(workflowSteps), string(statuses), createdBy, req.Shared)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -618,7 +641,8 @@ func (h *Handler) CreateWorkflowPackage(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusCreated, workflowPackageSummary{
 		Version: req.Version, Description: description, Ref: strings.TrimSpace(req.Ref), Commit: strings.TrimSpace(req.Commit),
-		SyncedAt: req.SyncedAt, Active: req.Activate, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		SyncedAt: req.SyncedAt, Active: req.Activate, Shared: req.Shared, OwnerWorkspaceID: workspaceID,
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 }
 
@@ -632,13 +656,20 @@ func (h *Handler) ActivateWorkflowPackage(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "version is required")
 		return
 	}
-	var ref, commit string
+	var ref, commit, ownerWorkspaceID string
+	var shared bool
 	var syncedAt *time.Time
 	var steps, statuses []byte
 	err := h.DB.QueryRow(r.Context(), `
-		SELECT ref, commit_sha, synced_at, workflow_steps, statuses
-		FROM workflow_package_snapshot WHERE version=$1`,
-		version).Scan(&ref, &commit, &syncedAt, &steps, &statuses)
+		SELECT s.ref, s.commit_sha, s.synced_at, s.workflow_steps, s.statuses, s.shared, s.workspace_id
+		FROM workflow_package_snapshot s
+		WHERE s.version = $1
+		  AND (s.shared = true OR s.workspace_id = $2)
+		  AND NOT EXISTS (
+		    SELECT 1 FROM workflow_package_hidden h
+		    WHERE h.workspace_id = $2 AND h.version = s.version
+		  )`,
+		version, workspaceID).Scan(&ref, &commit, &syncedAt, &steps, &statuses, &shared, &ownerWorkspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "workflow package version not found")
 		return
@@ -667,8 +698,96 @@ func (h *Handler) ActivateWorkflowPackage(w http.ResponseWriter, r *http.Request
 	h.publish(protocol.EventIssueWorkflowChanged, workspaceID, "member", requestUserID(r), map[string]any{"action": "activated"})
 	writeJSON(w, http.StatusOK, workflowPackageSummary{
 		Version: version, Ref: ref, Commit: commit, SyncedAt: syncedString,
-		Active: true, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		Active: true, Shared: shared, OwnerWorkspaceID: ownerWorkspaceID,
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
+}
+
+func (h *Handler) SetWorkflowPackageShared(w http.ResponseWriter, r *http.Request) {
+	workspaceID := workspaceIDFromURL(r, "id")
+	if _, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id"); !ok {
+		return
+	}
+	version := strings.TrimSpace(chi.URLParam(r, "version"))
+	if version == "" {
+		writeError(w, http.StatusBadRequest, "version is required")
+		return
+	}
+	var req workflowPackageShareRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	tag, err := h.DB.Exec(r.Context(), `
+		UPDATE workflow_package_snapshot SET shared=$3
+		WHERE version=$1 AND workspace_id=$2`, version, workspaceID, req.Shared)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update workflow package sharing")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusForbidden, "only the owning workspace can change sharing")
+		return
+	}
+	writeJSON(w, http.StatusOK, workflowPackageShareRequest{Shared: req.Shared})
+}
+
+func (h *Handler) SetWorkflowPackageHidden(w http.ResponseWriter, r *http.Request) {
+	workspaceID := workspaceIDFromURL(r, "id")
+	if _, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id"); !ok {
+		return
+	}
+	version := strings.TrimSpace(chi.URLParam(r, "version"))
+	if version == "" {
+		writeError(w, http.StatusBadRequest, "version is required")
+		return
+	}
+	var req workflowPackageVisibilityRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	if req.Hidden {
+		var shared bool
+		var ownerWorkspaceID string
+		err := h.DB.QueryRow(r.Context(), `
+			SELECT shared, workspace_id FROM workflow_package_snapshot WHERE version=$1`,
+			version).Scan(&shared, &ownerWorkspaceID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "workflow package version not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to read workflow package")
+			return
+		}
+		if !shared && ownerWorkspaceID != workspaceID {
+			writeError(w, http.StatusNotFound, "workflow package version not found")
+			return
+		}
+		active, err := h.workspaceActiveWorkflowVersion(r.Context(), workspaceID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to read active workflow package")
+			return
+		}
+		if active == version {
+			writeErrorCode(w, http.StatusConflict, "workflow_package_active", "switch away before hiding the active workflow package")
+			return
+		}
+		_, err = h.DB.Exec(r.Context(), `
+			INSERT INTO workflow_package_hidden (workspace_id, version) VALUES ($1, $2)
+			ON CONFLICT (workspace_id, version) DO NOTHING`, workspaceID, version)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to hide workflow package")
+			return
+		}
+	} else {
+		_, err := h.DB.Exec(r.Context(), `
+			DELETE FROM workflow_package_hidden WHERE workspace_id=$1 AND version=$2`, workspaceID, version)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to restore workflow package")
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, workflowPackageVisibilityRequest{Hidden: req.Hidden})
 }
 
 // loadActiveWorkflowPackage resolves the complete server-side snapshot used to
