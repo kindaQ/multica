@@ -256,9 +256,10 @@ export function WorkflowsTab() {
                   return (
                     <DropdownMenuItem
                       key={pkg.version}
-                      disabled={pkg.active || pkg.hidden || busy}
-                      onClick={() => setPendingVersion(pkg.version)}
-                      className="flex items-center justify-between gap-2"
+                      onClick={() => {
+                        if (!pkg.active && !pkg.hidden && !busy) setPendingVersion(pkg.version);
+                      }}
+                      className={`flex items-center justify-between gap-2 ${pkg.active || pkg.hidden || busy ? "opacity-50" : ""}`}
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         {pkg.active ? <Check className="size-3.5 shrink-0 text-brand" /> : <span className="size-3.5 shrink-0" />}
@@ -281,10 +282,9 @@ export function WorkflowsTab() {
                         {owned ? (
                           <Button
                             variant="ghost"
-                            size="icon"
-                            className="size-6"
+                            size="sm"
+                            className="h-6 shrink-0 px-1.5 text-micro"
                             disabled={busy}
-                            title={pkg.shared ? t(($) => $.workflows.settings.package_unshare) : t(($) => $.workflows.settings.package_share)}
                             onClick={(event) => {
                               event.preventDefault();
                               event.stopPropagation();
@@ -296,7 +296,7 @@ export function WorkflowsTab() {
                               });
                             }}
                           >
-                            <Globe className={pkg.shared ? "size-3.5 text-brand" : "size-3.5 text-muted-foreground"} />
+                            {pkg.shared ? t(($) => $.workflows.settings.package_unshare) : t(($) => $.workflows.settings.package_share)}
                           </Button>
                         ) : null}
                         <Button
@@ -305,6 +305,7 @@ export function WorkflowsTab() {
                           className="size-6"
                           disabled={busy || pkg.active}
                           title={pkg.hidden ? t(($) => $.workflows.settings.package_restore) : t(($) => $.workflows.settings.package_hide)}
+                          aria-label={pkg.hidden ? t(($) => $.workflows.settings.package_restore) : t(($) => $.workflows.settings.package_hide)}
                           onClick={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
