@@ -53,7 +53,7 @@ func TestWorkflowPackageActivationRestoresWorkflowAndStatuses(t *testing.T) {
 	if _, err := testPool.Exec(ctx, `INSERT INTO issue_status (workspace_id, key, name, category, color, position) VALUES ($1,'pkg_test_custom_status','Custom Only','started','#3b82f6',99)`, testWorkspaceID); err != nil {
 		t.Fatalf("seed custom status: %v", err)
 	}
-	testPool.Exec(ctx, `DELETE FROM workflow_package_snapshot WHERE workspace_id=$1 AND version LIKE 'pkg-test-%'`, testWorkspaceID)
+	testPool.Exec(ctx, `DELETE FROM workflow_package_snapshot WHERE version LIKE 'pkg-test-%'`)
 	t.Cleanup(func() {
 		testPool.Exec(ctx, `DELETE FROM issue_workflow WHERE workspace_id=$1 AND name='Custom Test Workflow' AND is_default=false`, testWorkspaceID)
 		testPool.Exec(ctx, `DELETE FROM issue_status WHERE workspace_id=$1 AND key='pkg_test_custom_status'`, testWorkspaceID)
@@ -62,7 +62,7 @@ func TestWorkflowPackageActivationRestoresWorkflowAndStatuses(t *testing.T) {
 		} else {
 			testPool.Exec(ctx, `UPDATE issue_status SET name=$2 WHERE workspace_id=$1 AND key='backlog'`, testWorkspaceID, originalBacklogName)
 		}
-		testPool.Exec(ctx, `DELETE FROM workflow_package_snapshot WHERE workspace_id=$1 AND version LIKE 'pkg-test-%'`, testWorkspaceID)
+		testPool.Exec(ctx, `DELETE FROM workflow_package_snapshot WHERE version LIKE 'pkg-test-%'`)
 		if createdDefault {
 			testPool.Exec(ctx, `DELETE FROM issue_workflow WHERE workspace_id=$1 AND is_default`, testWorkspaceID)
 		} else {
@@ -179,5 +179,77 @@ func TestWorkflowPackageActivationRestoresWorkflowAndStatuses(t *testing.T) {
 	activate("pkg-test-legacy")
 	if got := strings.Join(stepsOf(), ","); got != "todo,pkg_test_a_review,done" {
 		t.Fatalf("legacy activation changed steps = %q", got)
+	}
+}
+
+func TestWorkflowPackagesSharedAcrossWorkspaces(t *testing.T) {
+	ctx := context.Background()
+	const version = "pkg-test-shared-version"
+	const slug = "pkg-share-test-ws"
+	testPool.Exec(ctx, `DELETE FROM workspace WHERE slug=$1`, slug)
+	var secondID string
+	if err := testPool.QueryRow(ctx, `INSERT INTO workspace (name, slug) VALUES ('Package Share Test', $1) RETURNING id`, slug).Scan(&secondID); err != nil {
+		t.Fatalf("seed second workspace: %v", err)
+	}
+	t.Cleanup(func() {
+		testPool.Exec(ctx, `DELETE FROM workflow_package_snapshot WHERE version=$1`, version)
+		testPool.Exec(ctx, `DELETE FROM workspace WHERE id=$1`, secondID)
+	})
+
+	body := map[string]any{
+		"version": version, "ref": "test", "commit": "test",
+		"agents": map[string]any{}, "skills": map[string]any{},
+		"workflow_steps": []map[string]any{
+			{"status_key": "todo", "handler": map[string]any{"type": "none"}},
+			{"status_key": "done", "handler": map[string]any{"type": "none"}},
+		},
+		"statuses": []map[string]any{},
+		"activate": false,
+	}
+	createReq := newRequest("POST", "/api/workspaces/"+testWorkspaceID+"/workflow-packages", body)
+	testutil.Call(t, testHandler.CreateWorkflowPackage, withURLParam(createReq, "id", testWorkspaceID)).Want(http.StatusCreated)
+
+	listReq := newRequest("GET", "/api/workspaces/"+secondID+"/workflow-packages", nil)
+	listed := testutil.Call(t, testHandler.ListWorkflowPackages, withURLParam(listReq, "id", secondID)).Want(http.StatusOK)
+	var listResult struct {
+		Packages []struct {
+			Version string `json:"version"`
+			Active  bool   `json:"active"`
+		} `json:"packages"`
+	}
+	if err := json.NewDecoder(listed.Body).Decode(&listResult); err != nil {
+		t.Fatalf("decode package list: %v", err)
+	}
+	found := false
+	for _, pkg := range listResult.Packages {
+		if pkg.Version == version {
+			found = true
+			if pkg.Active {
+				t.Fatal("shared package must not be active in another workspace before activation")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("shared workflow package is not visible from another workspace")
+	}
+
+	var firstActiveBefore []byte
+	if err := testPool.QueryRow(ctx, `SELECT settings->'workflow_package'->>'version' FROM workspace WHERE id=$1`, testWorkspaceID).Scan(&firstActiveBefore); err != nil {
+		t.Fatalf("read first workspace active version: %v", err)
+	}
+
+	activateReq := newRequest("POST", "/api/workspaces/"+secondID+"/workflow-packages/"+version+"/activate", nil)
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("id", secondID)
+	rctx.URLParams.Add("version", version)
+	activateReq = activateReq.WithContext(context.WithValue(activateReq.Context(), chi.RouteCtxKey, rctx))
+	testutil.Call(t, testHandler.ActivateWorkflowPackage, activateReq).Want(http.StatusOK)
+
+	var secondActive, firstActive []byte
+	if err := testPool.QueryRow(ctx, `SELECT settings->'workflow_package'->>'version' FROM workspace WHERE id=$1`, secondID).Scan(&secondActive); err != nil || string(secondActive) != version {
+		t.Fatalf("second workspace active version = %q, err=%v", secondActive, err)
+	}
+	if err := testPool.QueryRow(ctx, `SELECT settings->'workflow_package'->>'version' FROM workspace WHERE id=$1`, testWorkspaceID).Scan(&firstActive); err != nil || string(firstActive) != string(firstActiveBefore) {
+		t.Fatalf("first workspace active version changed unexpectedly: before=%q after=%q err=%v", firstActiveBefore, firstActive, err)
 	}
 }

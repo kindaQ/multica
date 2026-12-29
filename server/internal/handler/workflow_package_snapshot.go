@@ -134,8 +134,7 @@ func (h *Handler) ListWorkflowPackages(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT version, description, ref, commit_sha, synced_at, created_at
 		FROM workflow_package_snapshot
-		WHERE workspace_id=$1
-		ORDER BY created_at DESC`, workspaceID)
+		ORDER BY created_at DESC`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list workflow packages")
 		return
@@ -328,9 +327,9 @@ func (h *Handler) SaveWorkflowPackage(w http.ResponseWriter, r *http.Request) {
 	createdBy := parseUUID(requestUserID(r))
 	now := time.Now().UTC()
 	_, err = h.DB.Exec(r.Context(), `
-		INSERT INTO workflow_package_snapshot (workspace_id, version, description, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses, created_by)
-		VALUES ($1, $2, $3, 'manual', '', $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9)`,
-		workspaceID, version, description, now, string(agentsJSON), string(skillsJSON), string(stepsJSON), string(statusesJSON), createdBy)
+		INSERT INTO workflow_package_snapshot (version, description, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses, created_by)
+		VALUES ($1, $2, 'manual', '', $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8)`,
+		version, description, now, string(agentsJSON), string(skillsJSON), string(stepsJSON), string(statusesJSON), createdBy)
 	if err != nil {
 		writeError(w, http.StatusConflict, "workflow package version already exists")
 		return
@@ -589,9 +588,9 @@ func (h *Handler) CreateWorkflowPackage(w http.ResponseWriter, r *http.Request) 
 		syncedValue = parsed.UTC().Format(time.RFC3339)
 	}
 	_, err = h.DB.Exec(r.Context(), `
-		INSERT INTO workflow_package_snapshot (workspace_id, version, description, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11)`,
-		workspaceID, req.Version, description, strings.TrimSpace(req.Ref), strings.TrimSpace(req.Commit), syncedAt,
+		INSERT INTO workflow_package_snapshot (version, description, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10)`,
+		req.Version, description, strings.TrimSpace(req.Ref), strings.TrimSpace(req.Commit), syncedAt,
 		string(agents), string(skills), string(workflowSteps), string(statuses), createdBy)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -638,8 +637,8 @@ func (h *Handler) ActivateWorkflowPackage(w http.ResponseWriter, r *http.Request
 	var steps, statuses []byte
 	err := h.DB.QueryRow(r.Context(), `
 		SELECT ref, commit_sha, synced_at, workflow_steps, statuses
-		FROM workflow_package_snapshot WHERE workspace_id=$1 AND version=$2`,
-		workspaceID, version).Scan(&ref, &commit, &syncedAt, &steps, &statuses)
+		FROM workflow_package_snapshot WHERE version=$1`,
+		version).Scan(&ref, &commit, &syncedAt, &steps, &statuses)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "workflow package version not found")
 		return
@@ -685,8 +684,8 @@ func (h *Handler) loadActiveWorkflowPackage(ctx context.Context, workspaceID str
 	var syncedAt *time.Time
 	err = h.DB.QueryRow(ctx, `
 		SELECT version, description, ref, commit_sha, synced_at, agents, skills, workflow_steps, statuses
-		FROM workflow_package_snapshot WHERE workspace_id=$1 AND version=$2`,
-		workspaceID, version).Scan(&pkg.Version, &pkg.Description, &pkg.Ref, &pkg.Commit, &syncedAt, &agents, &skills, &steps, &statuses)
+		FROM workflow_package_snapshot WHERE version=$1`,
+		version).Scan(&pkg.Version, &pkg.Description, &pkg.Ref, &pkg.Commit, &syncedAt, &agents, &skills, &steps, &statuses)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
