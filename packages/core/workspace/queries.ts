@@ -42,10 +42,10 @@ export function workspaceBySlugOptions(slug: string) {
   });
 }
 
-export function workflowPackageListOptions(wsId: string) {
+export function workflowPackageListOptions(wsId: string, includeHidden = false) {
   return queryOptions({
-    queryKey: workspaceKeys.workflowPackages(wsId),
-    queryFn: () => api.listWorkflowPackages(wsId),
+    queryKey: [...workspaceKeys.workflowPackages(wsId), includeHidden] as const,
+    queryFn: () => api.listWorkflowPackages(wsId, includeHidden),
   });
 }
 

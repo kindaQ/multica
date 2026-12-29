@@ -5730,6 +5730,9 @@ export const WorkflowPackageSchema = z.object({
   commit: z.string().catch(""),
   synced_at: z.string().nullable().catch(null),
   active: z.boolean().catch(false),
+  shared: z.boolean().catch(false),
+  hidden: z.boolean().catch(false),
+  owner_workspace_id: z.string().catch(""),
   created_at: z.string().catch(""),
 });
 export const WorkflowPackageListSchema = z.object({
