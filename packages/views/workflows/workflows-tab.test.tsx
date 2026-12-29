@@ -37,6 +37,8 @@ vi.mock("../navigation", () => ({
 vi.mock("@multica/core/workspace/mutations", () => ({
   useActivateWorkflowPackage: () => ({ mutate: activateMutate, isPending: false }),
   useSaveWorkflowPackage: () => ({ mutate: vi.fn(), isPending: false }),
+  useSetWorkflowPackageShared: () => ({ mutate: vi.fn(), isPending: false }),
+  useSetWorkflowPackageHidden: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("../common/actor-avatar", () => ({
   ActorAvatar: ({ actorId }: { actorId: string }) => <span data-testid={`avatar-${actorId}`} />,

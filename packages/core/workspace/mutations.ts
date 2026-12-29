@@ -226,3 +226,25 @@ export function useSaveWorkflowPackage(wsId: string) {
     },
   });
 }
+
+export function useSetWorkflowPackageShared(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ version, shared }: { version: string; shared: boolean }) =>
+      api.setWorkflowPackageShared(wsId, version, shared),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: workspaceKeys.workflowPackages(wsId) });
+    },
+  });
+}
+
+export function useSetWorkflowPackageHidden(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ version, hidden }: { version: string; hidden: boolean }) =>
+      api.setWorkflowPackageHidden(wsId, version, hidden),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: workspaceKeys.workflowPackages(wsId) });
+    },
+  });
+}

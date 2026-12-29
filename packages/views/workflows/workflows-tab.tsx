@@ -7,6 +7,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  EyeOff,
+  Globe,
   Info,
   LayoutTemplate,
   Plus,
@@ -23,7 +25,12 @@ import { statusColumnKeys } from "@multica/core/issues";
 import { useIssueWorkflows } from "@multica/core/issue-workflows";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { memberListOptions, workflowPackageListOptions } from "@multica/core/workspace/queries";
-import { useActivateWorkflowPackage, useSaveWorkflowPackage } from "@multica/core/workspace/mutations";
+import {
+  useActivateWorkflowPackage,
+  useSaveWorkflowPackage,
+  useSetWorkflowPackageHidden,
+  useSetWorkflowPackageShared,
+} from "@multica/core/workspace/mutations";
 import type { IssueWorkflow, IssueWorkflowStep, Project } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -102,9 +109,12 @@ export function WorkflowsTab() {
   const { workflows, isLoaded } = useIssueWorkflows(wsId);
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
   const { data: members = [] } = useQuery(memberListOptions(wsId));
-  const { data: workflowPackages = [] } = useQuery(workflowPackageListOptions(wsId));
+  const [showHidden, setShowHidden] = useState(false);
+  const { data: workflowPackages = [] } = useQuery(workflowPackageListOptions(wsId, showHidden));
   const activatePackage = useActivateWorkflowPackage(wsId);
   const savePackage = useSaveWorkflowPackage(wsId);
+  const sharePackage = useSetWorkflowPackageShared(wsId);
+  const hidePackage = useSetWorkflowPackageHidden(wsId);
   const [pendingVersion, setPendingVersion] = useState<string | null>(null);
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [saveVersion, setSaveVersion] = useState("");
@@ -240,30 +250,93 @@ export function WorkflowsTab() {
             <DropdownMenuContent align="start" className="w-96">
               <DropdownMenuGroup>
                 <DropdownMenuLabel>{t(($) => $.workflows.settings.package_versions_title)}</DropdownMenuLabel>
-                {workflowPackages.map((pkg) => (
-                  <DropdownMenuItem
-                    key={pkg.version}
-                    disabled={pkg.active || activatePackage.isPending || savePackage.isPending}
-                    onClick={() => setPendingVersion(pkg.version)}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      {pkg.active ? <Check className="size-3.5 shrink-0 text-brand" /> : <span className="size-3.5 shrink-0" />}
-                      <code className="truncate font-mono text-caption">{pkg.version}</code>
-                      {pkg.active ? (
-                        <span className="shrink-0 text-micro text-muted-foreground">
-                          {t(($) => $.workflows.settings.package_active)}
-                        </span>
-                      ) : null}
-                    </span>
-                    {pkg.description ? (
-                      <span className="truncate text-micro text-muted-foreground" title={pkg.description}>{pkg.description}</span>
-                    ) : pkg.ref ? (
-                      <span className="truncate text-micro text-muted-foreground">{pkg.ref}</span>
-                    ) : null}
-                  </DropdownMenuItem>
-                ))}
+                {workflowPackages.map((pkg) => {
+                  const owned = pkg.owner_workspace_id === wsId;
+                  const busy = activatePackage.isPending || savePackage.isPending || sharePackage.isPending || hidePackage.isPending;
+                  return (
+                    <DropdownMenuItem
+                      key={pkg.version}
+                      disabled={pkg.active || pkg.hidden || busy}
+                      onClick={() => setPendingVersion(pkg.version)}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {pkg.active ? <Check className="size-3.5 shrink-0 text-brand" /> : <span className="size-3.5 shrink-0" />}
+                        <code className={pkg.hidden ? "truncate font-mono text-caption text-muted-foreground line-through" : "truncate font-mono text-caption"}>
+                          {pkg.version}
+                        </code>
+                        {pkg.active ? (
+                          <span className="shrink-0 text-micro text-muted-foreground">
+                            {t(($) => $.workflows.settings.package_active)}
+                          </span>
+                        ) : null}
+                        {pkg.shared ? (
+                          <Globe className="size-3 shrink-0 text-muted-foreground" aria-label={t(($) => $.workflows.settings.package_shared)} />
+                        ) : null}
+                        {pkg.hidden ? (
+                          <span className="shrink-0 text-micro text-muted-foreground">{t(($) => $.workflows.settings.package_hidden)}</span>
+                        ) : null}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        {owned ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-6"
+                            disabled={busy}
+                            title={pkg.shared ? t(($) => $.workflows.settings.package_unshare) : t(($) => $.workflows.settings.package_share)}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              sharePackage.mutate({ version: pkg.version, shared: !pkg.shared }, {
+                                onError: (error) => {
+                                  const message = clientErrorMessage(error);
+                                  if (message) toast.error(message);
+                                },
+                              });
+                            }}
+                          >
+                            <Globe className={pkg.shared ? "size-3.5 text-brand" : "size-3.5 text-muted-foreground"} />
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-6"
+                          disabled={busy || pkg.active}
+                          title={pkg.hidden ? t(($) => $.workflows.settings.package_restore) : t(($) => $.workflows.settings.package_hide)}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            hidePackage.mutate({ version: pkg.version, hidden: !pkg.hidden }, {
+                              onError: (error) => {
+                                const message = clientErrorMessage(error);
+                                if (message) toast.error(message);
+                              },
+                            });
+                          }}
+                        >
+                          {pkg.hidden ? <Check className="size-3.5" /> : <EyeOff className="size-3.5 text-muted-foreground" />}
+                        </Button>
+                        {pkg.description ? (
+                          <span className="max-w-40 truncate text-micro text-muted-foreground" title={pkg.description}>{pkg.description}</span>
+                        ) : null}
+                      </span>
+                    </DropdownMenuItem>
+                  );
+                })}
               </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={(event) => {
+                  event.preventDefault();
+                  setShowHidden((value) => !value);
+                }}
+                className="flex items-center justify-between gap-2"
+              >
+                <span>{t(($) => $.workflows.settings.package_show_hidden)}</span>
+                {showHidden ? <Check className="size-3.5" /> : null}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           {typeof workflowPackage?.ref === "string" && workflowPackage.ref ? (

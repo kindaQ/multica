@@ -3482,8 +3482,9 @@ export class ApiClient {
   // Custom runtime profiles (MUL-3284). All workspace-scoped: the caller
   // passes the workspace id the same way the runtimes list resolves it.
 
-  async listWorkflowPackages(workspaceId: string): Promise<WorkflowPackageSummary[]> {
-    const res = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/workflow-packages`);
+  async listWorkflowPackages(workspaceId: string, includeHidden = false): Promise<WorkflowPackageSummary[]> {
+    const query = includeHidden ? "?include_hidden=true" : "";
+    const res = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/workflow-packages${query}`);
     return parseWithFallback(
       res,
       WorkflowPackageListSchema,
@@ -3509,6 +3510,28 @@ export class ApiClient {
     return this.fetch<WorkflowPackageSummary>(
       `/api/workspaces/${workspaceId}/workflow-packages/save`,
       { method: "POST", body: JSON.stringify(body ?? { activate: true }) },
+    );
+  }
+
+  async setWorkflowPackageShared(
+    workspaceId: string,
+    version: string,
+    shared: boolean,
+  ): Promise<{ shared: boolean }> {
+    return this.fetch<{ shared: boolean }>(
+      `/api/workspaces/${workspaceId}/workflow-packages/${encodeURIComponent(version)}/share`,
+      { method: "POST", body: JSON.stringify({ shared }) },
+    );
+  }
+
+  async setWorkflowPackageHidden(
+    workspaceId: string,
+    version: string,
+    hidden: boolean,
+  ): Promise<{ hidden: boolean }> {
+    return this.fetch<{ hidden: boolean }>(
+      `/api/workspaces/${workspaceId}/workflow-packages/${encodeURIComponent(version)}/visibility`,
+      { method: "POST", body: JSON.stringify({ hidden }) },
     );
   }
 
