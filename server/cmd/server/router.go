@@ -2180,6 +2180,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/workflow-packages", h.ListWorkflowPackages)
 					r.With(handler.RequireHumanActor).Post("/workflow-packages", h.CreateWorkflowPackage)
 					r.With(handler.RequireHumanActor).Post("/workflow-packages/{version}/activate", h.ActivateWorkflowPackage)
+					r.With(handler.RequireHumanActor).Post("/workflow-packages/{version}/share", h.SetWorkflowPackageShared)
+					r.With(handler.RequireHumanActor).Post("/workflow-packages/{version}/visibility", h.SetWorkflowPackageHidden)
 					r.With(handler.RequireHumanActor).Post("/workflow-packages/save", h.SaveWorkflowPackage)
 					r.Get("/runtime-profiles/{profileId}", h.GetRuntimeProfile)
 					// The workspace MCP library — member-visible so an agent
